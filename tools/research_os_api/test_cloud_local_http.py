@@ -481,6 +481,35 @@ class CloudLocalHTTPTests(unittest.TestCase):
             self.assertEqual(200, status, no_third_attempt)
             self.assertIsNone(no_third_attempt["job"])
 
+
+    def test_non_idempotent_task_cannot_be_automatically_retried(self):
+        job = self.create_local_job(
+            idempotency_key="unsafe-retry-task-0001",
+            task_type="file.write",
+        )
+        agent, agent_headers = self.enroll_agent(device_id="unsafe-retry-agent")
+        status, claim = self.request("POST", "/api/v1/agents/claim", agent_headers, {})
+        self.assertEqual(200, status, claim)
+        lease = claim["job"]["lease_token"]
+        status, _ = self.request(
+            "POST", f"/api/v1/jobs/{job['job_id']}/transition", agent_headers,
+            {"lease_token": lease, "status": "RUNNING", "stage_id": "unsafe-retry-test"},
+        )
+        self.assertEqual(200, status)
+        status, terminal = self.request(
+            "POST", f"/api/v1/jobs/{job['job_id']}/transition", agent_headers,
+            {"lease_token": lease, "status": "FAILED", "stage_id": "unsafe-retry-test",
+             "retryable": True, "failure_code": "agent_io_transient"},
+        )
+        self.assertEqual(200, status, terminal)
+        self.assertEqual("FAILED", terminal["job"]["status"])
+        self.assertEqual("retry_not_safe_for_task_type", terminal["job"]["failure_code"])
+        self.assertTrue(terminal["job"]["dead_lettered_at"])
+        self.assertIsNone(terminal["job"]["retry_after"])
+        status, claim_again = self.request("POST", "/api/v1/agents/claim", agent_headers, {})
+        self.assertEqual(200, status, claim_again)
+        self.assertIsNone(claim_again["job"])
+
     def test_permanent_agent_failure_is_dead_lettered_without_retry(self):
         job = self.create_local_job(
             idempotency_key="permanent-dead-letter-0001",

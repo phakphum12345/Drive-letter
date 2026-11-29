@@ -372,8 +372,11 @@ class CloudLocalStore:
                 code = (failure_code or "agent_failure").strip()
                 attempt = int(payload.get("attempt", 0))
                 max_attempts = int(payload.get("max_attempts", 3))
+                retry_is_safe = retryable is True and payload.get("task_type") in {"repo.audit"}
+                if retryable is True and not retry_is_safe:
+                    code = "retry_not_safe_for_task_type"
                 payload["failure_code"] = code
-                if retryable and attempt < max_attempts:
+                if retry_is_safe and attempt < max_attempts:
                     next_status = "RETRY_WAIT"
                     delay_seconds = min(60, 5 * (2 ** max(0, attempt - 1)))
                     payload["retry_after"] = _stamp(now + timedelta(seconds=delay_seconds))

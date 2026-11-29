@@ -48,3 +48,6 @@ The CI build and source-safety checks validate the client contract and compile t
 
 
 The Agent sends a retryable flag and a bounded failure code with FAILED transitions. Timeouts, transient API errors, and I/O failures are retryable; unsupported task types, invalid configuration, and other permanent failures are terminal. The server enforces max_attempts and records the final failure with dead_lettered_at.
+
+
+Server-side safety rule: automatic retry is currently allowlisted only for the read-only, idempotent repo.audit task. Any other task type is terminally failed with retry_not_safe_for_task_type even if a worker requests retryable=true. Add a task type to this allowlist only after its idempotency and side-effect contract has been verified.
