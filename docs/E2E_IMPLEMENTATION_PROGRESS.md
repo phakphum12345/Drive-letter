@@ -70,3 +70,12 @@ The Cloud Container run used only a temporary PostgreSQL service inside GitHub A
 ## Hard safety gates
 
 No production database or volume provisioning, no paid infrastructure, no production OAuth/provider credentials, no Owner Friend data mutation, no destructive restore/migration, and no claiming PASS for external staging evidence that has not been produced.
+
+
+## Latest continuation — lease recovery preview safety (2026-11-29)
+
+- Reviewed branch head `8cdc4eb6907611e3f96181858ff31f36a69c00ba`; its V3.5 Master Final Gate (#46250196326) and API/Auth CI (#46250196337) both completed successfully.
+- Fixed a stale-preview UI hazard in `apps/research_os_web/package-control.js`: editing the Job ID immediately clears the in-memory lease fingerprint and disables confirmation; a preview response is discarded if the Job ID changed while the request was in flight.
+- Extended `tools/research_os_api/test_package_control_browser.js` to assert that changing the Job ID invalidates the previous preview and that a stale confirmation cannot issue a POST. The harness now models disabled buttons and input events.
+- CI for the exact follow-up commit is running: V3.5 Master Final Gate #46251596386 and API/Auth #46251596392. Do not mark this change PASS until both required workflows and their relevant jobs complete successfully.
+- This is a safety hardening of the UI workflow only. E2E-024 remains UNKNOWN until a single Chromium journey confirms the mutation against the real isolated backend; source/API tests and intercepted browser requests are not equivalent to that integrated journey.
