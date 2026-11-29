@@ -134,10 +134,11 @@ class AgentServerTests(unittest.TestCase):
         status, created = self.request(
             "/v1/agents/orchestrations",
             method="POST",
-            body={"objective": "owner one private workflow", "steps": [{"step_id": "private", "objective": "owner one private objective", "requested_agent": "research"}]},
+            body={"owner_id": "forged-owner", "objective": "owner one private workflow", "steps": [{"step_id": "private", "objective": "owner one private objective", "requested_agent": "research"}]},
         )
         self.assertEqual(status, 201)
         run_id = created["run"]["run_id"]
+        self.assertEqual(created["run"]["owner_id"], "agent-test-user")
 
         status, listed = self.request("/v1/agents/orchestrations", session=self.other_session)
         self.assertEqual(status, 200)
