@@ -326,7 +326,8 @@ This current snapshot supersedes older chronological notes in this file that des
 - V2 `/v2/workspaces/{workspace_id}/knowledge` passes the same verified owner scope into `WorkspaceKnowledgeEngine.search`; foreign-owner and ownerless legacy workspaces return the same `404 workspace_not_found` response.
 - Workspace schema is now version 2 with backward-compatible schema-v1 reads/imports. Legacy workspaces without an owner mapping remain intact on disk but are hidden from owner-scoped reads; no automatic ownership assignment or data migration was performed.
 - Knowledge record keys are now `(workspace_id, record_id)`, preventing identical record IDs in separate workspaces from overwriting one another. Regression tests verify both records survive engine restart.
-- Exact tested head: `4072fdf1d05eacef850e49eec3d2ed1b469606ce`; workflow run [#46277541315](https://github.com/phakphum12345/Drive-letter/actions/runs/46277541315) PASS.
-- Evidence: Python compile PASS; 5 WorkspaceKnowledgeEngine tests PASS; 9 V2 HTTP tests PASS; 10 package/function inventory validator tests PASS; full Research OS API suite 520 tests / 5 skipped PASS.
+- New workspace creation now requires a non-empty owner_id; ownerless records can enter only through backward-compatible legacy import, not the new creation path.
+- Exact final tested head: `30f78a2e9684e77bcd3f8340af1d0ce069059fb8`; workflow run [#46278321275](https://github.com/phakphum12345/Drive-letter/actions/runs/46278321275) PASS.
+- Evidence: Python compile PASS; 6 WorkspaceKnowledgeEngine tests PASS; 9 V2 HTTP tests PASS; 10 package/function inventory validator tests PASS; full Research OS API suite 520 tests / 5 skipped PASS.
 - The two workspace functions remain `PARTIAL` in the machine inventory because Function Inspector read-only runners, per-workspace access audit, approved legacy owner mapping and local entrypoint/UI acceptance are not complete.
 - No production database, user data, Owner Friend data, Render setting, secret, paid infrastructure or running service was changed.
