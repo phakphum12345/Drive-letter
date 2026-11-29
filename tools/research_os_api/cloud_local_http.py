@@ -173,6 +173,18 @@ class CloudLocalHTTP:
             return self._response(401, error="authentication_required")
         owner_id = str(principal["user_id"])
 
+        if len(parts) == 6 and parts[:3] == ["api", "v1", "jobs"] and parts[4:] == ["lease", "recover"]:
+            job_id = parts[3]
+            if self.store.get_job(owner_id, job_id) is None:
+                return self._response(404, error="job_not_found")
+            recovered = self.store.recover_expired_lease(owner_id, job_id)
+            if recovered is None:
+                return self._response(409, error="lease_not_expired_or_job_not_recoverable")
+            return self._response(
+                200, job=recovered, recovery_audit_appended=True,
+                automatic_retry=False, recovery_state="MANUAL_REVIEW_REQUIRED",
+            )
+
         if parts == ["api", "v1", "agents", "enrollment-grants"]:
             ttl = int(body.get("ttl_seconds", 600))
             token = self.store.create_enrollment_grant(owner_id, ttl)
