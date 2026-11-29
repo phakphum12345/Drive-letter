@@ -22,19 +22,21 @@
 11. Added tests for per-session revocation, revoke-all, corrupt marker handling, path-component rejection, atomic marker cleanup, lease expiry fencing, recovery audit, duplicate recovery rejection, cross-owner denial and bounded Agent/Evidence pagination.
 12. Hardened package inventory schema validation: reject malformed/unhashable states, duplicate function IDs, non-string binding metadata and malformed contract structures; only allowlisted control-contract fields (including safety policy) are returned.
 13. Added deterministic ordering and bounded `limit/offset` pagination with `has_more` to owner-scoped Agent and Evidence reads.
-14. Updated the E2E test catalog with E2E-021 for the Package/Function Control inventory page and refreshed Identity/Tenant and Worker/Agent journeys.
-15. Updated the roadmap to record the no-new-PR implementation mode.
+14. Added a Function Inspector read-only runner for the three verified GET bindings (`jobs.list`, `agents.list`, `evidence.read`): exact route allowlist, same-origin session credentials, no mutation methods, token/secret redaction and bounded output.
+15. Added a Node.js `--check` syntax test for the Package Control JavaScript; the test skips only when Node.js is unavailable.
+16. Updated E2E-021 to include the read-only Function Runner and secret-redaction contract; browser execution remains UNKNOWN until a real browser journey runs.
+17. Updated the roadmap to record the no-new-PR implementation mode.
 
 ## Exact CI evidence observed
 
 | Workflow run | Tested SHA | Observed result |
 |---|---|---|
 | User Control Center CI #46245381306 | `31eac551b901af0f883b2d6fd0e53f21e50c9da8` | PASS — Ubuntu, Windows, macOS and Flutter user-surface tests |
-| API Spine and Authentication CI #46245471757 | `df1dd1c2e6d6ccccf4f0b29cd5cb14af47f2e89d` | Python API/OTP suite PASS: 490 tests, 2 skipped, 0 failures; Windows launcher syntax PASS; Owner Special Flutter still in progress at last poll |
+| API Spine and Authentication CI #46245891119 | `7b1210766829c3f326b64c889903470c110447d4` | PASS — Python API/OTP suite: 490 tests, 2 skipped, 0 failures; Windows launcher syntax PASS; Owner Special Flutter analyze/tests PASS |
 | Cloud Local API Container #46245471560 | `df1dd1c2e6d6ccccf4f0b29cd5cb14af47f2e89d` | PASS — container build/smoke: 44 tests, 2 skipped; disposable PostgreSQL integration: 2 tests |
-| V3.5 Master Final Gate #46245471570 | `df1dd1c2e6d6ccccf4f0b29cd5cb14af47f2e89d` | PASS — architecture, security, production-readiness evidence, code generation, external-tool, source integrity, API/contracts, E2E and release validation |
+| V3.5 Master Final Gate #46245891140 | `7b1210766829c3f326b64c889903470c110447d4` | PASS — architecture, security, production-readiness evidence, code generation, external-tool, source integrity, API/contracts, E2E and release validation |
 
-The pagination test initially used a non-contract event type and failed the Cloud Container build on SHA `eb6882c`. The event was corrected to the declared `job.started` value. The exact corrected SHA `df1dd1c` passed both the Cloud Container build/smoke suite and disposable PostgreSQL integration. The API suite on that SHA passed 490 tests, 2 skipped. The latest follow-up changes only hardened the inventory safety allowlist and documentation; they trigger a fresh API and Final Gate run before this latest head can be called green.
+The pagination test initially used a non-contract event type and failed the Cloud Container build on SHA `eb6882c`. The event was corrected to the declared `job.started` value. The exact corrected SHA `df1dd1c` passed the Cloud Container build/smoke suite and disposable PostgreSQL integration. The API suite on SHA `7b12107` passed 490 tests, 2 skipped. A Node syntax-check test and the latest Function Runner updates were added after that run and require a fresh API CI run on the current head.
 
 The cloud container run used only a temporary PostgreSQL service inside GitHub Actions. No production database or volume was created.
 
