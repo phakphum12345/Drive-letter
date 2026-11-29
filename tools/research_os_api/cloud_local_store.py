@@ -39,8 +39,19 @@ class CloudLocalStore:
 
     def __init__(self, database_url: str | None = None, *, sqlite_path: str | Path | None = None):
         configured = (database_url or os.getenv("RESEARCH_OS_DATABASE_URL") or "").strip()
+        self._pg_pool = None
         if configured.startswith(("postgres://", "postgresql://")):
+            try:
+                from psycopg_pool import ConnectionPool
+            except ImportError as exc:
+                raise RuntimeError("PostgreSQL storage requires psycopg[binary,pool]") from exc
             self.backend, self.database_url, self.sqlite_path = "postgres", configured, None
+            max_size = max(1, min(int(os.getenv("RESEARCH_OS_DB_POOL_MAX", "8")), 32))
+            timeout = max(1.0, min(float(os.getenv("RESEARCH_OS_DB_POOL_TIMEOUT", "10")), 60.0))
+            self._pg_pool = ConnectionPool(
+                conninfo=configured, min_size=1, max_size=max_size,
+                timeout=timeout, kwargs={"autocommit": False},
+            )
         else:
             if sqlite_path is None and (os.getenv("RENDER", "").strip().lower() == "true" or os.getenv("RESEARCH_OS_RUNTIME_MODE", "").strip().lower() == "cloud"):
                 raise RuntimeError("RESEARCH_OS_DATABASE_URL must point to PostgreSQL in cloud mode; ephemeral SQLite fallback is disabled")
@@ -57,12 +68,24 @@ class CloudLocalStore:
             db.execute("PRAGMA foreign_keys = ON")
             db.execute("PRAGMA busy_timeout = 30000")
             return db
-        try:
-            import psycopg
-            from psycopg.rows import dict_row
-        except ImportError as exc:
-            raise RuntimeError("PostgreSQL storage requires cloud-local-requirements.txt") from exc
-        return psycopg.connect(self.database_url, row_factory=dict_row)
+        return self._pg_pool.getconn()
+
+    def _release(self, db) -> None:
+        if self.backend == "postgres":
+            self._pg_pool.putconn(db)
+        else:
+            db.close()
+
+    def close(self) -> None:
+        """Close the PostgreSQL pool during graceful service shutdown."""
+        if self._pg_pool is not None:
+            self._pg_pool.close()
+
+    def check_ready(self) -> bool:
+        """Perform a bounded database readiness probe."""
+        with self._reader() as db:
+            self._execute(db, "SELECT 1").fetchone()
+        return True
 
     def _execute(self, db, sql: str, params: tuple[Any, ...] = ()):
         return db.execute(sql.replace("?", "%s") if self.backend == "postgres" else sql, params)
@@ -79,7 +102,7 @@ class CloudLocalStore:
             db.rollback()
             raise
         finally:
-            db.close()
+            self._release(db)
 
     @contextmanager
     def _reader(self) -> Iterator[Any]:
@@ -87,10 +110,13 @@ class CloudLocalStore:
         try:
             yield db
         finally:
-            db.close()
+            self._release(db)
 
     def initialize(self) -> None:
         ddl = (
+            """CREATE TABLE IF NOT EXISTS research_os_schema_migrations (
+                component TEXT NOT NULL, version INTEGER NOT NULL, applied_at TEXT NOT NULL,
+                PRIMARY KEY(component, version))""",
             """CREATE TABLE IF NOT EXISTS cloud_local_jobs (
                 owner_id TEXT NOT NULL, job_id TEXT NOT NULL, idempotency_key TEXT NOT NULL,
                 status TEXT NOT NULL, execution_mode TEXT NOT NULL, required_capabilities TEXT NOT NULL,
@@ -128,6 +154,21 @@ class CloudLocalStore:
         with self._transaction() as db:
             for statement in ddl:
                 self._execute(db, statement)
+            self._execute(
+                db,
+                "INSERT INTO research_os_schema_migrations(component,version,applied_at) "
+                "VALUES(?,?,?) ON CONFLICT(component,version) DO NOTHING",
+                ("cloud_local_store", 1, _stamp()),
+            )
+
+    def schema_version(self) -> int:
+        with self._reader() as db:
+            row = self._execute(
+                db,
+                "SELECT MAX(version) AS version FROM research_os_schema_migrations WHERE component=?",
+                ("cloud_local_store",),
+            ).fetchone()
+            return int(row["version"] or 0)
 
     @staticmethod
     def _payload(row: Any) -> dict[str, Any] | None:
