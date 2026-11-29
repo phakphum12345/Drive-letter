@@ -48,7 +48,7 @@ const packagePayload = {
     page_status: "EXISTING_PARTIAL",
     function_status: "PARTIAL",
     authority: "Research OS API",
-    functions: ["evidence.read"],
+    functions: ["evidence.read", "job.lease.recover.preview"],
     gaps: [],
     tests: [],
     function_bindings: [{
@@ -64,6 +64,20 @@ const packagePayload = {
       timeout_retry: "bounded",
       audit: "append only",
       tests: ["test_evidence_read"]
+    },
+    {
+      function_id: "job.lease.recover.preview",
+      status: "EXECUTABLE_VERIFIED",
+      method: "GET",
+      route: "/api/v1/jobs/{job_id}/lease/recover/preview",
+      executor: "test preview executor",
+      authorization: "owner-scoped",
+      input_schema: "job id",
+      output_schema: "preview",
+      approval: "read only",
+      timeout_retry: "bounded",
+      audit: "read only",
+      tests: ["test_lease_preview"]
     }]
   }]
 };
@@ -75,6 +89,13 @@ async function fetchMock(url, options = {}) {
   }
   if (apiMode === "html") {
     return {ok:false,status:401,headers:{get:()=>"text/html"},json:async()=>({})};
+  }
+  if (url.includes("/lease/recover/preview")) {
+    return {
+      ok:true,status:200,
+      headers:{get:()=>"application/json; charset=utf-8"},
+      json:async()=>({preview:{eligible:true,lease_fingerprint:"f".repeat(64),automatic_retry:false}})
+    };
   }
   return {
     ok:true,status:200,
@@ -126,6 +147,24 @@ const tick = () => new Promise(resolve => setImmediate(resolve));
   await tick();
   assert.match(output.textContent, /did not return JSON/);
   assert.equal(calls.at(-1).options.method, "GET");
+
+  apiMode = "success";
+  const back = walk(roots.inspector, el => el.tagName === "BUTTON" && el.textContent.includes("กลับไปยัง Package"))[0];
+  assert.ok(back, "back to package control");
+  back.click();
+  const previewRow = walk(roots.inspector, el => el.className === "function-row")
+    .find(el => el.children[0] && el.children[0].textContent === "job.lease.recover.preview");
+  assert.ok(previewRow, "lease preview function rendered");
+  previewRow.click();
+  const previewInput = walk(roots.inspector, el => el.tagName === "INPUT")[0];
+  const previewRun = walk(roots.inspector, el => el.tagName === "BUTTON" && el.textContent === "Run read-only request")[0];
+  previewInput.value = "job-123";
+  previewRun.click();
+  await tick();
+  await tick();
+  assert.equal(calls.at(-1).url, "/api/v1/jobs/job-123/lease/recover/preview");
+  assert.equal(calls.at(-1).options.method, "GET");
+  assert.match(walk(roots.inspector, el => el.className === "function-result")[0].textContent, /lease_fingerprint/);
   process.stdout.write("Package Control Function Runner DOM harness: PASS\n");
 })().catch(error => {
   process.stderr.write(String(error.stack || error) + "\n");
