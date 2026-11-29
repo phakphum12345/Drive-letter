@@ -3,6 +3,9 @@ import os
 import unittest
 from unittest.mock import patch
 
+from owner_special.research_os_friend.models import FriendRequest
+from owner_special.research_os_friend.runtime import FriendRuntime
+
 from owner_special.research_os_friend.provider_settings import (
     GeminiProvider,
     OpenAICompatibleProvider,
@@ -146,6 +149,39 @@ class FriendProviderRuntimeTests(unittest.TestCase):
             provider = build_environment_provider()
         self.assertEqual(provider.name, "ollama-local")
         self.assertTrue(provider.local)
+
+    def test_local_runtime_failure_does_not_fall_back_to_cloud_or_mock(self):
+        class OfflineLocalProvider:
+            name = "ollama-local"
+
+            def __init__(self):
+                self.calls = 0
+
+            def complete(self, *, prompt, context):
+                self.calls += 1
+                raise ConnectionError("local Ollama is unavailable")
+
+        local = OfflineLocalProvider()
+        with (
+            patch.dict(os.environ, {"RESEARCH_OS_PROVIDER": "local"}, clear=True),
+            patch(
+                "owner_special.research_os_friend.runtime.build_environment_provider",
+                return_value=local,
+            ),
+        ):
+            runtime = FriendRuntime.create_owner_special("provider-fallback-test")
+            self.assertEqual(("ollama-local",), runtime.orchestrator.providers.names())
+            with self.assertRaisesRegex(
+                RuntimeError, "all providers failed: ollama-local:ConnectionError"
+            ):
+                runtime.ask(
+                    FriendRequest(
+                        owner_id="provider-fallback-test",
+                        text="synthetic local-only provider fallback probe",
+                    )
+                )
+            self.assertEqual(1, local.calls)
+            self.assertEqual(("ollama-local",), runtime.orchestrator.providers.names())
 
     def test_mock_is_only_selected_explicitly_and_reports_local_readiness(self):
         with patch.dict(os.environ, {"RESEARCH_OS_PROVIDER": "mock"}, clear=True):
