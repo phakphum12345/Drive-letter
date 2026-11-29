@@ -79,7 +79,6 @@ def build_backup(source: Path, archive: Path) -> dict[str, Any]:
             bundle.writestr(MANIFEST, json.dumps(manifest, indent=2, sort_keys=True))
             for item in files:
                 bundle.write(source / Path(*PurePosixPath(item["path"]).parts), item["path"])
-        # Verify the completed temporary archive before publishing it.
         verify_backup(temp)
         os.replace(temp, archive)
     finally:
@@ -148,7 +147,7 @@ def restore_backup(archive: Path, destination: Path, *, apply: bool = False) -> 
         return report
 
     destination.parent.mkdir(parents=True, exist_ok=True)
-    staging = Path(tempfile.mkdtemp(prefix=destination.name + ".restore-", dir=destination.parent))
+    staging: Path | None = Path(tempfile.mkdtemp(prefix=destination.name + ".restore-", dir=destination.parent))
     try:
         with zipfile.ZipFile(archive, "r") as bundle:
             for item in manifest["files"]:
@@ -157,16 +156,15 @@ def restore_backup(archive: Path, destination: Path, *, apply: bool = False) -> 
                 target.parent.mkdir(parents=True, exist_ok=True)
                 with bundle.open(relative.as_posix()) as src, target.open("xb") as dst:
                     shutil.copyfileobj(src, dst)
-        # Recheck destination immediately before publishing; never merge over data.
         if destination.exists() and any(destination.iterdir()):
             raise BackupError("restore destination changed during restore; refusing to overwrite")
         if destination.exists():
             destination.rmdir()
         os.replace(staging, destination)
-        staging = Path()
+        staging = None
         return report
     finally:
-        if staging and staging.exists():
+        if staging is not None and staging.exists():
             shutil.rmtree(staging, ignore_errors=True)
 
 
