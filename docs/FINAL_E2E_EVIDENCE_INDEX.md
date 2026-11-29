@@ -55,3 +55,17 @@ A workflow result applies to its exact tested SHA and environment. Disposable Do
 P0 external gates remain open: hosted durable volume/RPO-RTO, live OAuth with independently provisioned tenants, deployed Windows Agent, full installer rollback/signature verification, production telemetry/alerts and the full user journey. See `docs/FINAL_REMAINING_GAP_REGISTER.md`.
 
 No secret values, user records, production logs or Owner Friend data are included in this index.
+
+## Post-merge main and follow-up branch verification
+
+| Evidence | Result | Link |
+|---|---|---|
+| PR #129 merge commit checks | 72 checks: 58 success, 13 skipped, 1 cancelled; 0 failures. The cancelled optional check was canonical installer generation; Unified Windows Distribution and Owner Special build gates passed. | https://github.com/phakphum12345/Drive-letter/commit/3faca55e0afd017c7970c576339d0af3b16ae977/checks |
+| Research OS Unified Final Gate #46264437797 | PASS | https://github.com/phakphum12345/Drive-letter/actions/runs/46264437797 |
+| Research OS Gate #46264437839 | PASS | https://github.com/phakphum12345/Drive-letter/actions/runs/46264437839 |
+| Research OS CI #46264437813 | PASS | https://github.com/phakphum12345/Drive-letter/actions/runs/46264437813 |
+| Unified Windows Distribution #46264446372 | PASS | https://github.com/phakphum12345/Drive-letter/actions/runs/46264446372 |
+| Owner Special Friend Complete #46264437841 | PASS | https://github.com/phakphum12345/Drive-letter/actions/runs/46264437841 |
+| Follow-up audit branch API/Auth #46266153987 on `793602eb1314f90f8e88339c744d66a0c2326540` | PASS; 519 API tests / 5 skipped, 10 inventory consistency tests, Chromium, Flutter analyze/tests and Windows launcher syntax | https://github.com/phakphum12345/Drive-letter/actions/runs/46266153987 |
+
+The follow-up API-key route test proves OWNER-only lifecycle routing, secret-safe list/get, rotation and revocation behavior. It does not close cross-store atomicity; that function remains PARTIAL.
