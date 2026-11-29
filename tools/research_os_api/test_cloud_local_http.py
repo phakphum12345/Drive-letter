@@ -470,6 +470,46 @@ class CloudLocalHTTPTests(unittest.TestCase):
 
 
 
+    def test_foreign_owner_cannot_mutate_job_checkpoint_evidence_or_agent(self):
+        job = self.create_local_job(idempotency_key="tenant-boundary-job-000001")
+        agent, agent_headers = self.enroll_agent(device_id="tenant-boundary-agent")
+        status, claim = self.request("POST", "/api/v1/agents/claim", agent_headers, {})
+        self.assertEqual(200, status, claim)
+        lease = claim["job"]["lease_token"]
+        status, running = self.request(
+            "POST", f"/api/v1/jobs/{job['job_id']}/transition", agent_headers,
+            {"lease_token": lease, "status": "RUNNING", "stage_id": "tenant-boundary"},
+        )
+        self.assertEqual(200, status, running)
+        status, checkpoint = self.request(
+            "POST", f"/api/v1/jobs/{job['job_id']}/checkpoints", agent_headers,
+            {"lease_token": lease, "stage_id": "tenant-boundary",
+             "workflow_state": "PAUSED", "next_action": "review", "evidence_refs": []},
+        )
+        self.assertEqual(201, status, checkpoint)
+        checkpoint_id = checkpoint["checkpoint"]["checkpoint_id"]
+        foreign_headers = {"X-Test-User": "user-b"}
+
+        foreign_requests = [
+            ("GET", f"/api/v1/jobs/{job['job_id']}/evidence/resolve?stage_id=tenant-boundary&event_type=artifact.committed", None),
+            ("POST", f"/api/v1/jobs/{job['job_id']}/evidence/recover", {"stage_id": "tenant-boundary", "event_type": "artifact.committed"}),
+            ("POST", f"/api/v1/jobs/{job['job_id']}/checkpoints/{checkpoint_id}/resume", {}),
+            ("POST", f"/api/v1/jobs/{job['job_id']}/cancel", {}),
+            ("POST", f"/api/v1/agents/{agent['agent_id']}/revoke", {}),
+        ]
+        for method, path, body in foreign_requests:
+            with self.subTest(method=method, path=path):
+                status, result = self.request(method, path, foreign_headers, body)
+                self.assertEqual(404, status, (method, path, result))
+
+        # Foreign attempts must not alter the legitimate owner's records or Agent.
+        self.assertEqual("RUNNING", self.store.get_job("user-a", job["job_id"])["status"])
+        self.assertEqual(1, len(self.store.list_checkpoints("user-a", job["job_id"])))
+        status, heartbeat = self.request("POST", "/api/v1/agents/heartbeat", agent_headers, {})
+        self.assertEqual(200, status, heartbeat)
+        self.assertEqual("ACTIVE", heartbeat["agent"]["lifecycle_state"])
+
+
     def test_evidence_recovery_is_provenance_labeled_and_idempotent(self):
         job = self.create_local_job()
         agent, headers = self.enroll_agent()
