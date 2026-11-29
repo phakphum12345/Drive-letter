@@ -16,7 +16,11 @@
 - Conversation JSON corruption raises an error rather than silently returning an empty history; writes use temp file, flush/fsync and atomic replace.
 - A generic idempotent migration adapter exists, but production legacy-store mappings/rehearsal remain unapproved.
 
-## Merge and evidence\n\nPR #129 merged to `main` as `3faca55e0afd017c7970c576339d0af3b16ae977`. The reviewed PR head had 43 successful workflow runs and 99 successful / 4 conditionally skipped check runs.\n\n## Evidence
+## Merge and evidence
+
+PR #129 merged to `main` as `3faca55e0afd017c7970c576339d0af3b16ae977`. The reviewed PR head had 43 successful workflow runs and 99 successful / 4 conditionally skipped check runs.
+
+## Evidence
 
 - Cloud Local API Container #46262387367 on SHA `fb3b7812be64b2e5e7ca7bfe7bb119af9095aff6`: 53 HTTP tests / 5 skipped; disposable PostgreSQL integration PASS; named-volume recreation PASS.
 - V3.5 Final Gate #46262387326 on reviewed SHA `d1a6a7272f51c6dd73540c5fc20782f98f56e0de`: PASS.
