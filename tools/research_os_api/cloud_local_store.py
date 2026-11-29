@@ -394,6 +394,59 @@ class CloudLocalStore:
                 return payload
         return None
 
+    def recover_expired_lease(self, owner_id: str, job_id: str) -> dict[str, Any] | None:
+        """Explicitly fail and audit an expired lease; never auto-replay side effects."""
+        now = _now()
+        stamp = _stamp(now)
+        with self._transaction() as db:
+            row = self._execute(db, """SELECT payload,lease_id,lease_expires_at,status,assigned_agent_id
+                FROM cloud_local_jobs WHERE owner_id=? AND job_id=?""", (owner_id, job_id)).fetchone()
+            if (
+                not row
+                or row["status"] not in {"ASSIGNED", "RUNNING", "CHECKPOINTING"}
+                or not row["lease_id"]
+                or not row["lease_expires_at"]
+                or row["lease_expires_at"] > stamp
+            ):
+                return None
+            previous_status = str(row["status"])
+            payload = self._payload(row)
+            payload.update(
+                status="FAILED",
+                assigned_worker_id=None,
+                lease_id=None,
+                lease_expires_at=None,
+                failure_code="lease_expired",
+                failure_reason="Agent lease expired; automatic retry was withheld to avoid duplicate side effects.",
+                recovery_state="MANUAL_REVIEW_REQUIRED",
+                updated_at=stamp,
+            )
+            updated = self._execute(db, """UPDATE cloud_local_jobs
+                SET status='FAILED',assigned_agent_id=NULL,lease_id=NULL,lease_expires_at=NULL,
+                    payload=?,updated_at=?
+                WHERE owner_id=? AND job_id=? AND lease_id=? AND status=? AND lease_expires_at<=?""",
+                (json.dumps(payload, ensure_ascii=False, sort_keys=True), stamp, owner_id, job_id,
+                 row["lease_id"], previous_status, stamp))
+            if updated.rowcount != 1:
+                return None
+            audit = {
+                "audit_id": "audit-" + uuid.uuid4().hex,
+                "owner_id": owner_id,
+                "job_id": job_id,
+                "occurred_at": stamp,
+                "event_type": "job.lease_expired",
+                "previous_status": previous_status,
+                "status": "FAILED",
+                "agent_id": row["assigned_agent_id"],
+                "attempt": int(payload.get("attempt", 0)),
+                "decision": "MANUAL_REVIEW_REQUIRED",
+                "automatic_retry": False,
+            }
+            encoded_audit = json.dumps(audit, ensure_ascii=False, sort_keys=True, separators=(",", ":"))
+            self._execute(db, "INSERT INTO cloud_local_recovery_audit VALUES (?,?,?,?,?)",
+                          (owner_id, audit["audit_id"], job_id, stamp, encoded_audit))
+            return payload
+
     def renew_lease(self, owner_id: str, agent_id: str, job_id: str, lease_token: str,
                     lease_seconds: int = 60) -> dict[str, Any] | None:
         now = _now()
