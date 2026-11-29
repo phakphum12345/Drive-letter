@@ -48,7 +48,7 @@ const packagePayload = {
     page_status: "EXISTING_PARTIAL",
     function_status: "PARTIAL",
     authority: "Research OS API",
-    functions: ["evidence.read", "job.lease.recover.preview"],
+    functions: ["evidence.read", "job.lease.recover.preview", "job.lease.recover"],
     gaps: [],
     tests: [],
     function_bindings: [{
@@ -78,6 +78,20 @@ const packagePayload = {
       timeout_retry: "bounded",
       audit: "read only",
       tests: ["test_lease_preview"]
+    },
+    {
+      function_id: "job.lease.recover",
+      status: "EXECUTABLE_VERIFIED",
+      method: "POST",
+      route: "/api/v1/jobs/{job_id}/lease/recover",
+      executor: "test mutation executor",
+      authorization: "owner-scoped",
+      input_schema: "explicit confirm and lease fingerprint",
+      output_schema: "job FAILED and audit appended",
+      approval: "preview then explicit confirmation",
+      timeout_retry: "single attempt; no automatic retry",
+      audit: "atomic recovery audit",
+      tests: ["test_lease_recovery"]
     }]
   }]
 };
@@ -94,7 +108,14 @@ async function fetchMock(url, options = {}) {
     return {
       ok:true,status:200,
       headers:{get:()=>"application/json; charset=utf-8"},
-      json:async()=>({preview:{eligible:true,lease_fingerprint:"f".repeat(64),automatic_retry:false}})
+      json:async()=>({preview:{job_id:"job-123",eligible:true,lease_fingerprint:"f".repeat(64),automatic_retry:false}})
+    };
+  }
+  if (url.endsWith("/lease/recover") && options.method === "POST") {
+    return {
+      ok:true,status:200,
+      headers:{get:()=>"application/json; charset=utf-8"},
+      json:async()=>({job:{job_id:"job-123",status:"FAILED"},recovery_audit_appended:true,automatic_retry:false})
     };
   }
   return {
@@ -106,7 +127,8 @@ async function fetchMock(url, options = {}) {
   };
 }
 const source = fs.readFileSync(process.argv[2], "utf8");
-vm.runInNewContext(source, {document, fetch:fetchMock, console, AbortController, setTimeout, clearTimeout, encodeURIComponent, String, Object, Array, JSON, Error});
+const confirmations = [];
+vm.runInNewContext(source, {document, fetch:fetchMock, console, window:{confirm:message => { confirmations.push(message); return true; }}, AbortController, setTimeout, clearTimeout, encodeURIComponent, String, Object, Array, JSON, Error});
 const tick = () => new Promise(resolve => setImmediate(resolve));
 (async () => {
   await tick();
@@ -165,6 +187,32 @@ const tick = () => new Promise(resolve => setImmediate(resolve));
   assert.equal(calls.at(-1).url, "/api/v1/jobs/job-123/lease/recover/preview");
   assert.equal(calls.at(-1).options.method, "GET");
   assert.match(walk(roots.inspector, el => el.className === "function-result")[0].textContent, /lease_fingerprint/);
+
+  const backToPackage = walk(roots.inspector, el => el.tagName === "BUTTON" && el.textContent.includes("กลับไปยัง Package"))[0];
+  backToPackage.click();
+  const recoverRow = walk(roots.inspector, el => el.className === "function-row")
+    .find(el => el.children[0] && el.children[0].textContent === "job.lease.recover");
+  assert.ok(recoverRow, "mutation function rendered for preview-first flow");
+  recoverRow.click();
+  const recoveryInput = walk(roots.inspector, el => el.tagName === "INPUT")[0];
+  const previewButton = walk(roots.inspector, el => el.tagName === "BUTTON" && el.textContent === "Preview recovery")[0];
+  const confirmButton = walk(roots.inspector, el => el.tagName === "BUTTON" && el.textContent.includes("Confirm recovery"))[0];
+  assert.ok(previewButton && confirmButton && confirmButton.disabled);
+  recoveryInput.value = "job-123";
+  previewButton.click();
+  await tick();
+  await tick();
+  assert.equal(confirmButton.disabled, false, "confirmation is enabled only after eligible preview");
+  confirmButton.click();
+  await tick();
+  await tick();
+  const mutation = calls.at(-1);
+  assert.equal(mutation.url, "/api/v1/jobs/job-123/lease/recover");
+  assert.equal(mutation.options.method, "POST");
+  assert.equal(mutation.options.credentials, "same-origin");
+  assert.deepEqual(JSON.parse(mutation.options.body), {confirm:true,lease_fingerprint:"f".repeat(64)});
+  assert.equal(confirmations.length, 1, "explicit user confirmation dialog shown");
+  assert.match(walk(roots.inspector, el => el.className === "function-result")[0].textContent, /ยืนยันสำเร็จ/);
   process.stdout.write("Package Control Function Runner DOM harness: PASS\n");
 })().catch(error => {
   process.stderr.write(String(error.stack || error) + "\n");
