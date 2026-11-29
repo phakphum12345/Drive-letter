@@ -59,6 +59,7 @@ class FakeOwnerFriendApiV3 extends OwnerFriendApi {
     int helperBudget = 0,
     List<String> requestedSkills = const <String>[],
     List<String> requestedTools = const <String>[],
+    bool allowCloudFallback = false,
   }) async {
     lastHelperBudget = helperBudget;
     lastRequestedSkills = List<String>.from(requestedSkills);

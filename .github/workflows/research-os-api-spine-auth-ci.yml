@@ -8,6 +8,7 @@ on:
       - "tools/research_os_api/**"
       - "apps/research_os_web/**"
       - "current/PACKAGE_FUNCTION_CONTROL_SURFACE.json"
+      - "owner_special/flutter_app/**"
       - ".github/workflows/research-os-api-spine-auth-ci.yml"
   pull_request:
     branches: [main, docs/research-os-cloud-local-architecture]
