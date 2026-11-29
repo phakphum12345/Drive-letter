@@ -58,6 +58,22 @@ class PackageControlHttpTests(unittest.TestCase):
         )
         self.assertEqual(0, result.returncode, result.stdout + result.stderr)
 
+    def test_read_only_function_runner_dom_harness(self):
+        node = shutil.which("node")
+        if not node:
+            self.skipTest("Node.js is not installed in this test environment")
+        harness = API_ROOT / "test_package_control_browser.js"
+        script = API_ROOT.parents[1] / "apps" / "research_os_web" / "package-control.js"
+        result = subprocess.run(
+            [node, str(harness), str(script)],
+            capture_output=True,
+            text=True,
+            timeout=20,
+            check=False,
+        )
+        self.assertEqual(0, result.returncode, result.stdout + result.stderr)
+        self.assertIn("DOM harness: PASS", result.stdout)
+
     def test_package_control_page_and_script_are_served(self):
         with urlopen(self.base + "/packages", timeout=3) as response:
             page = response.read().decode("utf-8")
