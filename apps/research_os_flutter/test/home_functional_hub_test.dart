@@ -64,7 +64,9 @@ class FakeHomeApiClient extends ResearchOSApiClient {
 class FailingPrimaryHomeApiClient extends FakeHomeApiClient {
   @override
   Future<Map<String, dynamic>> getHealth() async {
-    throw const ResearchOSApiException('upstream_internal_detail: private backend trace');
+    throw const ResearchOSApiException(
+      'upstream_internal_detail: private backend trace',
+    );
   }
 }
 
@@ -129,7 +131,9 @@ void main() {
 
     expect(find.text('Research OS API unavailable'), findsOneWidget);
     expect(
-      find.text('Research OS could not load the dashboard. Check the API connection and retry.'),
+      find.text(
+        'Research OS could not load the dashboard. Check the API connection and retry.',
+      ),
       findsOneWidget,
     );
     expect(find.textContaining('upstream_internal_detail'), findsNothing);
