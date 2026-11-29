@@ -78,6 +78,69 @@ jobs:
       - name: Run real PostgreSQL integration tests
         run: python -m unittest tools.research_os_api.test_cloud_local_store_postgres -v
 
+
+  postgres-named-volume-restart:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Create disposable PostgreSQL database on a named volume
+        shell: bash
+        run: |
+          set -euo pipefail
+          docker run -d --name research-os-pg-volume-e2e \
+            -e POSTGRES_DB=research_os_volume_test \
+            -e POSTGRES_USER=postgres \
+            -e POSTGRES_PASSWORD=postgres \
+            -v research-os-pgdata-e2e:/var/lib/postgresql/data \
+            postgres:16-alpine
+
+          ready=false
+          for attempt in $(seq 1 45); do
+            if docker exec research-os-pg-volume-e2e pg_isready -U postgres -d research_os_volume_test; then
+              ready=true
+              break
+            fi
+            sleep 1
+          done
+          test "$ready" = true
+
+          docker exec research-os-pg-volume-e2e psql -v ON_ERROR_STOP=1 -U postgres -d research_os_volume_test \
+            -c "CREATE TABLE restart_probe (probe_id integer PRIMARY KEY, payload text NOT NULL); INSERT INTO restart_probe VALUES (1, 'persisted-across-container-recreate');"
+
+      - name: Recreate PostgreSQL container and verify the same volume
+        shell: bash
+        run: |
+          set -euo pipefail
+          docker rm -f research-os-pg-volume-e2e
+
+          docker run -d --name research-os-pg-volume-e2e \
+            -e POSTGRES_DB=research_os_volume_test \
+            -e POSTGRES_USER=postgres \
+            -e POSTGRES_PASSWORD=postgres \
+            -v research-os-pgdata-e2e:/var/lib/postgresql/data \
+            postgres:16-alpine
+
+          ready=false
+          for attempt in $(seq 1 45); do
+            if docker exec research-os-pg-volume-e2e pg_isready -U postgres -d research_os_volume_test; then
+              ready=true
+              break
+            fi
+            sleep 1
+          done
+          test "$ready" = true
+
+          value="$(docker exec research-os-pg-volume-e2e psql -Atq -U postgres -d research_os_volume_test -c 'SELECT payload FROM restart_probe WHERE probe_id = 1')"
+          test "$value" = "persisted-across-container-recreate"
+          echo "DISPOSABLE_POSTGRES_NAMED_VOLUME_RECREATE=PASS"
+
+      - name: Remove disposable PostgreSQL container and volume
+        if: always()
+        shell: bash
+        run: |
+          docker rm -f research-os-pg-volume-e2e || true
+          docker volume rm research-os-pgdata-e2e || true
+
   build-and-smoke:
     runs-on: ubuntu-latest
     timeout-minutes: 25
