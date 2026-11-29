@@ -22,10 +22,6 @@ class _BrainSkillsPageState extends State<BrainSkillsPage> {
   }
 
   Future<_BrainSnapshot> _load() async {
-    final results = await Future.wait<Map<String, dynamic>>(<Future<Map<String, dynamic>>>[
-      widget.apiClient.getBrainCapacity(),
-      widget.apiClient.getBrainProviders(),
-    ]);
     Map<String, dynamic>? architecture;
     String? architectureError;
     int? architectureStatusCode;
@@ -38,8 +34,6 @@ class _BrainSkillsPageState extends State<BrainSkillsPage> {
       architectureError = error.toString();
     }
     return _BrainSnapshot(
-      capacity: results[0],
-      providers: results[1],
       architecture: architecture,
       architectureError: architectureError,
       architectureStatusCode: architectureStatusCode,
@@ -124,9 +118,10 @@ class _BrainContent extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final capacity = _displayValue(snapshot.capacity, const <String>['capacity', 'total', 'value']);
-    final providerCount = _collectionCount(snapshot.providers, const <String>['providers', 'items', 'data']);
     final catalog = _skillCatalog(snapshot.architecture);
+    final architecture = snapshot.architecture ?? const <String, dynamic>{};
+    final profileCount = _collectionCount(architecture, const <String>['brain_profiles']);
+    final providerCount = _collectionCount(architecture, const <String>['providers']);
     final skillCount = snapshot.architecture == null ? 'Unavailable' : '${catalog.length}';
 
     return Column(
@@ -140,9 +135,9 @@ class _BrainContent extends StatelessWidget {
               width: 220,
               child: EnterpriseStatusTile(
                 icon: Icons.memory_outlined,
-                title: 'Capacity',
-                value: capacity,
-                caption: 'Brain capacity reported by API',
+                title: 'Brain profiles',
+                value: snapshot.architecture == null ? 'Unavailable' : '$profileCount',
+                caption: 'Profiles reported by Friend runtime',
               ),
             ),
             SizedBox(
@@ -219,28 +214,18 @@ class _BrainContent extends StatelessWidget {
         const SizedBox(height: 20),
         EnterpriseSection(
           title: 'Brain contract',
-          subtitle: 'Live responses from /v1/brain/capacity and /v1/brain/providers, plus authenticated /owner/status metadata.',
+          subtitle: 'Authenticated /owner/status metadata. Runtime identity, profile and session fields are intentionally not displayed.',
           child: Card(
             child: Padding(
               padding: const EdgeInsets.all(16),
               child: SelectableText(
-                'Capacity: ${snapshot.capacity}\n\nProviders: ${snapshot.providers}\n\nSkill catalog entries: ${catalog.length} (metadata only)',
+                'Brain profiles: $profileCount\n\nProviders: $providerCount\n\nSkill catalog entries: ${catalog.length} (metadata only)',
               ),
             ),
           ),
         ),
       ],
     );
-  }
-
-  static String _displayValue(Map<String, dynamic> value, List<String> keys) {
-    for (final key in keys) {
-      final candidate = value[key];
-      if (candidate != null && candidate.toString().trim().isNotEmpty) {
-        return candidate.toString();
-      }
-    }
-    return value.isEmpty ? '—' : value.toString();
   }
 
   static int _collectionCount(Map<String, dynamic> value, List<String> keys) {
@@ -266,15 +251,11 @@ class _BrainContent extends StatelessWidget {
 
 class _BrainSnapshot {
   const _BrainSnapshot({
-    required this.capacity,
-    required this.providers,
     required this.architecture,
     required this.architectureError,
     required this.architectureStatusCode,
   });
 
-  final Map<String, dynamic> capacity;
-  final Map<String, dynamic> providers;
   final Map<String, dynamic>? architecture;
   final String? architectureError;
   final int? architectureStatusCode;
