@@ -95,3 +95,12 @@ API-key lifecycle remains PARTIAL because credential digest storage and manageme
 - Never infer live service health from source tests or GitHub-hosted runners.
 - No production credentials, user data, Owner Friend data, paid resources, Render secrets, deployment settings or service restarts were changed by this audit.
 - Skipped checks are recorded as skipped, not silently counted as successful; each workflow's skip policy remains authoritative.
+
+## Workspace owner-isolation implementation evidence — 2026-11-29
+
+- Exact tested branch head: `4072fdf1d05eacef850e49eec3d2ed1b469606ce`; workflow run [#46277541315](https://github.com/phakphum12345/Drive-letter/actions/runs/46277541315) completed successfully.
+- The V2 workspace catalog and knowledge search now enforce owner scope derived only from the verified session principal. Foreign-owner and legacy ownerless workspace reads return the same 404 response.
+- Workspace index schema v2 reads schema-v1 data without destructive migration; ownerless legacy workspaces remain stored but are hidden pending an approved ownership mapping. Record identity is workspace-scoped and regression-tested across restart.
+- Test evidence: 5 workspace-engine tests, 9 V2 HTTP tests, 10 inventory-validator tests, and the complete API suite (520 tests, 5 skipped) passed.
+- The machine inventory counts remain 18 packages / 76 functions / 14 verified bindings / 3 partial bindings / 59 unbound. Workspace list/search remain PARTIAL because the Function Inspector runner, per-workspace access audit, approved legacy owner mapping and local runtime/UI acceptance remain outstanding.
+- This is source/CI evidence only. Workspace onboarding on approved durable staging and the full user journey remain BLOCKED; overall status remains **NOT_READY_FOR_PRODUCTION**.
