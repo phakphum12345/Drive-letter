@@ -331,6 +331,10 @@ void main() {
     expect(find.text('Active Provider'), findsOneWidget);
     expect(find.text('gemini'), findsWidgets);
     expect(find.text('http://127.0.0.1:8787'), findsOneWidget);
+    await tester.tap(find.text('Dark'));
+    await tester.pump();
+    expect(selectedTheme, ThemeMode.dark);
+
     await tester.scrollUntilVisible(
       find.text('AI Provider Connections'),
       300,
@@ -341,10 +345,6 @@ void main() {
     expect(find.byKey(const Key('settings-refresh-gemini')), findsOneWidget);
     expect(find.text('Refresh status'), findsOneWidget);
     expect(find.text('Connect / Test'), findsNothing);
-
-    await tester.tap(find.text('Dark'));
-    await tester.pump();
-    expect(selectedTheme, ThemeMode.dark);
     expect(tester.takeException(), isNull);
   });
 }
