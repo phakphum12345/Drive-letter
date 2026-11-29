@@ -367,6 +367,78 @@ class CloudLocalHTTPTests(unittest.TestCase):
         self.assertFalse(audits[0]["automatic_retry"])
 
 
+
+    def test_retryable_failure_uses_bounded_backoff_then_dead_letters(self):
+        job = self.create_local_job(
+            idempotency_key="retry-dead-letter-00000001",
+            max_attempts=2,
+        )
+        agent, agent_headers = self.enroll_agent(device_id="retry-agent")
+        base_time = datetime.now(timezone.utc)
+
+        with patch.object(cloud_local_store_module, "_now", return_value=base_time):
+            status, claim = self.request(
+                "POST", "/api/v1/agents/claim", agent_headers, {"lease_seconds": 120}
+            )
+            self.assertEqual(200, status, claim)
+            first_lease = claim["job"]["lease_token"]
+            self.assertEqual(1, claim["job"]["attempt"])
+
+            status, running = self.request(
+                "POST", f"/api/v1/jobs/{job['job_id']}/transition", agent_headers,
+                {"lease_token": first_lease, "status": "RUNNING", "stage_id": "retry-test"},
+            )
+            self.assertEqual(200, status, running)
+            status, retry = self.request(
+                "POST", f"/api/v1/jobs/{job['job_id']}/transition", agent_headers,
+                {"lease_token": first_lease, "status": "FAILED", "stage_id": "retry-test",
+                 "retryable": True, "failure_code": "agent_io_transient"},
+            )
+            self.assertEqual(200, status, retry)
+            self.assertEqual("RETRY_WAIT", retry["job"]["status"])
+            self.assertEqual("agent_io_transient", retry["job"]["failure_code"])
+            self.assertTrue(retry["job"]["retry_after"])
+            self.assertIsNone(retry["job"]["dead_lettered_at"])
+            self.assertEqual("RETRYABLE_FAILURE", retry["evidence"]["result"])
+
+            status, too_early = self.request(
+                "POST", "/api/v1/agents/claim", agent_headers, {"lease_seconds": 120}
+            )
+            self.assertEqual(200, status, too_early)
+            self.assertIsNone(too_early["job"])
+
+        future = base_time + timedelta(seconds=30)
+        with patch.object(cloud_local_store_module, "_now", return_value=future):
+            status, second_claim = self.request(
+                "POST", "/api/v1/agents/claim", agent_headers, {"lease_seconds": 120}
+            )
+            self.assertEqual(200, status, second_claim)
+            self.assertEqual(job["job_id"], second_claim["job"]["job_id"])
+            self.assertEqual(2, second_claim["job"]["attempt"])
+
+            second_lease = second_claim["job"]["lease_token"]
+            status, running_again = self.request(
+                "POST", f"/api/v1/jobs/{job['job_id']}/transition", agent_headers,
+                {"lease_token": second_lease, "status": "RUNNING", "stage_id": "retry-test"},
+            )
+            self.assertEqual(200, status, running_again)
+            status, dead_letter = self.request(
+                "POST", f"/api/v1/jobs/{job['job_id']}/transition", agent_headers,
+                {"lease_token": second_lease, "status": "FAILED", "stage_id": "retry-test",
+                 "retryable": True, "failure_code": "agent_io_transient"},
+            )
+            self.assertEqual(200, status, dead_letter)
+            self.assertEqual("FAILED", dead_letter["job"]["status"])
+            self.assertEqual("agent_io_transient", dead_letter["job"]["failure_code"])
+            self.assertTrue(dead_letter["job"]["dead_lettered_at"])
+            self.assertIsNone(dead_letter["job"]["retry_after"])
+            self.assertEqual("TERMINAL_FAILURE", dead_letter["evidence"]["result"])
+            status, no_third_attempt = self.request(
+                "POST", "/api/v1/agents/claim", agent_headers, {"lease_seconds": 120}
+            )
+            self.assertEqual(200, status, no_third_attempt)
+            self.assertIsNone(no_third_attempt["job"])
+
     def test_permanent_agent_failure_is_dead_lettered_without_retry(self):
         job = self.create_local_job(
             idempotency_key="permanent-dead-letter-0001",
