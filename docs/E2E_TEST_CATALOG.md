@@ -35,7 +35,7 @@
 | E2E-019 | Release artifact integrity | Exact CI artifact, signature/provenance | Verify SHA, signature, SBOM and reproducible metadata | Artifact workflows exist; end-user install/signature audit not run | UNKNOWN |
 | E2E-020 | Full user journey | All above dependencies green | Fresh install → sign in → workspace → research → result → export → sign out | Not executed; upstream P0s open | BLOCKED |
 
-| E2E-021 | Package and Function Control inventory | API server with package inventory file | Open `/packages`, load `/v1/control-center/packages`, filter packages and inspect function/gap/evidence references; no execution action is exposed | Read-only inventory loader, API route and responsive page added; browser journey not yet executed | UNKNOWN |
+| E2E-021 | Package and Function Control inventory | API server, package inventory and authenticated test session | Open `/packages`, load `/v1/control-center/packages`, filter packages, inspect bindings, run only allowlisted same-origin GET functions, verify token/secret redaction and ensure no mutation route is exposed | Source/API tests cover inventory schema, Function Inspector contract, GET allowlist and Node syntax; full browser journey not yet executed | UNKNOWN |
 
 ## Execution record template
 
