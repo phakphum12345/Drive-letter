@@ -55,7 +55,7 @@ class _HomePageState extends State<HomePage> {
     } on Object catch (error) {
       if (!mounted) return;
       setState(() {
-        _error = error.toString();
+        _error = 'Research OS could not load the dashboard. Check the API connection and retry.';
         _loading = false;
       });
     }
