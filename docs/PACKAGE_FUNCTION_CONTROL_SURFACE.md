@@ -32,13 +32,13 @@ Each function must declare:
 
 A button is not an executor. Navigation, local simulation toggles, static cards, browser localStorage and read-only API observations must not be labelled as production execution.
 
-Function bindings are recorded per function in `function_bindings` only after the route, executor, authorization scope, input/output contract, retry behavior, audit destination and source tests are identified. Unbound functions remain `UNKNOWN` in the inspector. Verified bindings currently include `web.control_center/jobs.list` (bounded 1–100 and owner-scoped) and `worker.queue/job.lease.recover` (explicitly user-initiated, atomically audits an expired lease as `FAILED`, and deliberately does not auto-retry). `web.control_center/agents.list` and `web.control_center/evidence.read` now have bounded `limit/offset` pagination, deterministic ordering and `has_more` metadata; retention policy remains a separate gap.
+Function bindings are recorded per function in `function_bindings` only after the route, executor, authorization scope, input/output contract, retry behavior, audit destination and source tests are identified. For verified GET bindings, the Function Inspector provides an allowlisted same-origin read-only runner, redacts token/secret-like fields and bounds displayed output; mutation routes remain unavailable in this runner. Unbound functions remain `UNKNOWN` in the inspector. Verified bindings currently include `web.control_center/jobs.list` (bounded 1–100 and owner-scoped) and `worker.queue/job.lease.recover` (explicitly user-initiated, atomically audits an expired lease as `FAILED`, and deliberately does not auto-retry). `web.control_center/agents.list` and `web.control_center/evidence.read` now have bounded `limit/offset` pagination, deterministic ordering and `has_more` metadata; retention policy remains a separate gap.
 
 ## Package inventory
 
 | Package | Current page state | Function state | Priority gaps |
 |---|---|---|---|
-| Web Control Center | Existing / partial | Partial | Package/Function Inspector and search/filter exist; jobs.list, agents.list and evidence.read are bound to owner-scoped APIs with bounded pagination; evidence drill-down UI remains open |
+| Web Control Center | Existing / partial | Partial | Package/Function Inspector and search/filter exist; jobs.list, agents.list and evidence.read are bound to owner-scoped APIs with bounded pagination and allowlisted read-only execution; mutation controls and evidence drill-down remain open |
 | Native Control Center | Existing / partial | Partial | Remove ambiguity between navigation/simulation and runtime execution |
 | Identity and Sessions | Existing / partial | Partial | Live OAuth, refresh/revocation, tenant authorization |
 | Projects and Files | Existing / partial | Partial | Authoritative CRUD/upload/edit/delete and owner isolation |
