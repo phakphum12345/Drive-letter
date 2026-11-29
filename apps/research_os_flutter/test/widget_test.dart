@@ -331,6 +331,12 @@ void main() {
     expect(find.text('Active Provider'), findsOneWidget);
     expect(find.text('gemini'), findsWidgets);
     expect(find.text('http://127.0.0.1:8787'), findsOneWidget);
+    await tester.scrollUntilVisible(
+      find.text('AI Provider Connections'),
+      300,
+      scrollable: find.byType(Scrollable).last,
+    );
+    await tester.pumpAndSettle();
     expect(find.text('API fallback configured'), findsOneWidget);
     expect(find.byKey(const Key('settings-refresh-gemini')), findsOneWidget);
     expect(find.text('Refresh status'), findsOneWidget);
