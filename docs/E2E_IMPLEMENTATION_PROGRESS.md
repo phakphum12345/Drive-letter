@@ -30,27 +30,28 @@
 19. Added an owner-scoped, read-only worker lease recovery preview. The mutation now requires explicit confirmation and a SHA-256 fingerprint of the current lease, checked inside the same transaction; stale/replayed confirmations fail closed.
 20. Registered `job.lease.recover.preview` in the Package/Function inventory and exposed it as a read-only Inspector function; extended the DOM harness and API tests to cover the preview route.
 21. Added a dedicated Function Inspector recovery panel for `job.lease.recover`: strict Job ID validation, owner-scoped preview, eligible-state check, separate browser confirmation, one POST with the exact preview fingerprint, stale-preview rejection, and no automatic retry. Network ambiguity clears the preview and tells the user to refresh before any retry.
-22. Added tenant identity-context tests proving client-supplied owner/profile/session/role headers are ignored, distinct principals receive distinct stable profile IDs, server-owned Friend owner scope is respected, and invalid user/session/owner scope components fail closed.
-23. Updated E2E-021 to include Function Runner, secret-redaction, lease preview, and explicit confirmation acceptance criteria; full browser execution remains UNKNOWN until the new Chromium CI job completes successfully.
-24. Added E2E-022 and E2E-023 for tenant identity-context isolation and OAuth pending-state expiry/capacity behavior.
-25. Added a real Chromium/Playwright browser journey that starts an isolated local API, signs in with a synthetic session, exercises package search/status filters, empty/error states, reads owner-scoped jobs, verifies lease preview errors, completes a mocked preview-confirm interaction, and ensures unbound functions expose no controls.
-26. Added a dedicated pinned-Playwright CI job to the API/Auth workflow; Chromium E2E passed on SHA `3dd7600` (run #46248008850, job #141299497740). The first attempt exposed Playwright 1.56.1 incompatibility with ubuntu-latest resolving to Ubuntu 26.04; pinned to Ubuntu 24.04. A subsequent browser run exposed an ambiguous function-row locator; changed to an exact Function ID locator and reran successfully.
-27. Updated the roadmap to record the no-new-PR implementation mode.
+22. Added a full Chromium browser journey for Package Control search/status filters, empty and API-error states, authenticated `jobs.list`, preview error handling and UNKNOWN-function lockout; expanded run #46248411869 passed on SHA `ebdb14c`.
+23. Added tenant identity-context tests proving client-supplied owner/profile/session/role headers are ignored, distinct principals receive distinct stable profile IDs, server-owned Friend owner scope is respected, and invalid user/session/owner scope components fail closed.
+24. Updated E2E-021 to include Function Runner, secret-redaction, lease preview, and explicit confirmation acceptance criteria; full browser execution remains UNKNOWN until the new Chromium CI job completes successfully.
+25. Added E2E-022 and E2E-023 for tenant identity-context isolation and OAuth pending-state expiry/capacity behavior.
+26. Added a real Chromium/Playwright browser journey that starts an isolated local API, signs in with a synthetic session, exercises package search/status filters, empty/error states, reads owner-scoped jobs, verifies lease preview errors, completes a mocked preview-confirm interaction, and ensures unbound functions expose no controls.
+27. Added a dedicated pinned-Playwright CI job to the API/Auth workflow; Chromium E2E passed on SHA `3dd7600` (run #46248008850, job #141299497740). The first attempt exposed Playwright 1.56.1 incompatibility with ubuntu-latest resolving to Ubuntu 26.04; pinned to Ubuntu 24.04. A subsequent browser run exposed an ambiguous function-row locator; changed to an exact Function ID locator and reran successfully.
+28. Updated the roadmap to record the no-new-PR implementation mode.
 
 ## Exact CI evidence observed
 
 | Workflow run | Tested SHA | Observed result |
 |---|---|---|
-| V3.5 Master Final Gate #46248008913 | `3dd760057e11b6788dbfd26f0b61b4149646971b` | PASS — architecture, security boundary, production-readiness evidence, code generation, external tools, source integrity, API/contracts, E2E and release validation |
-| Package Control Chromium E2E #46248008850 / job #141299497740 | `3dd760057e11b6788dbfd26f0b61b4149646971b` | PASS — real Chromium page load, package filtering, authenticated owner-scoped jobs.list, real lease preview 404, mocked eligible preview + explicit confirmation POST, and UNKNOWN-function execution lockout |
-| API/Auth Python job #141299497554 within run #46248008850 | `3dd760057e11b6788dbfd26f0b61b4149646971b` | PASS — 500 Python API/OTP tests, 2 skipped |
-| Windows launcher syntax job #141299497793 within run #46248008850 | `3dd760057e11b6788dbfd26f0b61b4149646971b` | PASS |
+| V3.5 Master Final Gate #46248411800 | `ebdb14c96fd9baf79de4b11080aab2dfbde985ba` | PASS — architecture, security boundary, production-readiness evidence, code generation, external tools, source integrity, API/contracts, E2E and release validation |
+| API/Auth Python job #141300788668 within run #46248411869 | `ebdb14c96fd9baf79de4b11080aab2dfbde985ba` | PASS — 501 Python API/OTP tests, 2 skipped; includes identity-context and concurrent OAuth state tests |
+| Package Control Chromium E2E #141300788640 within run #46248411869 | `ebdb14c96fd9baf79de4b11080aab2dfbde985ba` | PASS — Chromium page load, search/status filter, empty/error states, authenticated jobs.list, preview route, mocked explicit confirmation and UNKNOWN-function lockout |
+| Windows launcher syntax job #141300788585 within run #46248411869 | `ebdb14c96fd9baf79de4b11080aab2dfbde985ba` | PASS |
+| Cloud Local API Container #46248349723 | `cd72769f56a1a086ce37c4de8fc1842e76aab15c` | PASS — container build/smoke 44 tests, 2 skipped; disposable PostgreSQL integration 2 tests |
 | User Control Center #46247192878 | `d259ca2557dfdc5b3cefc78de70750192e0fe09b` | PASS — Flutter User Control Center plus Ubuntu, Windows and macOS jobs |
-| Cloud Local API Container #46246922448 | `9918fde82408c3c15a98d55bb8aca3b6731dc3c8` | PASS — container build/smoke 44 tests, 2 skipped; disposable PostgreSQL integration 2 tests |
 
-The full API/Auth workflow #46248008850 completed successfully: Python API/OTP (500 tests, 2 skipped), Chromium browser E2E, Windows launcher syntax, and Owner Special Flutter analyze/tests all passed on the same tested SHA.
+The API/Auth workflow #46248411869 was still running the separate Owner Special Flutter analyze/test job at last observation. Python, browser and Windows launcher jobs are individually complete and green; do not claim the overall API/Auth workflow is green until the remaining Flutter job completes.
 
-The browser test uses a synthetic local session and an isolated local API. The successful confirmation POST is intercepted by the browser test to verify UI sequencing and payload; the real backend preview/confirm, atomic audit and stale/replay behavior are separately exercised by the Python API tests. This is browser E2E for the Package Control surface, not a live production journey.
+The Chromium browser test uses a synthetic local session and isolated API. The successful recovery confirmation POST is intercepted by the browser test to verify UI sequencing and payload; the real backend preview/confirm, atomic audit and stale/replay behavior are separately exercised by the Python API tests. E2E-024 remains UNKNOWN until a single browser-to-real-backend mutation journey is executed.
 
 The Cloud Container run used only a temporary PostgreSQL service inside GitHub Actions. No production database or volume was created. Live OAuth, live provider fallback, durable hosted volume restart, Windows VM install/upgrade/rollback and production observability remain separate gates.
 
