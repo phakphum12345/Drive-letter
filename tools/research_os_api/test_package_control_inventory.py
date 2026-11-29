@@ -63,6 +63,50 @@ class PackageControlInventoryTests(unittest.TestCase):
             with self.assertRaisesRegex(RuntimeError, "unknown function binding"):
                 load_package_inventory(path)
 
+    def test_unhashable_package_state_fails_closed_without_type_error(self):
+        with tempfile.TemporaryDirectory() as temp:
+            path = self.write_inventory(temp, [{
+                "id": "bad", "function_status": ["READY"],
+                "functions": [], "gaps": [], "tests": [],
+            }])
+            with self.assertRaisesRegex(RuntimeError, "unsupported function status"):
+                load_package_inventory(path)
+
+    def test_control_contract_is_allowlisted_and_validated(self):
+        with tempfile.TemporaryDirectory() as temp:
+            path = self.write_inventory(temp, [])
+            payload = json.loads(path.read_text(encoding="utf-8"))
+            payload["control_contract"] = {
+                "package_page": ["overview", "runtime"],
+                "secret_material": ["must-not-leak"],
+            }
+            path.write_text(json.dumps(payload), encoding="utf-8")
+            result = load_package_inventory(path)
+            self.assertEqual(["overview", "runtime"], result["control_contract"]["package_page"])
+            self.assertNotIn("secret_material", result["control_contract"])
+
+    def test_malformed_control_contract_fails_closed(self):
+        with tempfile.TemporaryDirectory() as temp:
+            path = self.write_inventory(temp, [])
+            payload = json.loads(path.read_text(encoding="utf-8"))
+            payload["control_contract"] = {"package_page": {"secret": "value"}}
+            path.write_text(json.dumps(payload), encoding="utf-8")
+            with self.assertRaisesRegex(RuntimeError, "contract package_page is invalid"):
+                load_package_inventory(path)
+
+    def test_binding_metadata_must_be_bounded_strings(self):
+        with tempfile.TemporaryDirectory() as temp:
+            path = self.write_inventory(temp, [{
+                "id": "demo", "function_status": "PARTIAL",
+                "functions": ["inspect"], "gaps": [], "tests": [],
+                "function_bindings": [{
+                    "function_id": "inspect", "status": "PARTIAL",
+                    "executor": {"secret": "must-not-leak"}, "tests": [],
+                }],
+            }])
+            with self.assertRaisesRegex(RuntimeError, "invalid executor"):
+                load_package_inventory(path)
+
     def test_malformed_inventory_fails_closed(self):
         with tempfile.TemporaryDirectory() as temp:
             path = Path(temp) / "inventory.json"
