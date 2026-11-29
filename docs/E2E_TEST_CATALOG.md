@@ -1,7 +1,7 @@
 # Research OS — E2E Test Catalog
 
 - Catalog ID: ROS-E2E-CATALOG-001
-- Baseline SHA: `3faca55e0afd017c7970c576339d0af3b16ae977` (PR #129 merge)
+- Baseline SHA: `a11eee71c948045cb4c7d7a6120f0024e18958b5`
 - Rule: no PASS without exact execution evidence, timestamp, target environment and artifact/log reference.
 
 ## Status key
@@ -14,7 +14,7 @@
 
 | ID | Journey | Preconditions | Action / expected result | Current actual result | Status |
 |---|---|---|---|---|---|
-| E2E-001 | Install and first run | Supported Windows test VM; signed artifact; disposable profile | Install, launch, health ready, no data overwritten | Hosted Windows runner installer component E2E passed clean install and startup on SHA `8447c81633c014ed4c5f0f710fb9994ce212cc7d`; signed production artifact and separately administered disposable VM first-run remain unqualified | UNKNOWN |
+| E2E-001 | Install and first run | Supported Windows test VM; signed artifact; disposable profile | Install, launch, health ready, no data overwritten | Unified Windows Distribution #46262387275 passed clean install, service/API readiness, desktop launch and uninstall on a disposable hosted runner using an explicitly unsigned candidate; signed-artifact/customer VM acceptance remains unverified | UNKNOWN |
 | E2E-002 | Authentication/session | Staging API, test OAuth app and test identity | Sign in, obtain session, refresh/status, sign out and revoke | Source tests cover per-session and revoke-all behavior, tampered/corrupt marker fail-closed handling; Chromium session.status verifies connected=true for a signed-in session and connected=false without a cookie; live OAuth/session refresh journey not run | UNKNOWN |
 | E2E-003 | Workspace onboarding | Authenticated test user and durable store | Create workspace, reload, verify owner isolation | Live persistence not verified | BLOCKED |
 | E2E-004 | Research create/execute/result | Test workspace and configured provider | Submit task, track state, retrieve result and evidence | No live journey executed | UNKNOWN |
@@ -30,17 +30,17 @@
 | E2E-014 | Security boundaries | Two test users, roles and seeded data | Cross-owner reads/writes denied; revoked token rejected | Source-level API tests assert a second principal receives 404 for another user's job, evidence and checkpoints; Cloud Container run #46251863929 on SHA `ad764b04417c0c26f742194ca6790d712e4d994f` passed 45 tests including foreign-owner evidence resolution/recovery, checkpoint resume, job cancellation and Agent revocation returning 404, anonymous requests returning 401, and verification that the original owner's Job/Checkpoint/Agent remain unchanged; identity-context tests reject spoofed owner/profile/session/role headers and validate stable distinct profiles; live staging tenant matrix not run | UNKNOWN |
 | E2E-015 | Logs/metrics/diagnostics | Staging telemetry target | Correlation across API/worker/provider; alert fires | Production metrics/tracing/alert backend documented as gap | BLOCKED |
 | E2E-016 | Backup/restore | Approved disposable DB and volume | Backup, restore to clean target, verify counts/checksums | No restore evidence inspected | BLOCKED |
-| E2E-017 | Upgrade/migration/rollback | Prior release and disposable snapshot | Upgrade, migrate, verify compatibility, rollback | Hosted Windows runner in-place upgrade passed on SHA `8447c81633c014ed4c5f0f710fb9994ce212cc7d`; legacy data migration rehearsal and rollback remain unrun | UNKNOWN |
-| E2E-018 | Windows service lifecycle | Disposable supported Windows VM | Install/start/stop/restart/uninstall and preserve data | Hosted runner component tests pass install, service startup, app-to-service, upgrade, uninstall and protected-data preservation; separately administered VM stop/restart/rollback and long-running staging service recovery remain unqualified | BLOCKED |
-| E2E-019 | Release artifact integrity | Exact CI artifact, signature/provenance | Verify SHA, signature, SBOM and reproducible metadata | Hosted Windows artifacts have recorded ZIP/EXE SHA-256 values; final production signature, certificate chain, SBOM and reproducible provenance audit remain unqualified | UNKNOWN |
+| E2E-017 | Upgrade/migration/rollback | Prior release and disposable snapshot | Upgrade, migrate, verify compatibility, rollback | No full installer/data migration run | UNKNOWN |
+| E2E-018 | Windows service lifecycle | Disposable supported Windows VM | Install/start/stop/restart/uninstall and preserve data | Unified Windows Distribution #46262387275 and Owner Special Friend Complete #46262387375 passed hosted-runner install/service health/upgrade/uninstall/data-preservation component tests; live staging Agent enrollment, full main-service restart matrix and customer VM remain unrun | BLOCKED |
+| E2E-019 | Release artifact integrity | Exact CI artifact, signature/provenance | Verify SHA, signature, SBOM and reproducible metadata | Unified Windows Distribution #46262387275 generated and validated package manifest/SHA-256 and source provenance on synthetic merge SHA `4f56dd42ac9f07523303253410692a9598e9d8d3`; PR artifact is explicitly unsigned, so signature, SBOM and reproducible release evidence remain unverified | UNKNOWN |
 | E2E-020 | Full user journey | All above dependencies green | Fresh install → sign in → workspace → research → result → export → sign out | Not executed; upstream P0s open | BLOCKED |
 
-| E2E-021 | Package and Function Control inventory UI | API server, Chromium, synthetic authenticated session | Open `/packages`; search/filter packages; verify empty and API-error states; inspect bindings; call owner-scoped `jobs.list` and `audit.query` with a session; call `session.status` signed-in and signed-out; call public `provider.catalog`, `project.read` `health.read` and `project.read` without a session; verify non-OWNER receives 403 for `api.metadata.read` while OWNER receives 200; verify safe projections, Job ID validation, same-origin/no-store GET, redaction, non-JSON handling, and no controls for unbound functions | Chromium E2E PASS on exact PR head `d1a6a7272f51c6dd73540c5fc20782f98f56e0de` (API/Auth run #46262387366, job #141344785935): page load, search/status filter, empty/error states, authenticated jobs.list/audit.query/session.status, public provider.catalog/project.read/health.read without cookie, safe projections, preview 404, UNKNOWN-function lockout; DOM/API tests cover redaction and safety contracts | PASS |
+| E2E-021 | Package and Function Control inventory UI | API server, Chromium, synthetic authenticated session | Open `/packages`; search/filter packages; verify empty and API-error states; inspect bindings; call owner-scoped `jobs.list` and `audit.query` with a session; call `session.status` signed-in and signed-out; call public `provider.catalog`, `project.read` `health.read` and `project.read` without a session; verify non-OWNER receives 403 for `api.metadata.read` while OWNER receives 200; verify safe projections, Job ID validation, same-origin/no-store GET, redaction, non-JSON handling, and no controls for unbound functions | Chromium E2E PASS on SHA `a4566d3` (run #46249637037, job #141304689982): page load, search/status filter, empty/error states, authenticated jobs.list/audit.query/session.status, public provider.catalog/project.read/health.read without cookie, safe projections, preview 404, UNKNOWN-function lockout; DOM/API tests cover redaction and safety contracts | PASS |
 | E2E-022 | Trusted identity context and tenant isolation | Two synthetic principals and mocked verified-session resolver | Ignore spoofed owner/profile/session/role headers; derive scope only from verified session; ensure distinct users map to distinct stable profile IDs and invalid path components fail closed | API/Auth Python job #141311728270 in run #46251863947 on SHA `ad764b04417c0c26f742194ca6790d712e4d994f` passed 502 tests including spoofed owner/profile/session/role headers, stable/distinct profiles, server-owned Friend owner and invalid user/session scope; Cloud Container run #46251863929 passed the foreign-owner mutation matrix; deployed two-tenant E2E not run | UNKNOWN |
 | E2E-023 | OAuth pending-state capacity and expiry | Isolated provider configuration and synthetic OAuth states | Expired states pruned, concurrent mutation protected, pending state bounded at 1,024, over-capacity request fails closed, state consumed once | API/Auth CI on SHA `ebdb14c` passed 501 tests including expiry, hard-capacity and 50 concurrent unique state creations; live provider callback not run | UNKNOWN |
-| E2E-024 | Worker lease recovery UI-to-API mutation | Synthetic owner, expired lease, browser and disposable API store | Preview owner-scoped lease; show no raw lease token; require second user confirmation; bind POST to exact current fingerprint; atomically fail job and append audit; reject stale/replay; no automatic retry | API/Auth Chromium job #141344785935 in run #46262387366 on exact PR head `d1a6a7272f51c6dd73540c5fc20782f98f56e0de` passed: the browser used a synthetic session and disposable SQLite store, seeded an expired owner-scoped Agent lease, obtained a real preview, confirmed once through the UI, verified FAILED + cleared lease + recovery audit, then replayed the same fingerprint and received HTTP 409; the same test verifies changing Job ID invalidates a stale preview. No production data or service was used | PASS |
+| E2E-024 | Worker lease recovery UI-to-API mutation | Synthetic owner, expired lease, browser and disposable API store | Preview owner-scoped lease; show no raw lease token; require second user confirmation; bind POST to exact current fingerprint; atomically fail job and append audit; reject stale/replay; no automatic retry | API/Auth Chromium job #141311728197 in run #46251863947 on SHA `ad764b04417c0c26f742194ca6790d712e4d994f` passed: the browser used a synthetic session and disposable SQLite store, seeded an expired owner-scoped Agent lease, obtained a real preview, confirmed once through the UI, verified FAILED + cleared lease + recovery audit, then replayed the same fingerprint and received HTTP 409; the same test verifies changing Job ID invalidates a stale preview. No production data or service was used | PASS |
 
-| E2E-025 | Owner-only API metadata read | Synthetic USER and OWNER sessions, ManagementHTTP and Chromium | Open API Management Function Inspector; verify USER receives 403, OWNER receives 200; ensure returned API metadata contains no API key/secret material | Chromium in API/Auth run #46262387366, job #141344785935 on exact PR head `d1a6a7272f51c6dd73540c5fc20782f98f56e0de` verified synthetic USER=403 and OWNER=200; response projection contains no API key or secret material | PASS |
+| E2E-025 | Owner-only API metadata read | Synthetic USER and OWNER sessions, ManagementHTTP and Chromium | Open API Management Function Inspector; verify USER receives 403, OWNER receives 200; ensure returned API metadata contains no API key/secret material | Chromium in API/Auth run #46251863947, job #141311728197 on SHA `ad764b04417c0c26f742194ca6790d712e4d994f` verified synthetic USER=403 and OWNER=200; response projection contains no API key or secret material | PASS |
 
 ## Execution record template
 
@@ -71,16 +71,30 @@ For every run, append a record:
 
 ## Exact current branch-head CI evidence — 2026-11-29
 
-Reviewed PR head: `d1a6a7272f51c6dd73540c5fc20782f98f56e0de`; merged main SHA: `3faca55e0afd017c7970c576339d0af3b16ae977`.
+Current branch head: `0bb92a9937075b29067b0eb53502a5da9fa598b0`.
 
 | Workflow | Run | Exact SHA | Result |
 |---|---:|---|---|
-| V3.5 Master Final Gate | #46262387326 | `d1a6a7272f51c6dd73540c5fc20782f98f56e0de` | PASS — all nine jobs |
-| Research OS API Spine and Authentication CI | #46262387366 | `d1a6a7272f51c6dd73540c5fc20782f98f56e0de` | PASS — Python API/OTP, Owner Special Flutter analyze/tests, Windows launcher syntax, Package Control Chromium E2E |
-| Research OS User Control Center | #46262387332 | `d1a6a7272f51c6dd73540c5fc20782f98f56e0de` | PASS — Flutter user surfaces and Ubuntu/Windows/macOS checks |
+| V3.5 Master Final Gate | #46259382385 | `0bb92a9937075b29067b0eb53502a5da9fa598b0` | PASS — all nine jobs |
+| Research OS API Spine and Authentication CI | #46259382402 | `0bb92a9937075b29067b0eb53502a5da9fa598b0` | PASS — Python API/OTP, Owner Special Flutter analyze/tests, Windows launcher syntax, Package Control Chromium E2E |
+| Research OS User Control Center | #46259382468 | `0bb92a9937075b29067b0eb53502a5da9fa598b0` | PASS — Flutter user surfaces and Ubuntu/Windows/macOS checks |
 
 Additional component evidence (code unchanged since the tested SHA as verified by GitHub compare):
 - Cloud Local API Container #46259021605 on `fb3b7812be64b2e5e7ca7bfe7bb119af9095aff6`: 53 HTTP tests / 5 skipped; PostgreSQL integration and disposable Docker named-volume recreate PASS.
 - Windows Local Agent #46258723785 on `c0c0ae8b12a9b8fff2bf039fe1cbbc8b9bd26359`: source-safety and Windows publish/package PASS.
 
 The latest exact-head CI does not close external staging gates. E2E-021, E2E-024 and E2E-025 have isolated Chromium/API PASS evidence; the full user journey E2E-020 remains BLOCKED. Do not interpret this table as production certification.
+
+## PR #129 exact-head E2E verification — 2026-11-29
+
+- PR head: `d1a6a7272f51c6dd73540c5fc20782f98f56e0de`; main baseline: `47e7792fb58d85bb5e7cbaa4ac417289b7678165`; synthetic Windows merge candidate: `4f56dd42ac9f07523303253410692a9598e9d8d3`.
+- PR #129 merged to main as `3faca55e0afd017c7970c576339d0af3b16ae977`.
+- GitHub check-runs on the PR head: 103 total, 99 success, 4 skipped, 0 failure, 0 pending.
+- V3.5 Master Final Gate #46262387326, API/Auth #46262387366, User Control Center #46262387332, Cloud Local API Container #46262387367, Windows Local Agent #46262387229, Research OS Final Gate #46262387306 and Unified Final Gate #46262387197 all PASS.
+- Cloud Local API Container #46262387367: 53 HTTP tests / 5 skipped; 5 PostgreSQL integration tests; disposable Docker named-volume recreate PASS.
+- Unified Windows Distribution #46262387275 on synthetic merge candidate `4f56dd42ac9f07523303253410692a9598e9d8d3`: PASS; build/package/manifest, service/API health, desktop launch, install/uninstall and data-preservation journey passed. Artifact ID 15310873168. Candidate is unsigned.
+- Owner Special Friend Complete #46262387375 on the same merge candidate: PASS; clean install, provenance, in-place upgrade, uninstall/data preservation and Friend service lifecycle. Validation artifact ID 15311351576.
+- E2E-021, E2E-024 and E2E-025 have isolated Chromium/API PASS evidence. Windows installer component journeys pass on hosted runners.
+- E2E-001 signed artifact acceptance remains UNKNOWN; E2E-018 live staging Agent/customer VM matrix remains BLOCKED; E2E-019 signing/SBOM/reproducible provenance remains UNKNOWN; E2E-020 full user journey remains BLOCKED.
+- Hosted durable volume, approved legacy migration, live OAuth/two-tenant staging, live Ollama/Gemini fallback, deployed Windows Agent and production telemetry remain BLOCKED/UNKNOWN.
+- No production database/volume, paid infrastructure, live provider credentials, user data or protected Owner Friend data was changed.

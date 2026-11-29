@@ -1,12 +1,10 @@
 # Research OS Full E2E Implementation Progress
 
 - Repository: `phakphum12345/Drive-letter`
-- Merged implementation branch: `e2e/full-system-implementation` (PR #129).
-- Follow-up working branch: `e2e/post-merge-audit-reconciliation`.
-- Publication mode: continue implementation and audit reconciliation on a branch; do not open another PR until this follow-up scope and exact-SHA tests are complete.
-- Main baseline before PR #129: `47e7792fb58d85bb5e7cbaa4ac417289b7678165`.
-- Current main after PR #129 merge: `3faca55e0afd017c7970c576339d0af3b16ae977`.
-- PR #128 remains open Draft on `e2e/pr-b-durable-storage`; do not update or merge it separately because PR #129 already includes its durable-storage work.
+- Working branch: `e2e/full-system-implementation`
+- Publication mode: consolidated PR #129 merged to main; follow-up branch contains documentation reconciliation only.
+- Main baseline: `47e7792fb58d85bb5e7cbaa4ac417289b7678165` (PR #127 merged).
+- Existing PR #128: open Draft on `e2e/pr-b-durable-storage`; this workstream does not update or merge it.
 - Protected PRs #114 and #124 remain untouched.
 
 ## Completed in this workstream
@@ -255,46 +253,32 @@ API/Auth run #46251863947 completed successfully on SHA `ad764b04417c0c26f742194
 - No PR has been opened in this implementation branch yet. Existing PR #128 is an ancestor of this branch and remains untouched; PR #124 and #114 remain untouched.
 - Current release decision: CODE_CI_READY_FOR_REVIEW; NOT_READY_FOR_PRODUCTION while critical external acceptance gates remain BLOCKED/UNKNOWN.
 
+## Consolidated PR #129 exact-head and post-merge reconciliation — 2026-11-29
 
-## PR #129 merge and post-merge audit reconciliation — 2026-11-29
-
-- PR #129 `Complete Research OS E2E implementation and readiness audits` was merged successfully.
-- PR URL: https://github.com/phakphum12345/Drive-letter/pull/129
-- Reviewed implementation head: `d1a6a7272f51c6dd73540c5fc20782f98f56e0de`.
-- Merge commit: `3faca55e0afd017c7970c576339d0af3b16ae977`; GitHub verified this exact SHA as `main`.
-- Exact PR-head CI: 43 workflow runs completed successfully; 103 check runs contained 99 success and 4 conditional skips, with no failed or pending check at merge time.
-- The merged inventory was reconciled from the actual machine-readable file: 18 packages, 76 declared functions, 14 verified executor bindings across 8 packages, 3 source-backed PARTIAL bindings and 59 functions with no verified executor binding. All 62 non-verified functions remain non-executable.
-- Windows hosted-runner component E2E evidence includes clean install, service startup, app-to-service communication, in-place upgrade, uninstall and protected-data preservation. Rollback, certificate-chain/signature qualification and live staging service recovery remain open.
-- Updated `docs/FINAL_E2E_RELEASE_READINESS_REPORT.md`, `docs/FINAL_E2E_EVIDENCE_INDEX.md` and `docs/FINAL_REMAINING_GAP_REGISTER.md` so their counts, merge state and external release gates match the merged implementation evidence.
-- Added inventory-contract tests that verify every EXECUTABLE_VERIFIED binding has method, route, executor, authorization, input/output schema, approval, timeout/retry, audit and test references; tests also enforce machine-inventory counts in the readiness report and keep external P0 gaps explicit.
-- Updated API/Auth CI to run the package/function readiness validator and to trigger on this follow-up branch. Exact-SHA follow-up run #46266153987 passed on `793602eb1314f90f8e88339c744d66a0c2326540` (519 API tests / 5 skipped, 10 inventory tests, Chromium, Flutter and Windows launcher all PASS).
-- PR #128 remains open Draft but is already an ancestor of PR #129; do not merge duplicate storage changes. PR #124 and #114 remain untouched.
-- Release decision remains `CODE_CI_READY_FOR_REVIEW — NOT_READY_FOR_PRODUCTION`. The merge does not close hosted durability/RPO-RTO, live OAuth/two-tenant staging, deployed Windows Agent, complete installer rollback/signature, production telemetry or full user-journey gates.
-
-
-## Source-backed partial function contracts — 2026-11-29
-
-- Added PARTIAL source maps for `projects.files/workspace.list` and `knowledge.search`. The V2 handlers require a signed session but do not enforce per-owner workspace scope at the storage/query boundary. These routes remain disabled in the Function Inspector until tenant isolation is implemented and tested.
-- Added a PARTIAL source map for `api.management/api_key.lifecycle`. Existing owner-only routes support list/get/create/rotate/revoke, scope-to-entitlement validation, one-time raw-secret return and digest-only key storage. However, credential digest storage and management metadata/audit are separate persistence writes; a cross-store failure can leave partial state. No Inspector mutation control is exposed until atomic transaction/recovery semantics are implemented.
-- Added an end-to-end ManagementHTTP service test for API-key owner authorization, create/list/get, one-time secret handling, rotate and revoke. The test verifies list/get do not return raw secrets and that rotation/revocation invalidate old credentials.
-- The machine inventory now contains 18 packages / 76 declared functions / 14 verified bindings / 3 source-backed PARTIAL bindings / 59 functions with no verified executor binding. No counts were inflated by treating partial routes as executable.
-- Added regression tests that prevent unscoped workspace routes and non-atomic API-key lifecycle from being presented as executable.
+- PR #129: https://github.com/phakphum12345/Drive-letter/pull/129
+- Branch: `e2e/full-system-implementation`; exact PR head at this evidence snapshot: `d1a6a7272f51c6dd73540c5fc20782f98f56e0de`.
+- Synthetic Windows merge candidate: `4f56dd42ac9f07523303253410692a9598e9d8d3` (parents: main `47e7792fb58d85bb5e7cbaa4ac417289b7678165` and PR head `d1a6a7272f51c6dd73540c5fc20782f98f56e0de`).
+- Inventory: 18 packages, 76 declared functions, 14 verified executor bindings.
+- Exact PR-head checks: 103 total; 99 success, 4 skipped, 0 failures, 0 pending.
+- V3.5 Final Gate #46262387326, API/Auth #46262387366, User Control Center #46262387332, Cloud Local API Container #46262387367, Windows Local Agent #46262387229, Research OS Final Gate #46262387306 and Unified Final Gate #46262387197 all PASS.
+- Unified Windows Distribution #46262387275: PASS; package/manifest, service/API health, desktop launch, install and uninstall/data-preservation E2E passed on a disposable runner. Artifact ID 15310873168. Candidate is unsigned.
+- Owner Special Friend Complete #46262387375: PASS; desktop build, clean install, upgrade, uninstall/data preservation and Friend service lifecycle passed. Validation artifact ID 15311351576.
+- E2E-021, E2E-024 and E2E-025 have isolated Chromium/API PASS evidence. Windows installer component journeys pass on hosted runners.
+- Full production E2E is not claimed. Hosted durable volume, approved legacy migration, live OAuth/two-tenant staging, live Ollama/Gemini fallback, deployed Windows Agent, production telemetry, signed release and full fresh-install-to-export journey remain BLOCKED/UNKNOWN.
+- No production database/volume, paid infrastructure, live provider credentials, user data or protected Owner Friend data was changed.
+- This section supersedes earlier chronological snapshots in this progress file that state the branch had no PR or cite older branch heads.
 
 
-## Post-merge and follow-up exact-SHA verification — 2026-11-29
+## Post-merge verification
 
-- PR #129 main merge commit `3faca55e0afd017c7970c576339d0af3b16ae977` completed post-merge core gates without failures.
-- Merge-commit checks: 72 total; 58 success, 13 skipped and 1 cancelled; 0 failures. The cancelled check was `Generate current canonical Windows installer` (run #46264437770); the separate Unified Windows Distribution #46264446372 and Owner Special Build Identity Gate #46264437918 completed successfully.
-- Merge-commit workflow runs: 37 total; 32 success, 4 skipped and 1 cancelled. Research OS Unified Final Gate #46264437797, Research OS Gate #46264437839, Research OS CI #46264437813, Unified Windows Distribution #46264446372 and Owner Special Friend Complete #46264437841 completed successfully.
-- Follow-up audit branch exact head: `793602eb1314f90f8e88339c744d66a0c2326540`.
-- API/Auth run #46266153987 completed SUCCESS on that exact SHA:
-  - Package/function inventory and readiness consistency validator: 10 tests PASS.
-  - Python API/OTP suite: 519 tests, 5 skipped, 0 failures.
-  - API-key lifecycle HTTP integration test: OWNER-only create/list/get/rotate/revoke PASS; raw secrets absent from list/get and old keys invalid after rotate/revoke.
-  - Package Control Chromium E2E PASS.
-  - Owner Special Flutter analyze and tests PASS.
-  - Windows dynamic endpoint launcher syntax PASS.
-- The first follow-up API run found a missing `json` import in the new test only; it was corrected before the final exact-SHA run above.
-- Follow-up audit branch remains separate and has no PR opened yet. Next step is to open its review PR only after this exact-SHA evidence is recorded; PR #128 remains open Draft and untouched, PR #124/#114 remain untouched.
-- Production decision remains `NOT_READY_FOR_PRODUCTION`: hosted durable volume/RPO-RTO, live OAuth/two-tenant staging, deployed Windows Agent, complete installer rollback/signature, production telemetry and full user journey remain open.
+- PR #129 is CLOSED / MERGED; merge commit `3faca55e0afd017c7970c576339d0af3b16ae977` is the main branch integration point.
+- The 103 PR-head check runs on `d1a6a7272f51c6dd73540c5fc20782f98f56e0de` completed with 99 success, 4 skipped, 0 failures and 0 pending before merge.
+- The documentation reconciliation that follows this merge is isolated on `docs/e2e-evidence-reconciliation`; it does not repeat the implementation diff.
 
+## Follow-up audit branch verification — 2026-11-29
+
+- Review PR: https://github.com/phakphum12345/Drive-letter/pull/131
+- Follow-up API/Auth run #46266153987 on exact code SHA `793602eb1314f90f8e88339c744d66a0c2326540`: all four jobs completed successfully (Python API/OTP and inventory validator, Package Control Chromium E2E, Owner Special Flutter analyze/tests, Windows launcher syntax).
+- The run recorded 519 Python API tests / 5 skipped and 10 inventory consistency tests. Later documentation-only commits are not represented as tested code changes; PR #131 must pass on its exact final head.
+- API-key lifecycle remains PARTIAL because credential digest storage and management metadata/audit are separate writes. Workspace routes remain PARTIAL until per-owner scope is enforced.
+- Production remains NOT_READY_FOR_PRODUCTION pending approved hosted storage/RPO-RTO, live OAuth/two-tenant tests, deployed Windows Agent, signed installer/rollback, production telemetry and complete user journey.
