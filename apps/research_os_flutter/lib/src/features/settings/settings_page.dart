@@ -190,7 +190,7 @@ class _SettingsPageState extends State<SettingsPage> {
         const SizedBox(height: 28),
         EnterpriseSection(
           title: 'Provider Manager',
-          subtitle: 'Provider ถูกจัดการจาก Backend; Flutter แสดงเฉพาะสถานะและตัวเลือกที่พร้อมใช้',
+          subtitle: 'Provider ถูกจัดการจาก Backend; Flutter แสดงเฉพาะสถานะการตั้งค่า โดยไม่เปิดเผย Secret',
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: <Widget>[
@@ -222,14 +222,14 @@ class _SettingsPageState extends State<SettingsPage> {
         const SizedBox(height: 28),
         EnterpriseSection(
           title: 'AI Provider Connections',
-          subtitle: 'GPT / OpenAI และ Gemini — Connector ก่อน API fallback',
+          subtitle: 'GPT / OpenAI และ Gemini — แสดงสถานะการตั้งค่าจาก Backend; ยังไม่ใช่ Live Health Check',
           child: Column(
             children: _aiConnections.map((connection) {
               final provider = connection['provider']?.toString() ?? 'unknown';
               final label = connection['label']?.toString() ?? provider;
               final state = connection['state']?.toString() ?? 'HOLD';
               final fallback = connection['api_fallback_available'] == true;
-              final connected = state == 'CONNECTED';
+              final configured = state == 'CONFIGURED';
               return Padding(
                 padding: const EdgeInsets.only(bottom: 10),
                 child: Card(
@@ -240,11 +240,11 @@ class _SettingsPageState extends State<SettingsPage> {
                     trailing: Wrap(
                       spacing: 8,
                       children: [
-                        if (fallback) const Chip(label: Text('API fallback')),
+                        if (fallback) const Chip(label: Text('API fallback configured')),
                         FilledButton(
-                          key: Key('settings-connect-$provider'),
+                          key: Key('settings-refresh-$provider'),
                           onPressed: _loading ? null : _loadProviders,
-                          child: Text(connected ? 'Connected' : 'Connect / Test'),
+                          child: const Text('Refresh status'),
                         ),
                       ],
                     ),
