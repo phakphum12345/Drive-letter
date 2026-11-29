@@ -250,7 +250,7 @@ class V2CompatibilityTests(unittest.TestCase):
     def test_v2_workspace_and_orchestration_reads_require_authenticated_session(self) -> None:
         self.create_run(99)
         engine = WorkspaceKnowledgeEngine(self.temp.name)
-        engine.create_workspace("Private research", workspace_id="private-research")
+        engine.create_workspace("Private research", workspace_id="private-research", owner_id="v2-test-owner")
 
         protected_paths = (
             "/v2/orchestrations",

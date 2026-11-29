@@ -71,7 +71,7 @@ class WorkspaceKnowledgeEngine:
         self.path = self.root / "workspace-index.json"
         self._workspaces: dict[str, Workspace] = {}
         # Record identity is scoped to its workspace. Identical record IDs in
-        # # different workspaces must never overwrite one another.
+        # different workspaces must never overwrite one another.
         self._records: dict[tuple[str, str], KnowledgeRecord] = {}
         self._load()
 
@@ -243,17 +243,23 @@ class WorkspaceKnowledgeEngine:
 
     def import_workspace(self, source: str | Path, *, replace: bool = False) -> dict[str, Any]:
         payload = json.loads(Path(source).read_text(encoding="utf-8"))
-        if payload.get("schema_version") != _SCHEMA_VERSION:
+        schema_version = payload.get("schema_version")
+        if schema_version not in {1, _SCHEMA_VERSION}:
             raise ValueError("unsupported workspace schema")
         raw_workspace = payload.get("workspace") or {}
         workspace_id = str(raw_workspace.get("workspace_id") or "").strip()
         if not workspace_id:
             raise ValueError("workspace_id is required in import")
-        if workspace_id in self._workspaces and not replace:
+        imported_owner_id = str(raw_workspace.get("owner_id") or "").strip() or None
+        existing_workspace = self._workspaces.get(workspace_id)
+        if existing_workspace is not None and existing_workspace.owner_id != imported_owner_id:
+            raise ValueError("workspace owner mismatch")
+        if existing_workspace is not None and not replace:
             raise ValueError(f"workspace already exists: {workspace_id}")
         self._workspaces[workspace_id] = Workspace(
             workspace_id=workspace_id,
             name=str(raw_workspace.get("name") or workspace_id),
+            owner_id=imported_owner_id,
             created_at=float(raw_workspace.get("created_at") or time.time()),
             updated_at=float(raw_workspace.get("updated_at") or time.time()),
         )
