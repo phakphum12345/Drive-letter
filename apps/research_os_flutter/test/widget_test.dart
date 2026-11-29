@@ -340,7 +340,8 @@ void main() {
       300,
       scrollable: find.byType(Scrollable).last,
     );
-    await tester.pumpAndSettle();
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 100));
     expect(find.text('API fallback configured'), findsOneWidget);
     expect(find.byKey(const Key('settings-refresh-gemini')), findsOneWidget);
     expect(find.text('Refresh status'), findsOneWidget);
