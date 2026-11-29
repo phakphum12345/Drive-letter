@@ -243,6 +243,7 @@ async function refreshControlCenter(){
     if(!evidence.length)$('homeEvidence').textContent='ยังไม่มี evidence ที่บันทึกไว้';
     evidence.forEach(item=>homeItem($('homeEvidence'),item.event_type,item.job_id+' · '+formatHomeTime(item.occurred_at),item.result));
     $('homeStatus').textContent='ข้อมูลโหลดจาก API จริงแล้ว · ตัวเลขแสดงเฉพาะงานและอุปกรณ์ที่ API ส่งกลับ';
+    $('homeStorageSetupLink').hidden=true;
     $('homeLastUpdated').textContent='Updated '+new Date().toLocaleTimeString();
     $('homeCloudStatus').textContent='Not deployed';
     $('homeCloudDetail').textContent='Cloud worker ยังไม่เปิดใช้งาน · งาน CLOUD/AUTO จะคงอยู่ในคิว';
@@ -251,7 +252,8 @@ async function refreshControlCenter(){
     if(message.includes('authentication_required')||message.includes('401')){
       showControlCenterSignIn('Session ไม่พร้อมใช้งาน กรุณา Sign in ใหม่เพื่อโหลดข้อมูล');
     }else if(message.includes('cloud_local_storage_not_configured')||message.includes('503')){
-      $('homeStatus').textContent='Cloud + Local storage ยังไม่ถูกตั้งค่า PostgreSQL จึงยังไม่สามารถโหลดงานและอุปกรณ์ได้';
+      $('homeStatus').textContent='API ยังออนไลน์ แต่ Cloud + Local storage ยังไม่พร้อม: ต้องตั้งค่า PostgreSQL ก่อน จึงจะโหลดงานและอุปกรณ์ได้';
+      $('homeStorageSetupLink').hidden=false;
       $('homeJobs').textContent='Storage not configured — no demo data is shown.';
       $('homeAgents').textContent='Storage not configured — no demo data is shown.';
       $('homeEvidence').textContent='Storage not configured — no demo data is shown.';

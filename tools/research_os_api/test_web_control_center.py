@@ -32,6 +32,9 @@ class ResearchOSControlCenterWebTests(unittest.TestCase):
         self.assertIn("Cloud worker ยังไม่เปิดใช้งาน", self.js)
         self.assertIn('id="homeCloudStatus">Not deployed</strong>', self.html)
         self.assertIn("homeStatus", self.js)
+        self.assertIn("API ยังออนไลน์ แต่ Cloud + Local storage ยังไม่พร้อม", self.js)
+        self.assertIn("homeStorageSetupLink", self.js)
+        self.assertIn("docs/CLOUD_STORAGE_SETUP.md", self.html)
 
     def test_security_and_human_gate_states_are_visible_and_explicit(self):
         self.assertIn("Owner-scoped access", self.html)
