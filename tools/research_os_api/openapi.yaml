@@ -641,10 +641,13 @@ components:
           description: Maximum explicit execution attempts for this delegated step.
     V2OrchestrationRun:
       type: object
-      required: [run_id, objective, status, steps]
+      required: [run_id, objective, owner_id, status, steps]
       properties:
         run_id:
           type: string
+        owner_id:
+          type: [string, 'null']
+          description: Server-derived owner from the verified Research OS session; never accepted from the request body.
         objective:
           type: string
         status:

@@ -9,6 +9,8 @@ on:
       - "tools/research_os_api/v2_server.py"
       - "tools/research_os_api/agent_orchestrator.py"
       - "tools/research_os_api/agent_server.py"
+      - "tools/research_os_api/v2_quality_gate.py"
+      - "tools/research_os_api/openapi.yaml"
       - "tools/research_os_api/test_v2_server.py"
       - "tools/research_os_api/test_agent_orchestrator.py"
       - "tools/research_os_api/test_agent_orchestrator_persistence.py"
@@ -75,6 +77,10 @@ jobs:
           python -m unittest discover -s tools/research_os_api -p "test_agent_orchestrator.py" -v
           python -m unittest discover -s tools/research_os_api -p "test_agent_orchestrator_persistence.py" -v
           python -m unittest discover -s tools/research_os_api -p "test_agent_server.py" -v
+      - name: Test V2 performance and authenticated orchestration quality gate
+        env:
+          PYTHONPATH: tools/research_os_api:tools/research_curator:.
+        run: python tools/research_os_api/v2_quality_gate.py performance
       - name: Test V2 HTTP owner isolation and cross-owner denial
         env:
           PYTHONPATH: tools/research_os_api:tools/research_curator:.
