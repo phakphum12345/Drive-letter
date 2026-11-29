@@ -5,7 +5,10 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from package_control_inventory import load_package_inventory
+try:
+    from .package_control_inventory import load_package_inventory
+except ImportError:
+    from package_control_inventory import load_package_inventory
 
 
 class PackageControlInventoryTests(unittest.TestCase):
