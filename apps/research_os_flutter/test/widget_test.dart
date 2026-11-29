@@ -34,7 +34,7 @@ class FakeResearchOSApiClient extends ResearchOSApiClient {
           <String, dynamic>{
             'provider': 'gemini',
             'label': 'Gemini',
-            'state': 'CONNECTED',
+            'state': 'CONFIGURED',
             'adapter': 'fake-test-adapter',
             'api_fallback_available': true,
           },
@@ -331,6 +331,10 @@ void main() {
     expect(find.text('Active Provider'), findsOneWidget);
     expect(find.text('gemini'), findsWidgets);
     expect(find.text('http://127.0.0.1:8787'), findsOneWidget);
+    expect(find.text('API fallback configured'), findsOneWidget);
+    expect(find.byKey(const Key('settings-refresh-gemini')), findsOneWidget);
+    expect(find.text('Refresh status'), findsOneWidget);
+    expect(find.text('Connect / Test'), findsNothing);
 
     await tester.tap(find.text('Dark'));
     await tester.pump();
