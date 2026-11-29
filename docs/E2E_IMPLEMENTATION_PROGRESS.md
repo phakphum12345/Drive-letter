@@ -210,3 +210,17 @@ API/Auth run #46251863947 completed successfully on SHA `ad764b04417c0c26f742194
 - V3.5 Master Final Gate #46257323182 completed successfully on documentation-updated branch SHA 45088072756141ddd5cc31e6e4cd8d0464080da3.
 - Current main SHA remains 47e7792fb58d85bb5e7cbaa4ac417289b7678165. Working branch head is 45088072756141ddd5cc31e6e4cd8d0464080da3. No new PR was opened; PR #124 and #128 remain separate and untouched.
 - E2E-010 remains BLOCKED pending deployed Windows Agent enrollment, long-running task, network partition/reconnect, service restart, and recovery rehearsal. CI build and source contract tests do not prove a live Windows service journey.
+
+
+## Bounded Agent retry and terminal dead-letter behavior — 2026-11-29
+
+- Cloud Local jobs now accept max_attempts from 1–5 (default 3). The Agent explicitly classifies transient timeout/API/I/O errors as retryable and permanent task/configuration failures as terminal.
+- Retryable FAILED transitions are atomically converted to RETRY_WAIT while attempts remain. The server schedules bounded exponential backoff (5s, 10s, 20s, capped at 60s), clears the lease and Agent assignment, and promotes due retries to QUEUED during the next Agent claim. A permanent failure or exhausted retry budget ends in FAILED with failure_code and dead_lettered_at. Lease-expiry recovery remains manual review and is never automatically retried.
+- Added SQLite HTTP tests for retryable failure, early claim rejection, attempt ceiling, terminal dead-letter, permanent failure, and invalid max_attempts. Added disposable PostgreSQL integration for RETRY_WAIT promotion and terminal dead-letter. The Windows Local Agent sends a retryable flag and bounded failure code; it does not send raw exception messages.
+- Exact-SHA evidence:
+  - Cloud Local API Container run #46257953190 on SHA 958c3741e72e778af81d74de1850bdfb3fce9a8e: build-and-smoke PASS; PostgreSQL integration PASS (5 tests, including retry-wait/backoff/dead-letter); disposable named-volume restart PASS; API HTTP test log PASS (50 tests, 5 skipped).
+  - API/Auth run #46257953184 on the same SHA: Python API/OTP PASS (511 tests, 5 skipped); Chromium E2E PASS; Owner Special Flutter analyze/tests PASS; Windows launcher syntax PASS.
+  - Windows Local Agent run #46258005855 on SHA aa5c9d6aa97fda06a308322116c0da3bc082705b: source-safety PASS and Windows .NET publish/package PASS.
+  - V3.5 Master Final Gate #46258005873 PASS on SHA aa5c9d6aa97fda06a308322116c0da3bc082705b.
+- E2E-012 remains UNKNOWN because no real Windows service or approved staging environment was subjected to API outage, process timeout, network partition/reconnect and recovery. E2E-010 remains BLOCKED pending live Agent enrollment and restart/recovery rehearsal.
+- Current working branch head: aa5c9d6aa97fda06a308322116c0da3bc082705b. main remains 47e7792fb58d85bb5e7cbaa4ac417289b7678165. No PR was opened.
