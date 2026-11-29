@@ -58,7 +58,19 @@
     panel.append(node("code","package-id",item.id));
     panel.append(node("p","muted","Package: "+item.name));
     panel.append(node("div","readonly","NOT EXECUTABLE — ยังไม่เปิดคำสั่ง Execute หรือ mutation"));
-    const fields = [
+    const binding = (item.function_bindings || []).find(entry => entry.function_id === functionId);
+    const fields = binding ? [
+      ["Function status",binding.status],
+      ["Method / route",(binding.method || "UNKNOWN")+" "+(binding.route || "NOT_REGISTERED")],
+      ["Executor",binding.executor || "NOT_REGISTERED"],
+      ["Authorization",binding.authorization || "NOT_VERIFIED"],
+      ["Input schema",binding.input_schema || "NOT_REGISTERED"],
+      ["Output schema",binding.output_schema || "NOT_REGISTERED"],
+      ["Approval",binding.approval || "NOT_VERIFIED"],
+      ["Timeout / retry / idempotency",binding.timeout_retry || "NOT_REGISTERED"],
+      ["Audit / evidence",binding.audit || "NOT_BOUND"]
+    ] : [
+      ["Function status","UNKNOWN"],
       ["Executor binding","NOT_REGISTERED"],
       ["Authorization / tenant scope","NOT_VERIFIED"],
       ["Input schema / validation","NOT_REGISTERED"],
@@ -73,7 +85,13 @@
       row.append(node("span","",label),node("code","contract-state",value));
       panel.append(row);
     }
-    panel.append(node("p","muted","สถานะ UNKNOWN หมายถึงยังไม่มีหลักฐานระดับ Function ที่ผูก Executor, สิทธิ์, schema และ evidence ครบถ้วน ไม่ได้แปลว่า API ต้นทางไม่มีอยู่"));
+    if (binding && binding.tests && binding.tests.length) {
+      panel.append(node("h3","","Function-level test evidence"));
+      for (const test of binding.tests) panel.append(node("code","test-ref",test));
+    }
+    panel.append(node("p","muted",binding
+      ? "Executor binding is source-backed and tested, but this inspector remains read-only; no remote execution button is exposed."
+      : "สถานะ UNKNOWN หมายถึงยังไม่มีหลักฐานระดับ Function ที่ผูก Executor, สิทธิ์, schema และ evidence ครบถ้วน ไม่ได้แปลว่า API ต้นทางไม่มีอยู่"));
     const back = node("button","back-package","← กลับไปยัง Package");
     back.type = "button";
     back.addEventListener("click",() => {
@@ -98,7 +116,8 @@
     for (const fn of functions) {
       const row = node("button","function-row");
       row.type = "button";
-      row.append(node("code","",fn),node("span","small-status","UNKNOWN · inspect"));
+      const binding = (item.function_bindings || []).find(entry => entry.function_id === fn);
+      row.append(node("code","",fn),node("span","small-status",(binding ? binding.status : "UNKNOWN")+" · inspect"));
       row.addEventListener("click",() => renderFunctionInspector(item,fn));
       panel.append(row);
     }
