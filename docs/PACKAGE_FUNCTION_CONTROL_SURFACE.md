@@ -45,7 +45,7 @@ Function bindings are recorded per function in `function_bindings` only after th
 | Research Chat | Existing / partial | Partial | Provider/model/agent routing and durable cross-device history |
 | Workflow and Orchestration | Existing / partial | Partial | Full owner/non-owner lifecycle, recovery and per-step authorization |
 | Agent Runtime | Existing / partial | Partial | Durable cloud dispatch, lease recovery and Windows transport |
-| AI Providers and Routing | Existing / partial | Partial | Local Ollama proof, consent-gated cloud fallback, live staging |
+| AI Providers and Routing | Existing / partial | Partial | `provider.catalog` is bound to authenticated `/v1/providers` and returns provider IDs/active selection only; provider selection, generation and consent-gated fallback remain unbound pending policy/executor evidence |
 | Plugin Marketplace | Missing | MISSING_EXECUTOR | Manifest, install lifecycle, scoped permissions, secret and audit stores |
 | API Management | Existing / partial | Partial | Runtime usage ledger, durable persistence, credential recovery |
 | Storage / Backup / Recovery | Backend only | Partial | PostgreSQL integration, durable volume, encryption policy, measured RPO/RTO |
