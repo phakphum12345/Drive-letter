@@ -258,6 +258,12 @@ class CloudLocalHTTPTests(unittest.TestCase):
         self.assertEqual(200, status, running)
         self.assertEqual("RUNNING", running["job"]["status"])
 
+        status, stale_renewal = self.request(
+            "POST", f"/api/v1/jobs/{job['job_id']}/lease/renew", agent_headers,
+            {"lease_token": "stale-lease-token", "lease_seconds": 120},
+        )
+        self.assertEqual(409, status, stale_renewal)
+
         status, renewed = self.request(
             "POST", f"/api/v1/jobs/{job['job_id']}/lease/renew", agent_headers,
             {"lease_token": lease, "lease_seconds": 120},

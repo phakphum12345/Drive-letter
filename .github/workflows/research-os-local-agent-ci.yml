@@ -1,6 +1,14 @@
 name: Research OS Windows Local Agent
 
 on:
+  push:
+    branches:
+      - e2e/full-system-implementation
+    paths:
+      - "tools/research_os_agent/**"
+      - "scripts/research-os-agent-service.ps1"
+      - "tools/test_research_os_agent.py"
+      - ".github/workflows/research-os-local-agent-ci.yml"
   pull_request:
     paths:
       - "tools/research_os_agent/**"
