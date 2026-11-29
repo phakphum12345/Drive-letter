@@ -60,7 +60,14 @@ class CloudLocalStore:
             raw = sqlite_path or (configured.removeprefix("sqlite:///") if configured.startswith("sqlite:///") else "")
             self.sqlite_path = Path(raw).expanduser() if raw else data_root() / "cloud_local.sqlite3"
             self.sqlite_path.parent.mkdir(parents=True, exist_ok=True)
-        self.initialize()
+        try:
+            self.initialize()
+        except Exception:
+            # ConnectionPool owns background workers; never leak them when
+            # schema initialization or the initial database handshake fails.
+            if self._pg_pool is not None:
+                self._pg_pool.close()
+            raise
 
     def _connect(self):
         if self.backend == "sqlite":
