@@ -1,28 +1,27 @@
 # Research OS — Final Windows Release Audit
 
-- Reviewed SHA: `0bb92a9937075b29067b0eb53502a5da9fa598b0`
+- Reviewed PR head: `d1a6a7272f51c6dd73540c5fc20782f98f56e0de`
+- Windows PR merge-candidate: `4f56dd42ac9f07523303253410692a9598e9d8d3`
+- Merged to main: `3faca55e0afd017c7970c576339d0af3b16ae977`
 - Date: 2026-11-29
-- Decision: **AGENT_SOURCE_AND_PACKAGE_CI_PASS; INSTALLER_LIFECYCLE_NOT_QUALIFIED**
+- Decision: **HOSTED_RUNNER_INSTALLER_E2E_PASS; SIGNED_PRODUCTION_RELEASE_NOT_QUALIFIED**
 
 ## Verified implementation
 
-- Windows Local Agent renews active job leases every 30 seconds against a 120-second lease.
-- Transient API/network errors are retried only while the lease remains valid.
-- HTTP 409 lease loss cancels local work and prevents stale COMPLETED/FAILED writes.
-- Unauthorized/revoked Agent credentials stop the service.
-- Agent sends bounded failure codes and retryable classification rather than raw exception messages.
-- Windows Agent source-safety and .NET publish/standalone package CI passed on SHA `c0c0ae8b12a9b8fff2bf039fe1cbbc8b9bd26359`; Agent implementation file is unchanged through reviewed SHA `0bb92a9937075b29067b0eb53502a5da9fa598b0`.
-- Exact-head API/Auth and V3.5 final gate passed on `0bb92a9937075b29067b0eb53502a5da9fa598b0`.
+- Windows Local Agent renews active job leases every 30 seconds against a 120-second lease. Transient API/network errors are retried only while the lease remains valid. HTTP 409 lease loss cancels local work and prevents stale COMPLETED/FAILED writes. Revoked/unauthorized Agent credentials stop the service.
+- Windows Agent source-safety and .NET publish/package CI passed on run #46262387229 on PR head `d1a6a7272f51c6dd73540c5fc20782f98f56e0de`.
+- Unified Windows Distribution #46262387275 passed on synthetic merge candidate `4f56dd42ac9f07523303253410692a9598e9d8d3`: build, service packaging, bundled API import, manifest/hash validation, unsigned-candidate declaration, canonical ZIP/Owner Special setup creation, install, service health, desktop launch, uninstall and data preservation. Artifact ID 15310873168.
+- Owner Special Friend Complete #46262387375 passed: Flutter desktop analyze/tests/build, clean install, installed provenance, in-place upgrade, uninstall/data preservation, Friend service-only lifecycle and bundle verification. Validation artifact 15311351576; setup artifact 15310578492.
+- These workflows use disposable GitHub-hosted Windows runners and CI mock providers. Test data is isolated to the runner.
 
-## Not run
+## Not qualified
 
-- No disposable Windows VM install/first-run journey.
-- No signed installer verification, certificate chain, SBOM or provenance audit.
-- No install → upgrade → rollback → uninstall matrix.
-- No user-data preservation test across upgrade/rollback/uninstall.
+- PR artifacts are explicitly unsigned candidates; CA-backed Authenticode signing and certificate-chain verification were not performed.
+- No customer-supported Windows VM/device matrix or end-user acceptance run.
 - No live Agent enrollment against a staging API, long-running task, network partition/reconnect, service restart and checkpoint resume.
-- No measured Windows service recovery or support/runbook exercise.
+- No signed SBOM/provenance, reproducible release build or independent artifact attestation.
+- No measured service recovery, support/runbook exercise or production deployment.
 
 ## Conclusion
 
-CI proves source safety and packaging, not a complete Windows product release. E2E-001, E2E-010, E2E-017, E2E-018 and E2E-019 remain UNKNOWN/BLOCKED as listed in the test catalog. Do not publish as a qualified installer or claim lifecycle readiness.
+Hosted-runner installer component E2E passes for clean install, upgrade, app/service startup, uninstall and data preservation. This is not signed production release certification. Keep the installer marked as an unsigned candidate and do not publish it as a qualified production installer.

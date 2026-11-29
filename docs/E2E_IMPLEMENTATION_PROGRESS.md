@@ -2,7 +2,7 @@
 
 - Repository: `phakphum12345/Drive-letter`
 - Working branch: `e2e/full-system-implementation`
-- Publication mode: continuous implementation; no new PRs are created during this phase.
+- Publication mode: consolidated PR #129 merged to main; follow-up branch contains documentation reconciliation only.
 - Main baseline: `47e7792fb58d85bb5e7cbaa4ac417289b7678165` (PR #127 merged).
 - Existing PR #128: open Draft on `e2e/pr-b-durable-storage`; this workstream does not update or merge it.
 - Protected PRs #114 and #124 remain untouched.
@@ -252,3 +252,25 @@ API/Auth run #46251863947 completed successfully on SHA `ad764b04417c0c26f742194
 - Package inventory remains 18 packages / 75 declared functions; 13 functions have verified executor bindings. Unbound functions remain UNKNOWN/partial and are not presented as executable.
 - No PR has been opened in this implementation branch yet. Existing PR #128 is an ancestor of this branch and remains untouched; PR #124 and #114 remain untouched.
 - Current release decision: CODE_CI_READY_FOR_REVIEW; NOT_READY_FOR_PRODUCTION while critical external acceptance gates remain BLOCKED/UNKNOWN.
+
+## Consolidated PR #129 exact-head and post-merge reconciliation — 2026-11-29
+
+- PR #129: https://github.com/phakphum12345/Drive-letter/pull/129
+- Branch: `e2e/full-system-implementation`; exact PR head at this evidence snapshot: `d1a6a7272f51c6dd73540c5fc20782f98f56e0de`.
+- Synthetic Windows merge candidate: `4f56dd42ac9f07523303253410692a9598e9d8d3` (parents: main `47e7792fb58d85bb5e7cbaa4ac417289b7678165` and PR head `d1a6a7272f51c6dd73540c5fc20782f98f56e0de`).
+- Inventory: 18 packages, 76 declared functions, 14 verified executor bindings.
+- Exact PR-head checks: 103 total; 99 success, 4 skipped, 0 failures, 0 pending.
+- V3.5 Final Gate #46262387326, API/Auth #46262387366, User Control Center #46262387332, Cloud Local API Container #46262387367, Windows Local Agent #46262387229, Research OS Final Gate #46262387306 and Unified Final Gate #46262387197 all PASS.
+- Unified Windows Distribution #46262387275: PASS; package/manifest, service/API health, desktop launch, install and uninstall/data-preservation E2E passed on a disposable runner. Artifact ID 15310873168. Candidate is unsigned.
+- Owner Special Friend Complete #46262387375: PASS; desktop build, clean install, upgrade, uninstall/data preservation and Friend service lifecycle passed. Validation artifact ID 15311351576.
+- E2E-021, E2E-024 and E2E-025 have isolated Chromium/API PASS evidence. Windows installer component journeys pass on hosted runners.
+- Full production E2E is not claimed. Hosted durable volume, approved legacy migration, live OAuth/two-tenant staging, live Ollama/Gemini fallback, deployed Windows Agent, production telemetry, signed release and full fresh-install-to-export journey remain BLOCKED/UNKNOWN.
+- No production database/volume, paid infrastructure, live provider credentials, user data or protected Owner Friend data was changed.
+- This section supersedes earlier chronological snapshots in this progress file that state the branch had no PR or cite older branch heads.
+
+
+## Post-merge verification
+
+- PR #129 is CLOSED / MERGED; merge commit `3faca55e0afd017c7970c576339d0af3b16ae977` is the main branch integration point.
+- The 103 PR-head check runs on `d1a6a7272f51c6dd73540c5fc20782f98f56e0de` completed with 99 success, 4 skipped, 0 failures and 0 pending before merge.
+- The documentation reconciliation that follows this merge is isolated on `docs/e2e-evidence-reconciliation`; it does not repeat the implementation diff.

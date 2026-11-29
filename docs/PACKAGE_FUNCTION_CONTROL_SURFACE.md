@@ -36,7 +36,7 @@ Function bindings are recorded per function in `function_bindings` only after th
 
 ## Package inventory
 
-The machine register currently covers **18 packages and 75 declared functions**. Thirteen functions across eight packages have verified executor bindings; the remaining 62 stay visible but unbound/partial/blocked until their authoritative route, permission, audit and exact-SHA evidence are complete.
+The machine register currently covers **18 packages and 76 declared functions**. Fourteen functions across eight packages have verified executor bindings; the remaining 62 stay visible but unbound/partial/blocked until their authoritative route, permission, audit and exact-SHA evidence are complete.
 
 | Package | Current page state | Function state | Priority gaps |
 |---|---|---|---|
@@ -70,15 +70,13 @@ The read-only inventory API validates all package, binding and control-contract 
 - `BLOCKED_EXTERNAL`: requires an approved external environment, credential, data owner or infrastructure.
 - `UNKNOWN`: evidence is absent. Never convert it to PASS by inference.
 
-## Implementation sequence (no PR creation in this workstream)
+## Consolidated implementation status
 
-A. Finish durable storage and recovery (existing PR-B remains separately open and untouched).
-B. Identity/session lifecycle and tenant isolation.
-C. Worker/Agent lifecycle, dispatch, leases, retry and recovery.
-D. Local Ollama primary and explicit-consent cloud fallback.
-E. Windows installer/service lifecycle in a disposable VM.
-F. Package pages and Function Inspector bound to canonical executors.
-G. Observability, 20 critical journeys, security and final release audit.
+- The implementation is consolidated for review in PR #129: https://github.com/phakphum12345/Drive-letter/pull/129.
+- PR #129 included the durable-storage work from PR #128. PR #128 remains a separate open draft and is not modified by this documentation follow-up.
+- PR #124 and PR #114 remain separate and untouched.
+- The inventory describes 18 packages and 76 declared functions. Fourteen functions have verified executor bindings; 62 remain explicitly partial, unknown, blocked or missing an executor.
+- Windows installer component E2E passes on disposable hosted runners. Hosted durability, live identity/provider, deployed Agent, production observability, signed release and full user journey remain external acceptance gates.
 
 ## Release rule
 
