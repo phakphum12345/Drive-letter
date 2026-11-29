@@ -210,12 +210,22 @@ sealed class OwnerFriendWorker : BackgroundService
 
     private static async Task PumpAsync(StreamReader reader, string path, CancellationToken token)
     {
-        await using var stream = new FileStream(path, FileMode.Append, FileAccess.Write, FileShare.ReadWrite);
-        await using var writer = new StreamWriter(stream) { AutoFlush = true };
-        while (!reader.EndOfStream && !token.IsCancellationRequested)
+        // Keep the log-file handle owned by one synchronous StreamWriter. The
+        // previous async FileStream/StreamWriter path could race disposal during
+        // service shutdown and terminate the ServiceHost with ObjectDisposedException
+        // from RandomAccess.WriteAtOffset. Reading child output remains asynchronous;
+        // log writes are short, line-buffered synchronous appends.
+        using var writer = new StreamWriter(
+            new FileStream(path, FileMode.Append, FileAccess.Write, FileShare.ReadWrite))
+        {
+            AutoFlush = true
+        };
+
+        while (!token.IsCancellationRequested)
         {
             var line = await reader.ReadLineAsync(token);
-            if (line is not null) await writer.WriteLineAsync($"[{DateTimeOffset.UtcNow:O}] {line}");
+            if (line is null) break;
+            writer.WriteLine($"[{DateTimeOffset.UtcNow:O}] {line}");
         }
     }
 
