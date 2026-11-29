@@ -40,6 +40,8 @@
 | E2E-023 | OAuth pending-state capacity and expiry | Isolated provider configuration and synthetic OAuth states | Expired states pruned, concurrent mutation protected, pending state bounded at 1,024, over-capacity request fails closed, state consumed once | API/Auth CI on SHA `ebdb14c` passed 501 tests including expiry, hard-capacity and 50 concurrent unique state creations; live provider callback not run | UNKNOWN |
 | E2E-024 | Worker lease recovery UI-to-API mutation | Synthetic owner, expired lease, browser and disposable API store | Preview owner-scoped lease; show no raw lease token; require second user confirmation; bind POST to exact current fingerprint; atomically fail job and append audit; reject stale/replay; no automatic retry | Python API/Auth CI on SHA `ebdb14c` includes real backend preview/confirm, owner isolation, stale/replay rejection and atomic audit; Chromium verifies preview/confirm UI with intercepted POST. A single browser-to-real-backend mutation journey remains unexecuted | UNKNOWN |
 
+| E2E-025 | Owner-only API metadata read | Synthetic USER and OWNER sessions, ManagementHTTP and Chromium | Open API Management Function Inspector; verify USER receives 403, OWNER receives 200; ensure returned API metadata contains no API key/secret material | Python RBAC tests cover 401/403/OWNER access; Chromium browser test added for USER 403 and OWNER 200, pending latest CI run | UNKNOWN |
+
 ## Execution record template
 
 For every run, append a record:
