@@ -1,6 +1,11 @@
 (() => {
   const $ = (id) => document.getElementById(id);
   const state = { packages: [], selected: null, selectedFunction: null };
+  const READ_ONLY_EXECUTORS = {
+    "jobs.list": () => "/api/v1/jobs?limit=50",
+    "agents.list": () => "/api/v1/agents?limit=50",
+    "evidence.read": (jobId) => jobId ? "/api/v1/jobs/" + encodeURIComponent(jobId) + "/evidence?limit=100" : null
+  };
   const labels = {
     EXECUTABLE_VERIFIED: "ตรวจสอบ Executor แล้ว",
     PARTIAL: "ทำงานได้บางส่วน",
@@ -89,6 +94,26 @@
       panel.append(node("h3","","Function-level test evidence"));
       for (const test of binding.tests) panel.append(node("code","test-ref",test));
     }
+    if (binding && binding.status === "EXECUTABLE_VERIFIED" &&
+        binding.method === "GET" && Object.prototype.hasOwnProperty.call(READ_ONLY_EXECUTORS,functionId)) {
+      panel.append(node("h3","","READ-ONLY FUNCTION RUNNER"));
+      panel.append(node("p","muted","เรียก API จริงด้วย Session ปัจจุบัน เฉพาะ GET ที่ระบุ allowlist ไม่มีการแก้ไขข้อมูล"));
+      let jobInput = null;
+      if (functionId === "evidence.read") {
+        jobInput = document.createElement("input");
+        jobInput.type = "text";
+        jobInput.autocomplete = "off";
+        jobInput.maxLength = 128;
+        jobInput.placeholder = "Job ID";
+        jobInput.setAttribute("aria-label","Job ID for evidence read");
+        panel.append(jobInput);
+      }
+      const run = node("button","back-package","Run read-only request");
+      run.type = "button";
+      const output = node("pre","function-result","ยังไม่ได้เรียก API");
+      run.addEventListener("click",() => runReadOnlyFunction(functionId,jobInput,run,output));
+      panel.append(run,output);
+    }
     panel.append(node("p","muted",binding
       ? "Executor binding is source-backed and tested, but this inspector remains read-only; no remote execution button is exposed."
       : "สถานะ UNKNOWN หมายถึงยังไม่มีหลักฐานระดับ Function ที่ผูก Executor, สิทธิ์, schema และ evidence ครบถ้วน ไม่ได้แปลว่า API ต้นทางไม่มีอยู่"));
@@ -128,6 +153,34 @@
     if (!(item.tests||[]).length) panel.append(node("p","muted","ยังไม่มี test reference ที่ระบุ"));
     for (const test of item.tests || []) panel.append(node("code","test-ref",test));
     panel.append(node("p","muted","การแสดง Function ในรายการนี้ไม่ได้หมายความว่ามี API Executor พร้อมใช้งาน ต้องผ่าน authorization, schema validation, audit และ exact-SHA tests ก่อน"));
+  }
+  async function runReadOnlyFunction(functionId,jobInput,button,output) {
+    const buildPath = READ_ONLY_EXECUTORS[functionId];
+    if (typeof buildPath !== "function") return;
+    const path = buildPath(jobInput ? jobInput.value.trim() : undefined);
+    if (!path || !path.startsWith("/api/v1/") || path.includes("..")) {
+      output.textContent = "กรุณาระบุ Job ID ที่ถูกต้อง";
+      return;
+    }
+    button.disabled = true;
+    button.textContent = "กำลังเรียก API…";
+    output.textContent = "กำลังอ่านข้อมูลจาก API";
+    try {
+      const response = await fetch(path,{
+        method:"GET",
+        credentials:"same-origin",
+        headers:{"Accept":"application/json"}
+      });
+      const payload = await response.json();
+      const safePayload = JSON.stringify(payload,(key,value) =>
+        /token|secret|credential|password|authorization/i.test(key) ? "[REDACTED]" : value,2);
+      output.textContent = "HTTP " + response.status + "\\n" + safePayload.slice(0,12000);
+    } catch (error) {
+      output.textContent = "API request failed: " + safe(error && error.message);
+    } finally {
+      button.disabled = false;
+      button.textContent = "Run read-only request";
+    }
   }
   async function load() {
     try {
