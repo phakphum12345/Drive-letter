@@ -129,6 +129,12 @@ jobs:
           else
             echo 'No v3/tests directory present; E2E gate is structural on this branch.'
           fi
+      - name: Run durable event-delivery and stateless worker-pool tests
+        env:
+          PYTHONPATH: .
+        run: |
+          set -euo pipefail
+          python -m unittest discover -s v3/research_os_v3 -t . -p 'test_*.py' -v
 
   production-readiness:
     name: Production readiness evidence
