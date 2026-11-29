@@ -8,7 +8,6 @@ import os
 import re
 import secrets
 import threading
-import os
 import tempfile
 from pathlib import Path
 from typing import Any
@@ -62,11 +61,15 @@ def _read_all() -> dict[str, Any]:
     except (OSError, json.JSONDecodeError) as exc:
         raise RuntimeError("conversation store is unreadable; refusing an empty-store fallback") from exc
     if not isinstance(value, dict):
-        return {"sessions": {}, "users": {}}
-    if not isinstance(value.get("sessions"), dict):
-        value["sessions"] = {}
-    if not isinstance(value.get("users"), dict):
-        value["users"] = {}
+        raise RuntimeError("conversation store has an invalid root shape; refusing an empty-store fallback")
+    # Missing keys are supported for legacy files, but present malformed values
+    # must never be silently replaced with empty collections.
+    if "sessions" in value and not isinstance(value["sessions"], dict):
+        raise RuntimeError("conversation store sessions have an invalid shape")
+    if "users" in value and not isinstance(value["users"], dict):
+        raise RuntimeError("conversation store users have an invalid shape")
+    value.setdefault("sessions", {})
+    value.setdefault("users", {})
     return value
 
 
@@ -89,13 +92,10 @@ def _user_sessions(value: dict[str, Any], user_id: str) -> dict[str, Any]:
     users = value.setdefault("users", {})
     bucket = users.setdefault(user_id, {})
     if not isinstance(bucket, dict):
-        bucket = {}
-        users[user_id] = bucket
-    sessions = bucket.setdefault("sessions", {})
-    if not isinstance(sessions, dict):
-        sessions = {}
-        bucket["sessions"] = sessions
-    return sessions
+        raise RuntimeError("conversation user bucket has an invalid shape")
+    if "sessions" in bucket and not isinstance(bucket["sessions"], dict):
+        raise RuntimeError("conversation user sessions have an invalid shape")
+    return bucket.setdefault("sessions", {})
 
 
 def list_sessions(user_id: str | None = None) -> list[dict[str, Any]]:
