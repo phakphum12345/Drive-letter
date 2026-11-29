@@ -501,6 +501,8 @@ class CloudLocalHTTPTests(unittest.TestCase):
             with self.subTest(method=method, path=path):
                 status, result = self.request(method, path, foreign_headers, body)
                 self.assertEqual(404, status, (method, path, result))
+                anonymous_status, anonymous_result = self.request(method, path, {}, body)
+                self.assertEqual(401, anonymous_status, (method, path, anonymous_result))
 
         # Foreign attempts must not alter the legitimate owner's records or Agent.
         self.assertEqual("RUNNING", self.store.get_job("user-a", job["job_id"])["status"])
