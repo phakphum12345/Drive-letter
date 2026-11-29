@@ -100,6 +100,8 @@ class PackageControlHttpTests(unittest.TestCase):
         self.assertIn("job.lease.recover.preview", script)
         self.assertIn('"provider.catalog": () => "/v1/providers"', script)
         self.assertIn('path !== "/v1/providers"', script)
+        self.assertIn('"session.status": () => "/v1/auth/status"', script)
+        self.assertIn('path !== "/v1/auth/status"', script)
         self.assertIn("/lease/recover/preview", script)
         self.assertIn("MUTATION CONTROL", script)
         self.assertIn("Confirm recovery — mark FAILED", script)
