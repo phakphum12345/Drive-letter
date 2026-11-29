@@ -16,7 +16,7 @@
 - Owner-only API metadata read is tested as USER=403 and OWNER=200; returned metadata excludes key/secret values.
 - Local-to-cloud fallback defaults off, requires per-request consent, and permits only a configured Gemini secondary after local provider failure. User disclosure explains that prompt/context may leave the device and may incur charges.
 
-## Test evidence
+## Explicitly withheld controls\n\n- `projects.files/workspace.list` and `knowledge.search` have source-backed routes but remain PARTIAL: a signed session is required, yet per-owner workspace authorization is not enforced at the storage/query boundary. They are not added to the Function Inspector allowlist.\n- `api.management/api_key.lifecycle` has OWNER-only routes and digest-only key persistence; list/get omit raw secrets and create/rotate return the secret once. The credential store and management metadata/audit are separate writes, so cross-store atomicity/recovery is not proven. The lifecycle remains PARTIAL and no mutation control is exposed in the Inspector.\n\n## Test evidence
 
 PR #129 was merged as `3faca55e0afd017c7970c576339d0af3b16ae977`. Its exact reviewed head had 43 successful workflow runs and 103 check runs (99 success, 4 conditional skips). This is repository CI evidence, not an independent penetration test or live staging security certification.
 
