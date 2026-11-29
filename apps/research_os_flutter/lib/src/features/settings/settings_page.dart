@@ -229,7 +229,6 @@ class _SettingsPageState extends State<SettingsPage> {
               final label = connection['label']?.toString() ?? provider;
               final state = connection['state']?.toString() ?? 'HOLD';
               final fallback = connection['api_fallback_available'] == true;
-              final configured = state == 'CONFIGURED';
               return Padding(
                 padding: const EdgeInsets.only(bottom: 10),
                 child: Card(
