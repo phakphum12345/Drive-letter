@@ -10,8 +10,8 @@ class WorkspaceKnowledgeEngineTests(unittest.TestCase):
     def test_workspace_boundary_incremental_index_search_and_provenance(self):
         with tempfile.TemporaryDirectory() as tmp:
             engine = WorkspaceKnowledgeEngine(tmp)
-            alpha = engine.create_workspace("Alpha", workspace_id="alpha")
-            beta = engine.create_workspace("Beta", workspace_id="beta")
+            alpha = engine.create_workspace("Alpha", workspace_id="alpha", owner_id="owner-alpha")
+            beta = engine.create_workspace("Beta", workspace_id="beta", owner_id="owner-beta")
             self.assertEqual(alpha["workspace_id"], "alpha")
             self.assertEqual(beta["workspace_id"], "beta")
 
@@ -56,7 +56,7 @@ class WorkspaceKnowledgeEngineTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
             engine = WorkspaceKnowledgeEngine(root / "source")
-            engine.create_workspace("Portable", workspace_id="portable")
+            engine.create_workspace("Portable", workspace_id="portable", owner_id="owner-portable")
 
             provenance = Provenance(
                 source_type="sheet",
@@ -110,6 +110,19 @@ class WorkspaceKnowledgeEngineTests(unittest.TestCase):
             source = next(item for item in matches if item["record_id"] == "schedule-a")
             self.assertEqual(source["provenance"]["source_path"], "drive/schedule.xlsx")
             self.assertEqual(source["provenance"]["evidence"], ["row:12"])
+
+
+    def test_new_workspace_requires_verified_owner_assignment(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            engine = WorkspaceKnowledgeEngine(tmp)
+            with self.assertRaisesRegex(ValueError, "owner_id is required"):
+                engine.create_workspace("Unowned new workspace", workspace_id="no-owner")
+            created = engine.create_workspace(
+                "Owned workspace",
+                workspace_id="owned",
+                owner_id="owner-verified",
+            )
+            self.assertEqual(created["owner_id"], "owner-verified")
 
 
     def test_record_ids_are_scoped_to_workspace_and_survive_restart(self):

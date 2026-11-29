@@ -201,7 +201,16 @@ class V2CompatibilityTests(unittest.TestCase):
         engine = WorkspaceKnowledgeEngine(self.temp.name)
         engine.create_workspace("Mine", workspace_id="mine", owner_id="v2-test-owner")
         engine.create_workspace("Other", workspace_id="other", owner_id="v2-other-owner")
-        engine.create_workspace("Legacy", workspace_id="legacy-unowned")
+        legacy_export = Path(self.temp.name) / "legacy-workspace-v1.json"
+        legacy_export.write_text(
+            json.dumps({
+                "schema_version": 1,
+                "workspace": {"workspace_id": "legacy-unowned", "name": "Legacy"},
+                "records": [],
+            }),
+            encoding="utf-8",
+        )
+        engine.import_workspace(legacy_export)
         for workspace_id, content in (
             ("mine", "owner one private knowledge"),
             ("other", "owner two private knowledge"),

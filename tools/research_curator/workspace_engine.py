@@ -90,7 +90,9 @@ class WorkspaceKnowledgeEngine:
             raise ValueError("workspace_id is required")
         if identifier in self._workspaces:
             raise ValueError(f"workspace already exists: {identifier}")
-        normalized_owner = str(owner_id or "").strip() or None
+        normalized_owner = str(owner_id or "").strip()
+        if not normalized_owner:
+            raise ValueError("owner_id is required")
         workspace = Workspace(
             workspace_id=identifier,
             name=normalized,
