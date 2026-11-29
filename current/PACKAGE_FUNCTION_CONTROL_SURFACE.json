@@ -1,0 +1,465 @@
+{
+  "schema_version": "1.0",
+  "repository": "phakphum12345/Drive-letter",
+  "baseline_ref": "e2e/full-system-implementation",
+  "status": "IMPLEMENTATION_IN_PROGRESS",
+  "rule": "A control surface is executable only when a canonical server/runtime executor, authorization, validated input/output, audit evidence, and exact-SHA tests are present.",
+  "control_contract": {
+    "package_page": [
+      "package identity and version",
+      "runtime health and readiness",
+      "configuration (secret-safe)",
+      "functions and current capability status",
+      "permissions and approval policy",
+      "recent executions and evidence"
+    ],
+    "function_inspector": [
+      "stable function id and version",
+      "input/output schema",
+      "authoritative executor and API route",
+      "required permission and approval",
+      "preview/dry-run where applicable",
+      "timeout and bounded retry policy",
+      "idempotency and cancellation semantics",
+      "execution history and evidence reference"
+    ],
+    "safety": [
+      "read-only is never execution",
+      "UI visibility is never authorization",
+      "no mock state presented as production",
+      "mutations require server-side authorization",
+      "destructive actions require explicit preview and confirmation",
+      "unknown remains UNKNOWN; unsupported remains MISSING_EXECUTOR"
+    ]
+  },
+  "packages": [
+    {
+      "id": "web.control_center",
+      "name": "Web Control Center",
+      "surface": "web",
+      "page_status": "EXISTING_PARTIAL",
+      "function_status": "PARTIAL",
+      "authority": "Research OS API",
+      "functions": [
+        "health.read",
+        "jobs.list",
+        "agents.list",
+        "evidence.read"
+      ],
+      "gaps": [
+        "search/filter/pagination verification",
+        "per-function inspector",
+        "action evidence drill-down"
+      ],
+      "tests": [
+        "tools/research_os_api/test_web_control_center.py"
+      ],
+      "risk": "LOW"
+    },
+    {
+      "id": "flutter.native_control",
+      "name": "Native Control Center",
+      "surface": "flutter",
+      "page_status": "EXISTING_PARTIAL",
+      "function_status": "PARTIAL",
+      "authority": "Research OS API plus local adapters",
+      "functions": [
+        "runtime.inspect",
+        "provider.inspect",
+        "agent.inspect",
+        "audit.persist"
+      ],
+      "gaps": [
+        "navigation and simulation are not runtime execution",
+        "bind commands to authoritative executors",
+        "server-backed audit evidence"
+      ],
+      "tests": [
+        "apps/research_os_flutter/test/features/control_center/native_control_center_page_test.dart"
+      ],
+      "risk": "HIGH"
+    },
+    {
+      "id": "identity.sessions",
+      "name": "Identity and Sessions",
+      "surface": "cross_platform",
+      "page_status": "EXISTING_PARTIAL",
+      "function_status": "PARTIAL",
+      "authority": "Auth/session API",
+      "functions": [
+        "login",
+        "session.status",
+        "signout",
+        "revoke"
+      ],
+      "gaps": [
+        "live OAuth lifecycle E2E",
+        "refresh/revocation across devices",
+        "tenant-scoped authorization matrix"
+      ],
+      "tests": [
+        "tools/research_os_api"
+      ],
+      "risk": "CRITICAL"
+    },
+    {
+      "id": "projects.files",
+      "name": "Projects and Files",
+      "surface": "cross_platform",
+      "page_status": "EXISTING_PARTIAL",
+      "function_status": "PARTIAL",
+      "authority": "Workspace and Project APIs",
+      "functions": [
+        "workspace.list",
+        "knowledge.search",
+        "project.read"
+      ],
+      "gaps": [
+        "project CRUD executor confirmation",
+        "file upload/edit/delete lifecycle",
+        "owner isolation and retention"
+      ],
+      "tests": [
+        "tools/research_os_api"
+      ],
+      "risk": "HIGH"
+    },
+    {
+      "id": "research.chat",
+      "name": "Research Chat",
+      "surface": "cross_platform",
+      "page_status": "EXISTING_PARTIAL",
+      "function_status": "PARTIAL",
+      "authority": "AI generation and conversation APIs",
+      "functions": [
+        "chat.generate",
+        "conversation.read",
+        "conversation.write"
+      ],
+      "gaps": [
+        "provider/model/agent selection contract",
+        "durable cross-device history",
+        "timeout and offline reconciliation"
+      ],
+      "tests": [
+        "tools/research_os_api"
+      ],
+      "risk": "HIGH"
+    },
+    {
+      "id": "workflow.orchestration",
+      "name": "Workflow and Orchestration",
+      "surface": "cross_platform",
+      "page_status": "EXISTING_PARTIAL",
+      "function_status": "PARTIAL",
+      "authority": "Orchestration API",
+      "functions": [
+        "workflow.create",
+        "workflow.preview",
+        "workflow.confirm",
+        "workflow.execute",
+        "workflow.retry",
+        "workflow.cancel",
+        "workflow.timeline"
+      ],
+      "gaps": [
+        "non-owner and owner full lifecycle E2E",
+        "idempotency/recovery evidence",
+        "per-step permission and executor map"
+      ],
+      "tests": [
+        "apps/research_os_flutter/test/agent_center_test.dart"
+      ],
+      "risk": "CRITICAL"
+    },
+    {
+      "id": "agent.runtime",
+      "name": "Agent Runtime",
+      "surface": "cross_platform",
+      "page_status": "EXISTING_PARTIAL",
+      "function_status": "PARTIAL",
+      "authority": "Agent server and CloudLocalStore",
+      "functions": [
+        "agent.register",
+        "agent.heartbeat",
+        "agent.ready",
+        "agent.claim",
+        "agent.complete"
+      ],
+      "gaps": [
+        "cloud dispatch transport",
+        "lease expiry/recovery under restart",
+        "disposable Windows Agent transport E2E"
+      ],
+      "tests": [
+        "tools/research_os_api"
+      ],
+      "risk": "CRITICAL"
+    },
+    {
+      "id": "providers.ai",
+      "name": "AI Providers and Routing",
+      "surface": "cross_platform",
+      "page_status": "EXISTING_PARTIAL",
+      "function_status": "PARTIAL",
+      "authority": "Provider router",
+      "functions": [
+        "provider.catalog",
+        "provider.status",
+        "provider.select",
+        "provider.generate",
+        "provider.fallback"
+      ],
+      "gaps": [
+        "live Ollama validation",
+        "consent-gated cloud fallback",
+        "credential-backed Gemini staging test"
+      ],
+      "tests": [
+        "tools/research_os_api"
+      ],
+      "risk": "CRITICAL"
+    },
+    {
+      "id": "plugins.marketplace",
+      "name": "Plugin Marketplace",
+      "surface": "cross_platform",
+      "page_status": "MISSING",
+      "function_status": "MISSING_EXECUTOR",
+      "authority": "No general marketplace lifecycle verified",
+      "functions": [
+        "plugin.catalog"
+      ],
+      "gaps": [
+        "signed manifest and version policy",
+        "install/enable/disable lifecycle",
+        "scoped permissions and secret storage",
+        "audit and rollback"
+      ],
+      "tests": [],
+      "risk": "CRITICAL"
+    },
+    {
+      "id": "api.management",
+      "name": "API Management",
+      "surface": "web",
+      "page_status": "EXISTING_PARTIAL",
+      "function_status": "PARTIAL",
+      "authority": "Owner-authorized Management API",
+      "functions": [
+        "api.metadata.read",
+        "api.metadata.create",
+        "api.publish",
+        "api.disable",
+        "api_key.lifecycle"
+      ],
+      "gaps": [
+        "usage/cost runtime ledger",
+        "credential lifecycle audit and recovery",
+        "durable production persistence evidence"
+      ],
+      "tests": [
+        "tools/research_os_api/test_management_http_rbac.py"
+      ],
+      "risk": "HIGH"
+    },
+    {
+      "id": "storage.backup",
+      "name": "Storage, Backup and Recovery",
+      "surface": "backend",
+      "page_status": "BACKEND_ONLY",
+      "function_status": "PARTIAL",
+      "authority": "CloudLocalStore and verified backup utilities",
+      "functions": [
+        "storage.health",
+        "backup.create",
+        "backup.verify",
+        "restore.preview",
+        "restore.apply",
+        "migration.dry_run"
+      ],
+      "gaps": [
+        "disposable PostgreSQL integration",
+        "durable-volume restart test",
+        "encrypted secret backup/key ownership",
+        "measured RPO/RTO"
+      ],
+      "tests": [
+        "tools/research_os_api/test_durable_backup.py",
+        "tools/research_os_api/test_cloud_local_store.py"
+      ],
+      "risk": "CRITICAL"
+    },
+    {
+      "id": "worker.queue",
+      "name": "Worker Queue and Dispatch",
+      "surface": "backend",
+      "page_status": "NO_USER_PAGE",
+      "function_status": "PARTIAL",
+      "authority": "V3 queue and CloudLocalStore",
+      "functions": [
+        "queue.enqueue",
+        "queue.claim",
+        "queue.lease.renew",
+        "queue.retry",
+        "queue.dead_letter",
+        "queue.recover"
+      ],
+      "gaps": [
+        "cross-runtime durable dispatch",
+        "bounded retry/dead-letter integration",
+        "restart and duplicate-delivery E2E"
+      ],
+      "tests": [
+        "v3"
+      ],
+      "risk": "CRITICAL"
+    },
+    {
+      "id": "runtime.local_cloud",
+      "name": "Local Runtime and Cloud Fallback",
+      "surface": "desktop",
+      "page_status": "PARTIAL",
+      "function_status": "PARTIAL",
+      "authority": "Local Ollama adapter and cloud provider router",
+      "functions": [
+        "local.health",
+        "local.generate",
+        "cloud.fallback.preview",
+        "cloud.fallback.execute"
+      ],
+      "gaps": [
+        "local-first policy proof",
+        "explicit user consent/data boundary",
+        "recovery to local without duplicate writes"
+      ],
+      "tests": [
+        "tools/research_os_api"
+      ],
+      "risk": "CRITICAL"
+    },
+    {
+      "id": "windows.lifecycle",
+      "name": "Windows Installer and Service Lifecycle",
+      "surface": "windows",
+      "page_status": "OPERATIONS_ONLY",
+      "function_status": "PARTIAL",
+      "authority": "Windows distribution workflows and service host",
+      "functions": [
+        "install",
+        "upgrade",
+        "rollback",
+        "service.start",
+        "service.stop",
+        "uninstall",
+        "artifact.verify"
+      ],
+      "gaps": [
+        "disposable VM lifecycle run",
+        "preserve user data proof",
+        "signature/provenance audit"
+      ],
+      "tests": [
+        ".github/workflows/research-os-phase-e-unified-windows-distribution.yml"
+      ],
+      "risk": "CRITICAL"
+    },
+    {
+      "id": "evidence.audit",
+      "name": "Evidence and Audit",
+      "surface": "cross_platform",
+      "page_status": "EXISTING_PARTIAL",
+      "function_status": "PARTIAL",
+      "authority": "Evidence and Control Center audit stores",
+      "functions": [
+        "evidence.write",
+        "evidence.read",
+        "audit.append",
+        "audit.query"
+      ],
+      "gaps": [
+        "unified provenance and correlation",
+        "atomicity across stores",
+        "retention and tamper-evidence policy"
+      ],
+      "tests": [
+        "tools/research_os_api"
+      ],
+      "risk": "HIGH"
+    },
+    {
+      "id": "observability",
+      "name": "Logs, Metrics and Diagnostics",
+      "surface": "operations",
+      "page_status": "DOCUMENTED_ONLY",
+      "function_status": "MISSING_EXECUTOR",
+      "authority": "No production telemetry backend verified",
+      "functions": [
+        "health.read"
+      ],
+      "gaps": [
+        "correlated structured logs",
+        "metrics/tracing export",
+        "alert routing and runbook validation"
+      ],
+      "tests": [],
+      "risk": "HIGH"
+    },
+    {
+      "id": "github.integration",
+      "name": "GitHub Integration",
+      "surface": "operations",
+      "page_status": "READ_ONLY",
+      "function_status": "OBSERVE_ONLY",
+      "authority": "GitHub API read integration",
+      "functions": [
+        "repository.inspect",
+        "workflow.inspect",
+        "artifact.inspect"
+      ],
+      "gaps": [
+        "write actions require explicit owner authorization and audit",
+        "no general package executor"
+      ],
+      "tests": [],
+      "risk": "MEDIUM"
+    },
+    {
+      "id": "owner.friend",
+      "name": "Owner Friend Runtime",
+      "surface": "owner_boundary",
+      "page_status": "SEPARATE_PROTECTED_SURFACE",
+      "function_status": "BLOCKED_EXTERNAL",
+      "authority": "Separate Owner Friend service and protected data root",
+      "functions": [
+        "owner.health.inspect"
+      ],
+      "gaps": [
+        "separate approved backup/recovery plan",
+        "never share generic user tenant control plane"
+      ],
+      "tests": [],
+      "risk": "CRITICAL"
+    }
+  ],
+  "required_gates": [
+    "source_inventory",
+    "api_executor_binding",
+    "permission_matrix",
+    "unit_tests",
+    "integration_tests",
+    "ui_tests",
+    "exact_sha_ci",
+    "security_audit",
+    "evidence_artifact",
+    "staging_e2e",
+    "release_audit"
+  ],
+  "non_goals": [
+    "No production data migration",
+    "No Owner Friend data mutation",
+    "No paid database or volume provisioning",
+    "No production OAuth/provider credential use",
+    "No fake or mock executor exposed as production"
+  ]
+}
