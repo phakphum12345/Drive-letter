@@ -32,9 +32,9 @@
 
 The API run includes cross-tenant assertions for job, evidence and checkpoint reads, package inventory HTTP tests, and session revocation hardening tests. The package control page and Function Inspector were validated on exact SHA `7c2a6d7`. Cloud/PostgreSQL integration used only the temporary PostgreSQL service inside GitHub Actions. No production database or volume was created.
 
-The first Final Gate run on the branch failed only because its release-event validator did not yet allow the new branch-push event. The validator was tightened to allow only `e2e/full-system-implementation` for this read-only push path; the rerun passed. This was a workflow event-contract correction, not a product test failure.
+The first Final Gate run on the branch failed only because its release-event validator did not yet allow the new branch-push event. The validator was tightened to allow only `e2e/full-system-implementation` for this read-only push path; rerun #46244282126 passed, and a fresh exact-current-head run #46244349889 also passed at `2fcc7e1`. This was a workflow event-contract correction, not a product test failure.
 
-These are strong source/contract and disposable-container checks, not proof of a full live staging or production journey. Live OAuth, live provider fallback, durable hosted volume restart, Windows VM install/upgrade/rollback and production observability remain separate gates.
+The latest branch head at the time of this update is `2fcc7e1db6e273c808a15d57f1e214156c620e47`; Final Gate #46244349889 passed on that exact SHA. These are strong source/contract and disposable-container checks, not proof of a full live staging or production journey. Live OAuth, live provider fallback, durable hosted volume restart, Windows VM install/upgrade/rollback and production observability remain separate gates.
 
 
 ## Remaining phases
