@@ -13,6 +13,7 @@ import json
 import os
 import re
 import secrets
+import tempfile
 import time
 from pathlib import Path
 from typing import Any
@@ -50,6 +51,21 @@ def _user_scope(user_id: str) -> Path:
 
 
 _LEGACY_SAFE_USER_ID = re.compile(r"^[A-Za-z0-9._:-]+$")
+_SAFE_SESSION_ID = re.compile(r"^[A-Za-z0-9_-]{1,64}$")
+
+
+def _atomic_marker_write(path: Path, value: str) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    fd, temporary_name = tempfile.mkstemp(prefix=path.name + ".", suffix=".tmp", dir=path.parent)
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8") as handle:
+            handle.write(value)
+            handle.flush()
+            os.fsync(handle.fileno())
+        os.replace(temporary_name, path)
+    finally:
+        if os.path.exists(temporary_name):
+            os.unlink(temporary_name)
 
 
 def _legacy_user_scope(user_id: str) -> Path | None:
@@ -108,7 +124,7 @@ class SessionRevocationStore:
         return scope / "revocation"
 
     def _marker(self, user_id: str, session_id_value: str) -> Path:
-        if not session_id_value or "/" in session_id_value or "\\" in session_id_value:
+        if not _SAFE_SESSION_ID.fullmatch(str(session_id_value or "")):
             raise ValueError("invalid session id")
         directory = self._scope(user_id)
         directory.mkdir(parents=True, exist_ok=True)
@@ -116,13 +132,13 @@ class SessionRevocationStore:
 
     def revoke(self, user_id: str, session_id_value: str) -> None:
         marker = self._marker(user_id, session_id_value)
-        marker.write_text(str(int(time.time())), encoding="utf-8")
+        _atomic_marker_write(marker, str(int(time.time())))
 
     def revoke_all(self, user_id: str) -> None:
         directory = self._scope(user_id)
         directory.mkdir(parents=True, exist_ok=True)
         marker = directory / "all.revoked"
-        marker.write_text(str(int(time.time())), encoding="utf-8")
+        _atomic_marker_write(marker, str(int(time.time())))
 
     def is_revoked(
         self,
@@ -141,8 +157,8 @@ class SessionRevocationStore:
                     all_marker.read_text(encoding="utf-8").strip()
                 ):
                     return True
-            except (OSError, ValueError):
-                pass
+            except (OSError, ValueError) as exc:
+                raise RuntimeError("session revocation marker is unreadable; refusing authorization") from exc
 
         legacy_scope = _legacy_user_scope(user_id)
         if legacy_scope is None:
@@ -160,8 +176,8 @@ class SessionRevocationStore:
             return int(issued_at) <= int(
                 legacy_all_marker.read_text(encoding="utf-8").strip()
             )
-        except (OSError, ValueError):
-            return False
+        except (OSError, ValueError) as exc:
+            raise RuntimeError("legacy session revocation marker is unreadable; refusing authorization") from exc
 
 
 def session_id(token: str) -> str:
