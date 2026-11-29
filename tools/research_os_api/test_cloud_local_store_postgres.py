@@ -68,17 +68,18 @@ class CloudLocalStorePostgresIntegrationTests(unittest.TestCase):
         self.assertEqual(1, len(self.store.list_jobs(self.owner)))
 
     def test_postgres_concurrent_agent_claims_are_fenced_and_expired_recovery_is_atomic(self):
+        owner = "pg-claim-" + uuid.uuid4().hex
         job_id = "job-" + uuid.uuid4().hex
-        payload = job(self.owner, job_id, "idem-" + uuid.uuid4().hex)
+        payload = job(owner, job_id, "idem-" + uuid.uuid4().hex)
         self.store.create_job(payload)
 
         capabilities = [{"name": "filesystem.read", "version": "1"}]
         agents = []
         for index in range(2):
-            grant = self.store.create_enrollment_grant(self.owner)
+            grant = self.store.create_enrollment_grant(owner)
             agent, _token = self.store.enroll_agent(
                 grant,
-                owner_id=self.owner,
+                owner_id=owner,
                 device_id=f"pg-agent-{uuid.uuid4().hex}",
                 protocol_versions=["1.0"],
                 capabilities=capabilities,
@@ -92,7 +93,7 @@ class CloudLocalStorePostgresIntegrationTests(unittest.TestCase):
 
         def claim(agent):
             barrier.wait(timeout=5)
-            return self.store.claim_local_job(self.owner, agent["agent_id"], lease_seconds=60)
+            return self.store.claim_local_job(owner, agent["agent_id"], lease_seconds=60)
 
         with ThreadPoolExecutor(max_workers=2) as pool:
             claims = list(pool.map(claim, agents))
@@ -107,12 +108,12 @@ class CloudLocalStorePostgresIntegrationTests(unittest.TestCase):
 
         self.assertIsNone(
             self.store.transition_job(
-                self.owner, loser_id, job_id, lease_token, "RUNNING"
+                owner, loser_id, job_id, lease_token, "RUNNING"
             ),
             "a different Agent cannot use the winner's lease",
         )
         running = self.store.transition_job(
-            self.owner, winner_id, job_id, lease_token, "RUNNING"
+            owner, winner_id, job_id, lease_token, "RUNNING"
         )
         self.assertEqual("RUNNING", running["status"])
 
@@ -121,19 +122,20 @@ class CloudLocalStorePostgresIntegrationTests(unittest.TestCase):
             self.store._execute(
                 db,
                 "UPDATE cloud_local_jobs SET lease_expires_at=? WHERE owner_id=? AND job_id=?",
-                ("2000-01-01T00:00:00Z", self.owner, job_id),
+                ("2000-01-01T00:00:00Z", owner, job_id),
             )
-        preview = self.store.preview_expired_lease_recovery(self.owner, job_id)
+        preview = self.store.preview_expired_lease_recovery(owner, job_id)
         self.assertTrue(preview["eligible"])
         recovered = self.store.recover_expired_lease(
-            self.owner, job_id, preview["lease_fingerprint"]
+            owner, job_id, preview["lease_fingerprint"]
         )
         self.assertEqual("FAILED", recovered["status"])
         self.assertIsNone(recovered["lease_id"])
-        self.assertFalse(recovered["automatic_retry"])
+        self.assertEqual("MANUAL_REVIEW_REQUIRED", recovered["recovery_state"])
+        self.assertIn("automatic retry was withheld", recovered["failure_reason"])
         self.assertIsNone(
             self.store.recover_expired_lease(
-                self.owner, job_id, preview["lease_fingerprint"]
+                owner, job_id, preview["lease_fingerprint"]
             ),
             "the same expired lease cannot be recovered twice",
         )
@@ -142,7 +144,7 @@ class CloudLocalStorePostgresIntegrationTests(unittest.TestCase):
             audits = self.store._execute(
                 db,
                 "SELECT payload FROM cloud_local_recovery_audit WHERE owner_id=? AND job_id=?",
-                (self.owner, job_id),
+                (owner, job_id),
             ).fetchall()
         self.assertEqual(1, len(audits))
         audit = json.loads(audits[0]["payload"])
