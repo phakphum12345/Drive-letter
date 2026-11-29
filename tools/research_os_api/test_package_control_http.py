@@ -104,6 +104,8 @@ class PackageControlHttpTests(unittest.TestCase):
         self.assertIn('path !== "/v1/auth/status"', script)
         self.assertIn('"audit.query": () => "/v1/control-center/audits?limit=50"', script)
         self.assertIn('path !== "/v1/control-center/audits?limit=50"', script)
+        self.assertIn('"project.read": () => "/v1/projects"', script)
+        self.assertIn('path !== "/v1/projects"', script)
         self.assertIn("/lease/recover/preview", script)
         self.assertIn("MUTATION CONTROL", script)
         self.assertIn("Confirm recovery — mark FAILED", script)
