@@ -52,7 +52,7 @@ Function bindings are recorded per function in `function_bindings` only after th
 | Worker Queue / Dispatch | No user page | Partial | Explicit expired-lease failure/audit is tested; automatic retry is withheld until idempotency/checkpoint safety is proven; cross-runtime dispatch, DLQ and restart recovery remain open |
 | Local Runtime / Cloud Fallback | Partial | Partial | Local-first proof, explicit consent and no-duplicate recovery |
 | Windows Installer / Service | Operations only | Partial | Disposable VM install/upgrade/rollback/uninstall and signature evidence |
-| Evidence / Audit | Existing / partial | Partial | Unified provenance, atomicity and retention |
+| Evidence / Audit | Existing / partial | Partial | `audit.query` is bound to verified-session `/v1/control-center/audits` and filters by user ID; unified provenance, atomicity across all audit stores and retention remain open |
 | Observability | Documented only | MISSING_EXECUTOR | Logs, metrics, tracing and alert backend |
 | GitHub Integration | Read-only | OBSERVE_ONLY | Keep read/write authority separate |
 | Owner Friend Runtime | Separate protected surface | BLOCKED_EXTERNAL | Separate approved backup/recovery; never merge its data plane into user tenants |
