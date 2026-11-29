@@ -9,7 +9,8 @@
     "provider.catalog": () => "/v1/providers",
     "session.status": () => "/v1/auth/status",
     "audit.query": () => "/v1/control-center/audits?limit=50",
-    "project.read": () => "/v1/projects"
+    "project.read": () => "/v1/projects",
+    "health.read": () => "/health"
   };
   const labels = {
     EXECUTABLE_VERIFIED: "ตรวจสอบ Executor แล้ว",
@@ -198,7 +199,7 @@
       return;
     }
     const path = buildPath(jobId);
-    if (!path || (!/^\/api\/v1\/(jobs|agents)(\/|\?)/.test(path) && path !== "/v1/providers" && path !== "/v1/auth/status" && path !== "/v1/control-center/audits?limit=50" && path !== "/v1/projects") || path.includes("..")) {
+    if (!path || (!/^\/api\/v1\/(jobs|agents)(\/|\?)/.test(path) && path !== "/v1/providers" && path !== "/v1/auth/status" && path !== "/v1/control-center/audits?limit=50" && path !== "/v1/projects" && path !== "/health") || path.includes("..")) {
       output.textContent = "คำขออยู่นอก allowlist";
       return;
     }
