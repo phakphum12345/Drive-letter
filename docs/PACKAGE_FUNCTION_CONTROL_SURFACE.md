@@ -72,15 +72,16 @@ The read-only inventory API validates all package, binding and control-contract 
 - `BLOCKED_EXTERNAL`: requires an approved external environment, credential, data owner or infrastructure.
 - `UNKNOWN`: evidence is absent. Never convert it to PASS by inference.
 
-## Implementation sequence (no PR creation in this workstream)
+## Remaining closure sequence
 
-A. Finish durable storage and recovery (existing PR-B remains separately open and untouched).
-B. Identity/session lifecycle and tenant isolation.
-C. Worker/Agent lifecycle, dispatch, leases, retry and recovery.
-D. Local Ollama primary and explicit-consent cloud fallback.
-E. Windows installer/service lifecycle in a disposable VM.
-F. Package pages and Function Inspector bound to canonical executors.
-G. Observability, 20 critical journeys, security and final release audit.
+A. Coordinate API-key credential and metadata/audit persistence with a transaction or recoverable outbox; retain PARTIAL status until failure/restart recovery tests pass.
+B. Enforce per-owner workspace scope at the storage and query boundary before enabling workspace.list or knowledge.search.
+C. Complete live identity/session lifecycle and two-tenant authorization evidence.
+D. Complete Windows Agent staging lifecycle, network recovery, checkpoint resume and duplicate suppression.
+E. Complete hosted durable storage, backup/restore, migration rehearsal and measured RPO/RTO.
+F. Complete production telemetry, signed installer/rollback qualification and the full fresh-install-to-export journey.
+
+PR #129 already integrated the durable-storage implementation represented by PR #128. PR #128 remains an open Draft for historical review but must not be merged separately as duplicate work. PR #131 is the post-merge audit-reconciliation review; it does not claim these remaining product or production gates are closed.
 
 ## Release rule
 
