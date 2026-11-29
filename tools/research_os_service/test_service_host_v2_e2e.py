@@ -138,6 +138,9 @@ def main() -> int:
         repo_root / "tools" / "research_curator",
         repo_root / "owner_special",
     ))
+    # Session issuance below runs in this test process; keep the same disposable
+    # environment that the Friend and ServiceHost child processes will inherit.
+    os.environ.update(env)
 
     friend_log_path = work_root / "friend-service.log"
     host_log_path = work_root / "service-host.log"
