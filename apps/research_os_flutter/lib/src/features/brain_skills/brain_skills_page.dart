@@ -155,7 +155,7 @@ class _BrainContent extends StatelessWidget {
                 icon: Icons.hub_outlined,
                 title: 'Providers',
                 value: snapshot.architecture == null ? 'Unavailable' : '$providerCount',
-                caption: 'Providers returned by API',
+                caption: 'Providers reported by Friend runtime',
               ),
             ),
           ],
@@ -213,13 +213,13 @@ class _BrainContent extends StatelessWidget {
         ),
         const SizedBox(height: 20),
         EnterpriseSection(
-          title: 'Brain contract',
+          title: 'Friend runtime status',
           subtitle: 'Authenticated /owner/status metadata. Runtime identity, profile and session fields are intentionally not displayed.',
           child: Card(
             child: Padding(
               padding: const EdgeInsets.all(16),
               child: SelectableText(
-                'Brain profiles: $profileCount\n\nProviders: $providerCount\n\nSkill catalog entries: ${catalog.length} (metadata only)',
+                'Brain profiles: ${snapshot.architecture == null ? 'Unavailable' : profileCount}\n\nProviders: ${snapshot.architecture == null ? 'Unavailable' : providerCount}\n\nSkill catalog entries: ${snapshot.architecture == null ? 'Unavailable' : catalog.length} (metadata only)',
               ),
             ),
           ),
