@@ -109,6 +109,23 @@
             "tools/research_os_api/test_cloud_local_http.py::test_agent_evidence_is_server_scoped_and_append_only",
             "tools/research_os_api/test_cloud_local_http.py::test_agent_and_evidence_reads_support_bounded_owner_scoped_pagination"
           ]
+        },
+        {
+          "function_id": "health.read",
+          "status": "EXECUTABLE_VERIFIED",
+          "method": "GET",
+          "route": "/health",
+          "executor": "ResearchOSHandler.do_GET public health route",
+          "authorization": "Public health summary only; no user data, credentials or secrets; optional Friend health check remains disabled unless separately configured",
+          "input_schema": "No body",
+          "output_schema": "{status,service,version,ui,memory,memory_commit,github,cloud_sync,google_workspace,google_workspace_connected}",
+          "approval": "Read-only health inspection",
+          "timeout_retry": "Single same-origin GET; no retry",
+          "audit": "No mutation audit required for public health read",
+          "tests": [
+            "tools/research_os_api/test_package_control_playwright.js",
+            "tools/research_os_api/test_package_control_http.py"
+          ]
         }
       ]
     },
@@ -564,7 +581,7 @@
       "name": "Logs, Metrics and Diagnostics",
       "surface": "operations",
       "page_status": "DOCUMENTED_ONLY",
-      "function_status": "MISSING_EXECUTOR",
+      "function_status": "PARTIAL",
       "authority": "No production telemetry backend verified",
       "functions": [
         "health.read"
@@ -575,7 +592,26 @@
         "alert routing and runbook validation"
       ],
       "tests": [],
-      "risk": "HIGH"
+      "risk": "HIGH",
+      "function_bindings": [
+        {
+          "function_id": "health.read",
+          "status": "EXECUTABLE_VERIFIED",
+          "method": "GET",
+          "route": "/health",
+          "executor": "ResearchOSHandler.do_GET public health route",
+          "authorization": "Public health summary only; no user data, credentials or secrets; optional Friend health check remains disabled unless separately configured",
+          "input_schema": "No body",
+          "output_schema": "{status,service,version,ui,memory,memory_commit,github,cloud_sync,google_workspace,google_workspace_connected}",
+          "approval": "Read-only health inspection",
+          "timeout_retry": "Single same-origin GET; no retry",
+          "audit": "No mutation audit required for public health read",
+          "tests": [
+            "tools/research_os_api/test_package_control_playwright.js",
+            "tools/research_os_api/test_package_control_http.py"
+          ]
+        }
+      ]
     },
     {
       "id": "github.integration",
