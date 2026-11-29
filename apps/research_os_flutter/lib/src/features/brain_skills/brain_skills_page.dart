@@ -177,7 +177,9 @@ class _BrainContent extends StatelessWidget {
                       title: Text(
                         snapshot.architectureStatusCode == 403
                             ? 'Permission denied'
-                            : 'Runtime metadata unavailable',
+                            : snapshot.architectureStatusCode == 401
+                                ? 'Sign in required'
+                                : 'Runtime metadata unavailable',
                       ),
                       subtitle: Text(snapshot.architectureError!),
                     )
