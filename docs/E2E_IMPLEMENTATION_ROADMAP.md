@@ -51,6 +51,10 @@
 **Acceptance:** operational failures are detectable and traceable; release artifact is verified against exact source SHA.
 **Tests:** E2E-015, E2E-019, E2E-020.
 
+## Continuous implementation mode (current instruction)
+
+Implementation is being carried on the long-lived branch `e2e/full-system-implementation` without creating additional pull requests. The PR-A merge remains on `main`; existing PR #128 is left open and untouched. Do not open PR-C through PR-G until the user explicitly asks to review/publish the completed implementation. Work may be committed in dependency order on this branch, with exact-SHA CI and audit evidence recorded after each coherent increment. This changes publication timing only; it does not relax test, security, data-owner, staging, or release gates.
+
 ## PR slicing plan
 1. PR-A: staging E2E harness and evidence contract (no production config).
 2. PR-B: durable storage and migration/restore readiness.
