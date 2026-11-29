@@ -136,3 +136,14 @@ API/Auth run #46251863947 completed successfully on SHA `ad764b04417c0c26f742194
 - V3.5 Master Final Gate run #46253441268 completed successfully on SHA `71e90f0a03d3700cf3b88d2b7469a68c261cb8e6`.
 - Added read-only `provider.status` to Function Inspector and secret-safe provider readiness tests. The machine inventory covers 18 packages / 75 functions, with 13 verified bindings across 8 packages; all other functions remain unbound until evidence is complete.
 - Local provider failure is now explicitly tested to fail closed without silent Gemini/Mock fallback. This does not implement the requested explicit-consent cloud fallback prompt; E2E-007 remains UNKNOWN.
+
+
+## Provider configuration UX and cross-platform User Control Center closure
+
+- Provider connection state now distinguishes `CONFIGURED` from `CONNECTED`. Presence of server-side credentials/model is configuration readiness only; it is not a live health check.
+- `api_fallback_available` is false unless backend credential, endpoint and model configuration are all present. The Flutter Settings page labels this `API fallback configured`, shows `CONFIGURED`, and uses `Refresh status` rather than claiming a Connect/Test action that did not exist.
+- The read-only `provider.status` binding is included in the 13 verified Function Inspector bindings. API tests verify missing/configured fallback readiness and confirm no secret value is returned; Chromium Playwright run #46253441314 passed on SHA `71e90f0a03d3700cf3b88d2b7469a68c261cb8e6`.
+- The User Control Center workflow was expanded to trigger on `apps/research_os_flutter/**` and `packages/research_os_contracts/**` pushes, so Flutter changes no longer skip their CI.
+- User Control Center run #46254548456 completed successfully on exact SHA `d3e3694718f7fb3727065524f477cc7121617e88`: Ubuntu, Windows and macOS validation passed; Flutter analyze and the full Flutter user-surface test suite passed, including provider settings refresh/configuration assertions.
+- V3.5 Master Final Gate run #46254548423 passed on the same exact SHA.
+- Full signed-in staging UI journey and live provider health check remain unexecuted. Local-to-cloud explicit-consent fallback remains UNKNOWN; no live Gemini credentials were used.
