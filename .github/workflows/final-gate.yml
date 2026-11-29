@@ -170,7 +170,7 @@ jobs:
           $archive = Get-ChildItem $backups -Filter '*.zip' | Sort-Object LastWriteTime -Descending | Select-Object -First 1
           if (-not $archive) { throw 'Backup archive was not produced.' }
 
-          & ./scripts/restore-research-os.ps1 -Archive $archive.FullName -DataDir $restored
+          & ./scripts/restore-research-os.ps1 -Archive $archive.FullName -DataDir $restored -Apply
 
           $sourceFiles = Get-ChildItem $data -Recurse -File | ForEach-Object { $_.FullName.Substring($data.Length).TrimStart('\') } | Sort-Object
           $restoredFiles = Get-ChildItem $restored -Recurse -File | ForEach-Object { $_.FullName.Substring($restored.Length).TrimStart('\') } | Sort-Object
