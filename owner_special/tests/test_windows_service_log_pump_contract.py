@@ -12,7 +12,7 @@ class OwnerServiceLogPumpContractTests(unittest.TestCase):
     def setUpClass(cls):
         cls.source = SERVICE_HOST_SOURCE.read_text(encoding="utf-8")
         match = re.search(
-            r"private static async Task PumpAsync\\(.*?\\n    }",
+            r"private static async Task PumpAsync\(.*?\n    }",
             cls.source,
             re.DOTALL,
         )
