@@ -98,3 +98,19 @@ No production database or volume provisioning, no paid infrastructure, no produc
 - The synthetic second principal attempts evidence resolution/recovery, checkpoint resume, job cancellation and Agent revocation against another owner's records. Each request must return 404 to avoid resource disclosure; the same requests without a verified session must return 401.
 - The test verifies the legitimate owner's Job remains RUNNING, the checkpoint remains present, and the original Agent remains ACTIVE after all foreign attempts.
 - The test is committed on the working branch; exact-SHA API/Auth and final-gate evidence is pending. This extends the source-level tenant matrix but does not replace deployed staging tests with two independently provisioned tenants.
+
+
+## Latest CI and tenant-isolation evidence — SHA `ad764b04417c0c26f742194ca6790d712e4d994f`
+
+| Workflow / job | Run and job | Result |
+|---|---|---|
+| V3.5 Master Final Gate | #46251863925 | PASS — all eight gate jobs completed successfully |
+| Cloud Local API Container build-and-smoke | #46251863929 / #141311665000 | PASS — 45 tests, 2 skipped |
+| Cloud Local API Container PostgreSQL integration | #46251863929 / #141311665340 | PASS |
+| API/Auth Python API and OTP tests | #46251863947 / #141311728270 | PASS — 502 tests, 2 skipped |
+| Package Control Chromium E2E | #46251863947 / #141311728197 | PASS — includes the integrated real-backend lease recovery journey and stale/replay rejection |
+| Windows dynamic endpoint launcher syntax | #46251863947 / #141311728023 | PASS |
+
+The tenant mutation matrix test is included in the 45-test Cloud Local API Container suite. It proves synthetic foreign-user and anonymous access behavior for evidence resolution/recovery, checkpoint resume, job cancellation and Agent revocation, and checks the original owner's state remains unchanged. This is local/disposable test evidence, not a deployed multi-tenant staging certification.
+
+At the last observation, the Owner Special Flutter analyze/test job #141311728262 in API/Auth run #46251863947 was still in progress. The API/Auth workflow is not marked fully green until that job completes.
