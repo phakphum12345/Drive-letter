@@ -1,6 +1,6 @@
 # Research OS — Final Security Audit
 
-- Reviewed SHA: `0bb92a9937075b29067b0eb53502a5da9fa598b0`
+- Reviewed implementation SHA: `d1a6a7272f51c6dd73540c5fc20782f98f56e0de`\n- Merged main SHA: `3faca55e0afd017c7970c576339d0af3b16ae977`
 - Date: 2026-11-29
 - Decision: **SOURCE_AND_CI_CONTROLS_PASS; INDEPENDENT_AND_STAGING_SECURITY_VALIDATION_OPEN**
 
@@ -15,11 +15,11 @@
 - Owner-only API metadata read is tested as USER=403 and OWNER=200; returned metadata excludes key/secret values.
 - Local-to-cloud fallback defaults off, requires per-request consent, and permits only a configured Gemini secondary after local provider failure. User disclosure explains that prompt/context may leave the device and may incur charges.
 
-## Test evidence
+## Test evidence\n\nPR #129 was merged as `3faca55e0afd017c7970c576339d0af3b16ae977`. Its exact reviewed head had 43 successful workflow runs and 103 check runs (99 success, 4 conditional skips). This is repository CI evidence, not an independent penetration test or live staging security certification.\n
 
-- Exact-head API/Auth #46259382402: PASS, including Python API/OTP, Owner Special Flutter, Windows launcher syntax and Chromium Package Control E2E.
-- Exact-head V3.5 Final Gate #46259382385: PASS.
-- Cloud Local API Container #46259021605: disposable PostgreSQL/HTTP tests PASS.
+- Exact-head API/Auth #46262387366: PASS, including Python API/OTP, Owner Special Flutter, Windows launcher syntax and Chromium Package Control E2E.
+- Exact-head V3.5 Final Gate #46262387326: PASS.
+- Cloud Local API Container #46262387367: disposable PostgreSQL/HTTP tests PASS.
 - Tenant mutation matrix and identity-context tests are documented in `docs/E2E_TEST_CATALOG.md`.
 
 ## Residual risks / not verified
