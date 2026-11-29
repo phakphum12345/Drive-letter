@@ -95,6 +95,8 @@ class PackageControlHttpTests(unittest.TestCase):
         self.assertIn('method:"GET"', script)
         self.assertIn('"[REDACTED]"', script)
         self.assertIn("function-result", script)
+        self.assertIn("job.lease.recover.preview", script)
+        self.assertIn("/lease/recover/preview", script)
         self.assertIn("AbortController", script)
         self.assertIn("request timed out after 15 seconds", script)
         self.assertIn('cache:"no-store"', script)
