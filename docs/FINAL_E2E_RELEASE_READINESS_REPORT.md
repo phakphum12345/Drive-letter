@@ -104,3 +104,11 @@ API-key lifecycle remains PARTIAL because credential digest storage and manageme
 - Test evidence: 6 workspace-engine tests, 9 V2 HTTP tests, 10 inventory-validator tests, and the complete API suite (520 tests, 5 skipped) passed. New workspace creation rejects missing owner assignment.
 - The machine inventory counts now stand at 18 packages / 76 functions / 16 verified bindings / 1 partial binding / 59 unbound. Workspace list/search have verified owner-scoped GET executors, correlated content-free access events and read-only Function Inspector runners. Runtime log retention/central collection, approved legacy owner mapping and local/durable staging acceptance remain open.
 - This is source/CI evidence only. Workspace onboarding on approved durable staging and the full user journey remain BLOCKED; overall status remains **NOT_READY_FOR_PRODUCTION**.
+
+
+## Workspace Function Inspector and access audit — exact CI evidence (2026-11-29)
+
+- Implementation code SHA: `75fa59ec58e1085301c10733e2a25486893c61e2`; workflow [#46286965879](https://github.com/phakphum12345/Drive-letter/actions/runs/46286965879) completed successfully with one check, zero failures, zero skips and zero pending.
+- Tests: 6 workspace-engine tests; 10 V2 HTTP tests; 10 inventory-validator tests; Node syntax check; Function Inspector browser DOM harness; full Research OS API suite 521 tests / 5 skipped — all PASS.
+- Workspace list/search are verified GET-only Inspector bindings. Server access events use HMAC-derived pseudonymous references and omit query/content. Runtime log retention, legacy owner mapping and staging acceptance remain external gaps.
+- Overall status remains **NOT_READY_FOR_PRODUCTION**.
