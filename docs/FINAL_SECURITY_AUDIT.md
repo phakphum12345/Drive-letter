@@ -43,3 +43,6 @@ PR #129 was merged as `3faca55e0afd017c7970c576339d0af3b16ae977`. Its exact revi
 ## Audit conclusion
 
 Source-level security controls and repository CI are passing. This is not an independent security certification or production authorization. Keep live OAuth, provider credentials, Owner Friend data, production database and paid infrastructure out of scope until separately approved.
+
+- Follow-up API/Auth #46266153987 on exact SHA `793602eb1314f90f8e88339c744d66a0c2326540`: PASS; includes 519 Python API tests / 5 skipped, 10 inventory consistency tests, Chromium E2E, Flutter analyze/tests and Windows launcher syntax.
+- The new API-key lifecycle HTTP test verifies OWNER-only access, safe list/get projections, one-time secret return, rotation and revocation. It does not prove atomicity across the credential and management metadata stores; that operation remains PARTIAL.
