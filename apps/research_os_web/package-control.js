@@ -176,7 +176,7 @@
       const payload = await response.json();
       const safePayload = JSON.stringify(payload,(key,value) =>
         /token|secret|credential|password|authorization/i.test(key) ? "[REDACTED]" : value,2);
-      output.textContent = "HTTP " + response.status + "\\n" + safePayload.slice(0,12000);
+      output.textContent = "HTTP " + response.status + "\n" + safePayload.slice(0,12000);
     } catch (error) {
       output.textContent = "API request failed: " + safe(error && error.message);
     } finally {
