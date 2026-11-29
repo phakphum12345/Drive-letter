@@ -220,10 +220,31 @@ class CloudLocalStore:
                                 (owner_id, job_id)).fetchone()
             return self._payload(row)
 
-    def list_jobs(self, owner_id: str, limit: int = 50) -> list[dict[str, Any]]:
+    def list_jobs(
+        self,
+        owner_id: str,
+        limit: int = 50,
+        offset: int = 0,
+        status: str | None = None,
+    ) -> list[dict[str, Any]]:
+        bounded_limit = max(1, min(int(limit), 100))
+        bounded_offset = max(0, min(int(offset), 1_000_000))
+        normalized_status = status.strip().upper() if isinstance(status, str) and status.strip() else None
+        allowed_statuses = {
+            "QUEUED", "ASSIGNED", "RUNNING", "RETRY_WAIT",
+            "WAITING_FOR_LOCAL_AGENT", "COMPLETED", "FAILED", "CANCELLED",
+        }
+        if normalized_status is not None and normalized_status not in allowed_statuses:
+            raise ValueError("job_status_filter_invalid")
+        query = "SELECT payload FROM cloud_local_jobs WHERE owner_id=?"
+        params: list[Any] = [owner_id]
+        if normalized_status is not None:
+            query += " AND status=?"
+            params.append(normalized_status)
+        query += " ORDER BY created_at DESC,job_id ASC LIMIT ? OFFSET ?"
+        params.extend([bounded_limit, bounded_offset])
         with self._reader() as db:
-            rows = self._execute(db, "SELECT payload FROM cloud_local_jobs WHERE owner_id=? ORDER BY created_at DESC LIMIT ?",
-                                 (owner_id, max(1, min(int(limit), 100)))).fetchall()
+            rows = self._execute(db, query, tuple(params)).fetchall()
             return [self._payload(row) for row in rows]
 
     def cancel_job(self, owner_id: str, job_id: str) -> dict[str, Any] | None:

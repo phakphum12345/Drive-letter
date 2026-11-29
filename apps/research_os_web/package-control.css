@@ -20,3 +20,5 @@ input,select{background:#111c30;border:1px solid #34445f;border-radius:9px;paddi
 .empty{padding:28px;background:#111c30;border:1px dashed #40516d;border-radius:12px;color:#a9bad2}.error{color:#ffc3b1}footer{margin-top:36px;padding-top:18px;border-top:1px solid #26344d;color:#8397b5;font-size:.78rem}
 @media(max-width:900px){.toolbar{grid-template-columns:1fr 1fr}.toolbar label{align-self:end}.summary{justify-self:start}.content{grid-template-columns:1fr}.inspector{position:static}.package-list{grid-template-columns:1fr}}
 @media(max-width:520px){.layout{padding:28px 18px}.topbar{padding:0 18px}.brand span{display:block}.toolbar{grid-template-columns:1fr}.toolbar label{margin-top:8px}}
+
+.inspector select{width:100%;margin:8px 0;padding:10px;border:1px solid #40516d;border-radius:8px;background:#0b1424;color:#d8e7fb}

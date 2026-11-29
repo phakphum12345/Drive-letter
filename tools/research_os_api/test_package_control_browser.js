@@ -49,7 +49,7 @@ const packagePayload = {
     page_status: "EXISTING_PARTIAL",
     function_status: "PARTIAL",
     authority: "Research OS API",
-    functions: ["evidence.read", "job.lease.recover.preview", "job.lease.recover", "chat.generate"],
+    functions: ["evidence.read", "job.lease.recover.preview", "job.lease.recover", "chat.generate", "jobs.list"],
     gaps: [],
     tests: [],
     function_bindings: [{
@@ -65,6 +65,20 @@ const packagePayload = {
       timeout_retry: "bounded",
       audit: "append only",
       tests: ["test_evidence_read"]
+    },
+    {
+      function_id: "jobs.list",
+      status: "EXECUTABLE_VERIFIED",
+      method: "GET",
+      route: "/api/v1/jobs?limit={1..100}&status={optional}",
+      executor: "owner-scoped paginated job list",
+      authorization: "owner-scoped",
+      input_schema: "optional allowlisted job status",
+      output_schema: "job page with has_more",
+      approval: "read only",
+      timeout_retry: "bounded",
+      audit: "read only",
+      tests: ["test_jobs_list_supports_bounded_pagination_and_status_filter"]
     },
     {
       function_id: "job.lease.recover.preview",
@@ -267,6 +281,31 @@ const tick = () => new Promise(resolve => setImmediate(resolve));
   assert.ok(walk(roots.inspector, el => el.className === "contract-state").some(el => el.textContent === "UNKNOWN"));
   assert.equal(walk(roots.inspector, el => el.tagName === "BUTTON" && (el.textContent === "Run read-only request" || el.textContent === "Preview recovery")).length, 0,
     "unknown function must not receive an execution control");
+
+
+  const backForJobs = walk(roots.inspector, el => el.tagName === "BUTTON" && el.textContent.includes("กลับไปยัง Package"))[0];
+  backForJobs.click();
+  const jobsRow = walk(roots.inspector, el => el.className === "function-row")
+    .find(el => el.children[0] && el.children[0].textContent === "jobs.list");
+  assert.ok(jobsRow, "jobs.list function rendered");
+  jobsRow.click();
+  const jobStatus = walk(roots.inspector, el => el.tagName === "SELECT")[0];
+  const jobsRun = walk(roots.inspector, el => el.tagName === "BUTTON" && el.textContent === "Run read-only request")[0];
+  const jobsOutput = walk(roots.inspector, el => el.className === "function-result")[0];
+  assert.ok(jobStatus && jobsRun && jobsOutput, "job status filter rendered");
+  jobStatus.value = "UNTRUSTED";
+  const beforeInvalidStatus = calls.length;
+  jobsRun.click();
+  assert.equal(calls.length, beforeInvalidStatus, "unlisted job status must not reach fetch");
+  assert.match(jobsOutput.textContent, /allowlist/);
+  jobStatus.value = "FAILED";
+  jobsRun.click();
+  await tick();
+  await tick();
+  assert.equal(calls.at(-1).url, "/api/v1/jobs?limit=50&status=FAILED");
+  assert.equal(calls.at(-1).options.method, "GET");
+  assert.equal(calls.at(-1).options.credentials, "same-origin");
+  assert.match(jobsOutput.textContent, /HTTP 200/);
 
   const backToPackages = walk(roots.inspector, el => el.tagName === "BUTTON" && el.textContent.includes("กลับไปยัง Package"))[0];
   backToPackages.click();

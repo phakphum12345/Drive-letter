@@ -123,6 +123,45 @@ class CloudLocalHTTPTests(unittest.TestCase):
             status, denied = self.request("GET", path, {})
             self.assertEqual(401, status, (path, denied))
 
+
+    def test_jobs_list_supports_bounded_pagination_and_status_filter(self):
+        created = [
+            self.create_local_job(idempotency_key=f"jobs-page-{index:08d}")
+            for index in range(3)
+        ]
+        status, first_page = self.request(
+            "GET", "/api/v1/jobs?limit=2&offset=0", self.user_headers
+        )
+        self.assertEqual(200, status, first_page)
+        self.assertEqual(2, first_page["count"])
+        self.assertEqual(2, first_page["limit"])
+        self.assertEqual(0, first_page["offset"])
+        self.assertTrue(first_page["has_more"])
+
+        status, second_page = self.request(
+            "GET", "/api/v1/jobs?limit=2&offset=2", self.user_headers
+        )
+        self.assertEqual(200, status, second_page)
+        self.assertEqual(1, second_page["count"])
+        self.assertFalse(second_page["has_more"])
+        ids = [job["job_id"] for job in first_page["jobs"] + second_page["jobs"]]
+        self.assertEqual(3, len(set(ids)))
+        self.assertEqual({job["job_id"] for job in created}, set(ids))
+
+        status, waiting = self.request(
+            "GET", "/api/v1/jobs?status=WAITING_FOR_LOCAL_AGENT", self.user_headers
+        )
+        self.assertEqual(200, status, waiting)
+        self.assertEqual(3, waiting["count"])
+        self.assertTrue(all(job["status"] == "WAITING_FOR_LOCAL_AGENT" for job in waiting["jobs"]))
+
+        status, failed = self.request("GET", "/api/v1/jobs?status=FAILED", self.user_headers)
+        self.assertEqual(200, status, failed)
+        self.assertEqual([], failed["jobs"])
+        status, invalid = self.request("GET", "/api/v1/jobs?status=UNKNOWN_STATE", self.user_headers)
+        self.assertEqual(400, status, invalid)
+
+
     def test_agent_and_evidence_reads_support_bounded_owner_scoped_pagination(self):
         self.enroll_agent(device_id="device-page-1")
         self.enroll_agent(device_id="device-page-2")
@@ -400,6 +439,9 @@ class CloudLocalHTTPTests(unittest.TestCase):
             self.assertTrue(retry["job"]["retry_after"])
             self.assertIsNone(retry["job"]["dead_lettered_at"])
             self.assertEqual("RETRYABLE_FAILURE", retry["evidence"]["result"])
+            status, retry_wait_list = self.request("GET", "/api/v1/jobs?status=RETRY_WAIT", self.user_headers)
+            self.assertEqual(200, status, retry_wait_list)
+            self.assertIn(job["job_id"], [item["job_id"] for item in retry_wait_list["jobs"]])
 
             status, too_early = self.request(
                 "POST", "/api/v1/agents/claim", agent_headers, {"lease_seconds": 120}
@@ -463,6 +505,9 @@ class CloudLocalHTTPTests(unittest.TestCase):
         self.assertTrue(failed["job"]["dead_lettered_at"])
         self.assertIsNone(failed["job"]["retry_after"])
         self.assertEqual("TERMINAL_FAILURE", failed["evidence"]["result"])
+        status, dead_letter_list = self.request("GET", "/api/v1/jobs?status=FAILED", self.user_headers)
+        self.assertEqual(200, status, dead_letter_list)
+        self.assertIn(job["job_id"], [item["job_id"] for item in dead_letter_list["jobs"]])
         status, no_retry = self.request("POST", "/api/v1/agents/claim", agent_headers, {})
         self.assertEqual(200, status, no_retry)
         self.assertIsNone(no_retry["job"])

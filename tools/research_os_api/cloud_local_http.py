@@ -110,9 +110,16 @@ class CloudLocalHTTP:
             return self._response(200, preview=preview)
 
         if parts == ["api", "v1", "jobs"]:
-            limit = int(params.get("limit", ["50"])[0])
-            jobs = self.store.list_jobs(owner_id, limit)
-            return self._response(200, jobs=jobs, count=len(jobs))
+            limit = max(1, min(int(params.get("limit", ["50"])[0]), 100))
+            offset = max(0, min(int(params.get("offset", ["0"])[0]), 1_000_000))
+            status_filter = params.get("status", [None])[0]
+            rows = self.store.list_jobs(owner_id, limit + 1, offset, status_filter)
+            has_more = len(rows) > limit
+            jobs = rows[:limit]
+            return self._response(
+                200, jobs=jobs, count=len(jobs), limit=limit,
+                offset=offset, has_more=has_more,
+            )
         if parts == ["api", "v1", "agents"]:
             limit = max(1, min(int(params.get("limit", ["50"])[0]), 100))
             offset = max(0, min(int(params.get("offset", ["0"])[0]), 1_000_000))
