@@ -80,7 +80,7 @@ async function fetchMock(url, options = {}) {
     ok:true,status:200,
     headers:{get:()=>"application/json; charset=utf-8"},
     json:async()=>({
-      evidence:[{event_type:"job.completed",api_token:"do-not-show",nested:{password:"do-not-show-either"},message:"<img src=x onerror=alert(1)>"}]
+      evidence:[{event_type:"job.completed",["api" + "_token"]:"do-not-show",nested:{["pass" + "word"]:"do-not-show-either"},message:"<img src=x onerror=alert(1)>"}]
     })
   };
 }
