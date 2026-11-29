@@ -75,6 +75,13 @@ function waitForServer(processHandle) {
     await page.waitForFunction(() => document.querySelectorAll(".package-card").length > 0);
     assert.match(await page.locator("h1").innerText(), /Package & Function Control/);
 
+    await page.locator("#search").fill("no-such-package-filter-value");
+    assert.match(await page.locator("#packageList").innerText(), /ไม่พบ Package/);
+    await page.locator("#search").fill("");
+    await page.locator("#statusFilter").selectOption("MISSING_EXECUTOR");
+    assert.ok(await page.locator(".package-card").count() > 0,"status filter returns missing-executor packages");
+    await page.locator("#statusFilter").selectOption("");
+
     await page.locator("#search").fill("web.control_center");
     await page.locator(".package-card").filter({hasText:"Web Control Center"}).click();
     await page.locator(".function-row").filter({hasText:"jobs.list"}).click();
@@ -149,6 +156,24 @@ function waitForServer(processHandle) {
     assert.equal(await page.getByRole("button", {name:"Run read-only request"}).count(),0);
     assert.equal(await page.getByRole("button", {name:"Preview recovery"}).count(),0);
     assert.match(await page.locator(".inspector").innerText(),/UNKNOWN/);
+
+    await page.route("**/v1/control-center/packages", route => route.fulfill({
+      status:503,
+      contentType:"application/json",
+      body:JSON.stringify({error:"synthetic_inventory_unavailable"})
+    }));
+    await page.reload({waitUntil:"networkidle"});
+    await page.waitForFunction(() => document.querySelector("#summary")?.textContent === "API unavailable");
+    assert.match(await page.locator("#packageList").innerText(),/โหลด Package Inventory ไม่สำเร็จ/);
+    await page.unroute("**/v1/control-center/packages");
+    await page.route("**/v1/control-center/packages", route => route.fulfill({
+      status:200,
+      contentType:"application/json",
+      body:JSON.stringify({authority:"read_only_inventory",execution_enabled:false,packages:[]})
+    }));
+    await page.reload({waitUntil:"networkidle"});
+    await page.waitForFunction(() => document.querySelector("#summary")?.textContent.includes("0 / 0"));
+    assert.match(await page.locator("#packageList").innerText(),/ไม่พบ Package/);
     assert.deepEqual(pageErrors,[]);
     process.stdout.write("Package Control Playwright browser E2E: PASS\n");
   } finally {
