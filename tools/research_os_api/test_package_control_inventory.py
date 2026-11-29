@@ -78,11 +78,13 @@ class PackageControlInventoryTests(unittest.TestCase):
             payload = json.loads(path.read_text(encoding="utf-8"))
             payload["control_contract"] = {
                 "package_page": ["overview", "runtime"],
+                "safety": ["execution_disabled", "secret_safe_projection"],
                 "secret_material": ["must-not-leak"],
             }
             path.write_text(json.dumps(payload), encoding="utf-8")
             result = load_package_inventory(path)
             self.assertEqual(["overview", "runtime"], result["control_contract"]["package_page"])
+            self.assertEqual(["execution_disabled", "secret_safe_projection"], result["control_contract"]["safety"])
             self.assertNotIn("secret_material", result["control_contract"])
 
     def test_malformed_control_contract_fails_closed(self):
