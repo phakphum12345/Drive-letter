@@ -238,3 +238,17 @@ API/Auth run #46251863947 completed successfully on SHA `ad764b04417c0c26f742194
   - V3.5 Master Final Gate #46259021616 PASS on code SHA fb3b7812be64b2e5e7ca7bfe7bb119af9095aff6.
 - Automatic retries remain limited to the verified idempotent repo.audit task. A FAILED record with dead_lettered_at is terminal/dead-lettered; lease-expiry recovery is separate and never automatically retried.
 - Live staging Windows Agent, real provider timeout, hosted durable volume and production observability remain external acceptance gates; no Full E2E PASS is claimed.
+
+
+## Exact latest-branch E2E verification — 2026-11-29
+
+- Exact working branch head: `0bb92a9937075b29067b0eb53502a5da9fa598b0`; main baseline: `47e7792fb58d85bb5e7cbaa4ac417289b7678165`.
+- V3.5 Master Final Gate run #46259382385: SUCCESS on exact head SHA; all nine gate jobs passed.
+- API/Auth run #46259382402: SUCCESS on exact head SHA. Python API/OTP contract tests, Owner Special Flutter analyze/tests, Windows launcher syntax, and Package Control Chromium E2E all passed.
+- User Control Center run #46259382468: SUCCESS on exact head SHA. Flutter User Control Center validation and Ubuntu, Windows, and macOS checks all passed.
+- Cloud Local API Container run #46259021605: SUCCESS on SHA `fb3b7812be64b2e5e7ca7bfe7bb119af9095aff6`; 53 HTTP tests / 5 skipped, PostgreSQL integration and disposable named-volume recreate passed. Comparison of `fb3b781` to the current head shows only Package Control JavaScript, package inventory, and documentation changed after that tested backend SHA; CloudLocalStore/HTTP and PostgreSQL integration code are unchanged.
+- Windows Local Agent run #46258723785: SUCCESS on SHA `c0c0ae8b12a9b8fff2bf039fe1cbbc8b9bd26359`; source-safety and Windows publish/package passed. The Agent implementation file has no changes between that SHA and the current head.
+- The exact current-head checks prove repository CI and the isolated Chromium UI journey. They do not prove live OAuth, credential-backed Gemini/Ollama failover, hosted durable volume, deployed Windows Agent, installer lifecycle, production metrics/tracing/alerts, or measured RPO/RTO.
+- Package inventory remains 18 packages / 75 declared functions; 13 functions have verified executor bindings. Unbound functions remain UNKNOWN/partial and are not presented as executable.
+- No PR has been opened in this implementation branch yet. Existing PR #128 is an ancestor of this branch and remains untouched; PR #124 and #114 remain untouched.
+- Current release decision: CODE_CI_READY_FOR_REVIEW; NOT_READY_FOR_PRODUCTION while critical external acceptance gates remain BLOCKED/UNKNOWN.

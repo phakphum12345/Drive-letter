@@ -67,3 +67,20 @@ For every run, append a record:
 - Do not provision paid services without explicit approval.
 - Do not treat mocked providers as live-provider proof.
 - Do not mark a test PASS based only on source inspection or CI unrelated to the journey.
+
+
+## Exact current branch-head CI evidence — 2026-11-29
+
+Current branch head: `0bb92a9937075b29067b0eb53502a5da9fa598b0`.
+
+| Workflow | Run | Exact SHA | Result |
+|---|---:|---|---|
+| V3.5 Master Final Gate | #46259382385 | `0bb92a9937075b29067b0eb53502a5da9fa598b0` | PASS — all nine jobs |
+| Research OS API Spine and Authentication CI | #46259382402 | `0bb92a9937075b29067b0eb53502a5da9fa598b0` | PASS — Python API/OTP, Owner Special Flutter analyze/tests, Windows launcher syntax, Package Control Chromium E2E |
+| Research OS User Control Center | #46259382468 | `0bb92a9937075b29067b0eb53502a5da9fa598b0` | PASS — Flutter user surfaces and Ubuntu/Windows/macOS checks |
+
+Additional component evidence (code unchanged since the tested SHA as verified by GitHub compare):
+- Cloud Local API Container #46259021605 on `fb3b7812be64b2e5e7ca7bfe7bb119af9095aff6`: 53 HTTP tests / 5 skipped; PostgreSQL integration and disposable Docker named-volume recreate PASS.
+- Windows Local Agent #46258723785 on `c0c0ae8b12a9b8fff2bf039fe1cbbc8b9bd26359`: source-safety and Windows publish/package PASS.
+
+The latest exact-head CI does not close external staging gates. E2E-021, E2E-024 and E2E-025 have isolated Chromium/API PASS evidence; the full user journey E2E-020 remains BLOCKED. Do not interpret this table as production certification.
