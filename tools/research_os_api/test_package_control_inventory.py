@@ -24,11 +24,17 @@ class PackageControlInventoryTests(unittest.TestCase):
                 "page_status": "EXISTING_PARTIAL", "function_status": "PARTIAL",
                 "functions": ["inspect"], "gaps": ["executor"], "tests": [],
                 "risk": "LOW", "api_secret": "must-not-leak",
+                "function_bindings": [{"function_id": "inspect", "status": "EXECUTABLE_VERIFIED",
+                    "method": "GET", "route": "/safe", "executor": "Safe.read",
+                    "tests": ["test_safe"], "api_secret": "must-not-leak"}],
             }])
             result = load_package_inventory(path)
             self.assertFalse(result["execution_enabled"])
             self.assertEqual("read_only_inventory", result["authority"])
             self.assertNotIn("api_secret", result["packages"][0])
+            binding = result["packages"][0]["function_bindings"][0]
+            self.assertEqual("EXECUTABLE_VERIFIED", binding["status"])
+            self.assertNotIn("api_secret", binding)
 
     def test_duplicate_ids_fail_closed(self):
         with tempfile.TemporaryDirectory() as temp:
@@ -45,6 +51,16 @@ class PackageControlInventoryTests(unittest.TestCase):
                 "functions": [], "gaps": [], "tests": [],
             }])
             with self.assertRaisesRegex(RuntimeError, "unsupported function status"):
+                load_package_inventory(path)
+
+    def test_function_binding_must_reference_a_known_function(self):
+        with tempfile.TemporaryDirectory() as temp:
+            path = self.write_inventory(temp, [{
+                "id": "demo", "function_status": "PARTIAL",
+                "functions": ["inspect"], "gaps": [], "tests": [],
+                "function_bindings": [{"function_id": "unknown", "status": "PARTIAL", "tests": []}],
+            }])
+            with self.assertRaisesRegex(RuntimeError, "unknown function binding"):
                 load_package_inventory(path)
 
     def test_malformed_inventory_fails_closed(self):
