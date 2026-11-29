@@ -5,9 +5,9 @@
 - PR: [#129 — merged](https://github.com/phakphum12345/Drive-letter/pull/129)
 - Date: 2026-11-29
 - Overall status: **NOT_READY_FOR_PRODUCTION**
-- Package/function inventory: **18 packages / 76 declared functions / 14 verified executor bindings / 62 unbound functions**
+- Package/function inventory: **18 packages / 76 declared functions / 14 verified executor bindings / 3 source-backed partial bindings / 59 functions with no verified executor binding**
 
-A function remains unbound unless its canonical executor, authorization, input/output validation, approval policy, audit semantics and exact-SHA tests are evidenced. Unbound functions must remain disabled/UNKNOWN; UI presence is not execution authority.
+A function remains executable only when its canonical executor, authorization, input/output validation, approval policy, audit semantics and exact-SHA tests are evidenced. The 3 PARTIAL contracts document known routes but remain disabled; the 59 functions with no verified binding remain UNKNOWN/blocked. UI presence is not execution authority.
 
 ## P0 — production release blockers
 
@@ -25,7 +25,7 @@ A function remains unbound unless its canonical executor, authorization, input/o
 
 - Live Ollama request, provider timeout and explicit-consent Gemini fallback using approved test credentials; current consent behavior has synthetic tests but no credential-backed staging journey.
 - Cross-device durable conversation history and workspace/file CRUD/upload/edit/delete with tenant isolation, retention and recovery.
-- Complete package/function executor bindings for the remaining 62 declared functions; prioritize native Control Center, identity mutations, workspace/file operations, chat, workflow, Agent, provider mutations, plugin marketplace, API management, storage, queue and Windows lifecycle.
+- Complete package/function executor bindings for the remaining 62 non-verified functions; prioritize native Control Center, identity mutations, workspace/file operations, chat, workflow, Agent, provider mutations, plugin marketplace, API management, storage, queue and Windows lifecycle. Workspace list/search remain PARTIAL until per-owner authorization is enforced; API-key lifecycle remains PARTIAL until credential and metadata persistence are coordinated atomically.
 - Plugin marketplace signed manifest and version policy; install/enable/disable lifecycle; scoped permissions; isolated secret storage; audit, update and rollback.
 - API-key backend lifecycle exists (owner-only management routes, one-time secret return, digest-only durable storage, rotation and revocation). Remaining work: complete Function Inspector mapping/UX, runtime usage/cost ledger, credential recovery and production persistence evidence.
 - Unified evidence provenance, correlation, retention/TTL enforcement, tamper-evidence and cross-store atomicity.
