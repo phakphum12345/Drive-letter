@@ -92,6 +92,16 @@ function waitForServer(processHandle) {
     });
     assert.match(await page.locator(".function-result").innerText(), /jobs/);
 
+    await page.locator("#search").fill("identity.sessions");
+    await page.locator(".package-card").filter({hasText:"Identity and Sessions"}).click();
+    await page.locator('.function-row:has(code:text-is("session.status"))').click();
+    await page.getByRole("button", {name:"Run read-only request"}).click();
+    await page.waitForFunction(() => document.querySelector(".function-result")?.textContent.includes("HTTP 200"));
+    const signedInStatus = await page.locator(".function-result").innerText();
+    assert.match(signedInStatus,/browser-user/);
+    assert.match(signedInStatus,/connected/);
+    assert.doesNotMatch(signedInStatus,/research_os_session|session_token/i);
+
     const publicContext = await browser.newContext();
     const publicPage = await publicContext.newPage();
     publicPage.on("pageerror", error => pageErrors.push(error.message));
@@ -104,6 +114,15 @@ function waitForServer(processHandle) {
     const providerCatalog = await publicPage.locator(".function-result").innerText();
     assert.match(providerCatalog,/gemini/);
     assert.doesNotMatch(providerCatalog,/GEMINI_API_KEY|api_key|credential/i);
+
+    await publicPage.locator("#search").fill("identity.sessions");
+    await publicPage.locator(".package-card").filter({hasText:"Identity and Sessions"}).click();
+    await publicPage.locator('.function-row:has(code:text-is("session.status"))').click();
+    await publicPage.getByRole("button", {name:"Run read-only request"}).click();
+    await publicPage.waitForFunction(() => document.querySelector(".function-result")?.textContent.includes("HTTP 200"));
+    const signedOutStatus = await publicPage.locator(".function-result").innerText();
+    assert.match(signedOutStatus,/connected/);
+    assert.match(signedOutStatus,/false/);
     await publicContext.close();
 
     await page.locator("#search").fill("worker.queue");
