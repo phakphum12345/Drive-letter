@@ -110,6 +110,8 @@ class ResearchOSApiClient {
       _getJson('/v1/brain/capacity');
   Future<Map<String, dynamic>> getBrainSkills() =>
       _getJson('/v1/brain/skills');
+  Future<Map<String, dynamic>> getFriendArchitecture() =>
+      _getJson('/owner/status');
   Future<Map<String, dynamic>> getBrainProviders() =>
       _getJson('/v1/brain/providers');
 
