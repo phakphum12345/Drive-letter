@@ -16,7 +16,7 @@ class _BrainTestClient extends ResearchOSApiClient {
   Future<Map<String, dynamic>> getFriendArchitecture() async {
     if (deniedStatusCode != 200) {
       throw ResearchOSApiException(
-        'Research OS API error $deniedStatusCode: ${deniedStatusCode == 403 ? 'owner_required' : 'authentication_required'}',
+        'Research OS API error $deniedStatusCode: ${deniedStatusCode == 403 ? 'owner_required' : deniedStatusCode == 401 ? 'authentication_required' : 'upstream_internal_detail'}',
         statusCode: deniedStatusCode,
       );
     }
@@ -100,7 +100,7 @@ void main() {
 
     expect(find.text('Unavailable'), findsNWidgets(3));
     expect(find.text('Permission denied'), findsOneWidget);
-    expect(find.textContaining('owner_required'), findsOneWidget);
+    expect(find.textContaining('owner_required'), findsNothing);
     expect(tester.takeException(), isNull);
   });
 
@@ -117,7 +117,23 @@ void main() {
 
     expect(find.text('Unavailable'), findsNWidgets(3));
     expect(find.text('Sign in required'), findsOneWidget);
-    expect(find.textContaining('authentication_required'), findsOneWidget);
+    expect(find.textContaining('authentication_required'), findsNothing);
     expect(tester.takeException(), isNull);
   });
+  testWidgets('Brain Skills page hides unexpected runtime error details', (tester) async {
+    await tester.pumpWidget(
+      MaterialApp(
+        home: BrainSkillsPage(
+          apiClient: _BrainTestClient(deniedStatusCode: 503),
+        ),
+      ),
+    );
+
+    await tester.pumpAndSettle();
+
+    expect(find.text('Runtime metadata unavailable'), findsOneWidget);
+    expect(find.textContaining('upstream_internal_detail'), findsNothing);
+    expect(tester.takeException(), isNull);
+  });
+
 }
