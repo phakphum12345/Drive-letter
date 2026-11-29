@@ -29,6 +29,7 @@ class _FakeApi extends OwnerFriendApi {
     int helperBudget = 0,
     List<String> requestedSkills = const <String>[],
     List<String> requestedTools = const <String>[],
+    bool allowCloudFallback = false,
   }) async => {'text': text};
 
   @override

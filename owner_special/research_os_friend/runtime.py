@@ -24,7 +24,7 @@ from .orchestrator import FriendOrchestrator
 from .persistent_memory import PersistentScopedMemory
 from .policy import OwnerPolicy
 from .providers import ProviderRouter
-from .provider_settings import build_environment_provider
+from .provider_settings import build_cloud_fallback_provider, build_environment_provider
 from .schedule_generation.preview import SchedulePreviewStore
 from .reasoning import DecisionPlanner
 from .self_learning import SelfLearningEngine
@@ -85,10 +85,14 @@ class FriendRuntime:
         skills = install_builtin_skills(SkillRegistry())
         tools = install_builtin_tools(ToolRegistry())
         providers = ProviderRouter()
-        # The selected environment provider is the only default route. In
-        # particular, production Gemini/Ollama failures must never fall through
-        # to MockProvider and be presented as a real AI completion.
+        # The selected environment provider remains primary. A Gemini
+        # secondary is registered only when the deployment explicitly enables
+        # it; ProviderRouter still requires per-request user consent to use it.
+        # No production failure can fall through to MockProvider.
         providers.register(build_environment_provider())
+        cloud_fallback = build_cloud_fallback_provider()
+        if cloud_fallback is not None:
+            providers.register(cloud_fallback)
 
         capabilities = install_friend_complete_capabilities()
         bridge = V3Bridge(repo_root)

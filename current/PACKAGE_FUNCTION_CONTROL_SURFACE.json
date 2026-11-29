@@ -1,0 +1,735 @@
+{
+  "schema_version": "1.0",
+  "repository": "phakphum12345/Drive-letter",
+  "baseline_ref": "e2e/full-system-implementation",
+  "status": "IMPLEMENTATION_IN_PROGRESS",
+  "rule": "A control surface is executable only when a canonical server/runtime executor, authorization, validated input/output, audit evidence, and exact-SHA tests are present.",
+  "control_contract": {
+    "package_page": [
+      "package identity and version",
+      "runtime health and readiness",
+      "configuration (secret-safe)",
+      "functions and current capability status",
+      "permissions and approval policy",
+      "recent executions and evidence"
+    ],
+    "function_inspector": [
+      "stable function id and version",
+      "input/output schema",
+      "authoritative executor and API route",
+      "required permission and approval",
+      "preview/dry-run where applicable",
+      "timeout and bounded retry policy",
+      "idempotency and cancellation semantics",
+      "execution history and evidence reference"
+    ],
+    "safety": [
+      "read-only is never execution",
+      "UI visibility is never authorization",
+      "no mock state presented as production",
+      "mutations require server-side authorization",
+      "destructive actions require explicit preview and confirmation",
+      "unknown remains UNKNOWN; unsupported remains MISSING_EXECUTOR"
+    ]
+  },
+  "packages": [
+    {
+      "id": "web.control_center",
+      "name": "Web Control Center",
+      "surface": "web",
+      "page_status": "EXISTING_PARTIAL",
+      "function_status": "PARTIAL",
+      "authority": "Research OS API",
+      "functions": [
+        "health.read",
+        "jobs.list",
+        "agents.list",
+        "evidence.read"
+      ],
+      "gaps": [
+        "remaining package/function bindings",
+        "evidence drill-down and package-level execution evidence"
+      ],
+      "tests": [
+        "tools/research_os_api/test_web_control_center.py",
+        "tools/research_os_api/test_cloud_local_http.py::test_jobs_list_supports_bounded_pagination_and_status_filter",
+        "tools/research_os_api/test_cloud_local_http.py::test_jobs_list_maximum_page_reports_has_more"
+      ],
+      "risk": "LOW",
+      "function_bindings": [
+        {
+          "function_id": "jobs.list",
+          "status": "EXECUTABLE_VERIFIED",
+          "method": "GET",
+          "route": "/api/v1/jobs?limit={1..100}&offset={0..1000000}&status={optional allowlisted status}",
+          "executor": "ResearchOSHandler.do_GET → CloudLocalHTTP.dispatch → CloudLocalHTTP._get → CloudLocalStore.list_jobs",
+          "authorization": "Authenticated Research OS session; owner_id comes only from the verified session principal; cross-owner jobs are not returned",
+          "input_schema": "Optional integer limit (default 50, max 100), offset (default 0, max 1000000), and status from QUEUED, ASSIGNED, RUNNING, RETRY_WAIT, WAITING_FOR_LOCAL_AGENT, COMPLETED, FAILED, CANCELLED",
+          "output_schema": "{jobs: Job[], count: integer, limit: integer, offset: integer, has_more: boolean}; deterministic created_at/job_id ordering; FAILED records include failure_code and optional dead_lettered_at",
+          "approval": "Read-only; authenticated user session required",
+          "timeout_retry": "Single bounded owner-scoped read; limit+1 probe determines has_more; no mutation or automatic retry",
+          "audit": "No mutation audit required; API access is session-authenticated",
+          "tests": [
+            "tools/research_os_api/test_cloud_local_http.py::test_jobs_agents_and_evidence_reads_are_authenticated_and_owner_scoped",
+            "tools/research_os_api/test_cloud_local_http.py::test_job_owner_and_actor_are_derived_from_session",
+            "tools/research_os_api/test_cloud_local_http.py::test_jobs_list_supports_bounded_pagination_and_status_filter",
+            "tools/research_os_api/test_cloud_local_http.py::test_jobs_list_maximum_page_reports_has_more"
+          ]
+        },
+        {
+          "function_id": "agents.list",
+          "status": "EXECUTABLE_VERIFIED",
+          "method": "GET",
+          "route": "/api/v1/agents?limit={1..100}&offset={0..1000000}",
+          "executor": "ResearchOSHandler.do_GET → CloudLocalHTTP.dispatch → CloudLocalHTTP._get → CloudLocalStore.list_agents",
+          "authorization": "Authenticated Research OS session; owner_id comes only from the verified session principal",
+          "input_schema": "Optional integer query parameters limit (default 50, max 100) and offset (default 0, max 1000000)",
+          "output_schema": "{agents: Agent[], count: integer, limit: integer, offset: integer, has_more: boolean}",
+          "approval": "Read-only; authenticated user session required",
+          "timeout_retry": "Single bounded owner-scoped read; limit+1 probe determines has_more; deterministic created_at/agent_id ordering",
+          "audit": "No mutation audit required; API access is session-authenticated",
+          "tests": [
+            "tools/research_os_api/test_cloud_local_http.py::test_jobs_agents_and_evidence_reads_are_authenticated_and_owner_scoped",
+            "tools/research_os_api/test_cloud_local_http.py::test_agent_enrollment_heartbeat_claim_and_lease_transition",
+            "tools/research_os_api/test_cloud_local_http.py::test_agent_and_evidence_reads_support_bounded_owner_scoped_pagination"
+          ]
+        },
+        {
+          "function_id": "evidence.read",
+          "status": "EXECUTABLE_VERIFIED",
+          "method": "GET",
+          "route": "/api/v1/jobs/{job_id}/evidence?limit={1..250}&offset={0..1000000}",
+          "executor": "ResearchOSHandler.do_GET → CloudLocalHTTP.dispatch → CloudLocalHTTP._get → CloudLocalStore.list_evidence",
+          "authorization": "Authenticated Research OS session; job existence is checked in the same owner scope; foreign job returns 404",
+          "input_schema": "job_id path parameter; optional integer limit (default 100, max 250) and offset (default 0, max 1000000)",
+          "output_schema": "{evidence: Evidence[], count: integer, limit: integer, offset: integer, has_more: boolean}",
+          "approval": "Read-only; authenticated user session required",
+          "timeout_retry": "Single bounded owner-scoped read; limit+1 probe determines has_more; deterministic occurred_at/evidence_id ordering",
+          "audit": "Evidence records are append-only; retrieval does not mutate evidence",
+          "tests": [
+            "tools/research_os_api/test_cloud_local_http.py::test_jobs_agents_and_evidence_reads_are_authenticated_and_owner_scoped",
+            "tools/research_os_api/test_cloud_local_http.py::test_job_owner_and_actor_are_derived_from_session",
+            "tools/research_os_api/test_cloud_local_http.py::test_agent_evidence_is_server_scoped_and_append_only",
+            "tools/research_os_api/test_cloud_local_http.py::test_agent_and_evidence_reads_support_bounded_owner_scoped_pagination"
+          ]
+        },
+        {
+          "function_id": "health.read",
+          "status": "EXECUTABLE_VERIFIED",
+          "method": "GET",
+          "route": "/health",
+          "executor": "ResearchOSHandler.do_GET public health route",
+          "authorization": "Public health summary only; no user data, credentials or secrets; optional Friend health check remains disabled unless separately configured",
+          "input_schema": "No body",
+          "output_schema": "{status,service,version,ui,memory,memory_commit,github,cloud_sync,google_workspace,google_workspace_connected}",
+          "approval": "Read-only health inspection",
+          "timeout_retry": "Single same-origin GET; no retry",
+          "audit": "No mutation audit required for public health read",
+          "tests": [
+            "tools/research_os_api/test_package_control_playwright.js",
+            "tools/research_os_api/test_package_control_http.py"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "flutter.native_control",
+      "name": "Native Control Center",
+      "surface": "flutter",
+      "page_status": "EXISTING_PARTIAL",
+      "function_status": "PARTIAL",
+      "authority": "Research OS API plus local adapters",
+      "functions": [
+        "runtime.inspect",
+        "provider.inspect",
+        "agent.inspect",
+        "audit.persist"
+      ],
+      "gaps": [
+        "navigation and simulation are not runtime execution",
+        "bind commands to authoritative executors",
+        "server-backed audit evidence"
+      ],
+      "tests": [
+        "apps/research_os_flutter/test/features/control_center/native_control_center_page_test.dart"
+      ],
+      "risk": "HIGH"
+    },
+    {
+      "id": "identity.sessions",
+      "name": "Identity and Sessions",
+      "surface": "cross_platform",
+      "page_status": "EXISTING_PARTIAL",
+      "function_status": "PARTIAL",
+      "authority": "Auth/session API",
+      "functions": [
+        "login",
+        "session.status",
+        "signout",
+        "revoke"
+      ],
+      "gaps": [
+        "live OAuth lifecycle E2E",
+        "refresh/revocation across devices",
+        "tenant-scoped authorization matrix"
+      ],
+      "tests": [
+        "tools/research_os_api"
+      ],
+      "risk": "CRITICAL",
+      "function_bindings": [
+        {
+          "function_id": "session.status",
+          "status": "EXECUTABLE_VERIFIED",
+          "method": "GET",
+          "route": "/v1/auth/status",
+          "executor": "ResearchOSHandler._auth_status",
+          "authorization": "Signed session cookie is verified; unauthenticated callers receive connected=false/account=null; authenticated response returns only the current user's user_id, email and role; no session token",
+          "input_schema": "No body",
+          "output_schema": "{connected:boolean,account:{user_id,email,role}|null}",
+          "approval": "Read-only current-session inspection; no session mutation",
+          "timeout_retry": "Single same-origin GET; no retry",
+          "audit": "No mutation audit required for current-session read",
+          "tests": [
+            "tools/research_os_api/test_package_control_playwright.js",
+            "tools/research_os_api/test_identity_context.py"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "projects.files",
+      "name": "Projects and Files",
+      "surface": "cross_platform",
+      "page_status": "EXISTING_PARTIAL",
+      "function_status": "PARTIAL",
+      "authority": "Workspace and Project APIs",
+      "functions": [
+        "workspace.list",
+        "knowledge.search",
+        "project.read"
+      ],
+      "gaps": [
+        "project CRUD executor confirmation",
+        "file upload/edit/delete lifecycle",
+        "owner isolation and retention"
+      ],
+      "tests": [
+        "tools/research_os_api"
+      ],
+      "risk": "HIGH",
+      "function_bindings": [
+        {
+          "function_id": "project.read",
+          "status": "EXECUTABLE_VERIFIED",
+          "method": "GET",
+          "route": "/v1/projects",
+          "executor": "ResearchOSHandler.do_GET → _project_registry_snapshot",
+          "authorization": "Existing public read-only project registry route; returns project catalog metadata only, not user workspace files or credentials",
+          "input_schema": "No body",
+          "output_schema": "ProjectRegistry snapshot with project metadata and count",
+          "approval": "Read-only catalog inspection; no project or file mutation",
+          "timeout_retry": "Single same-origin GET; no retry",
+          "audit": "No mutation audit required for public catalog read",
+          "tests": [
+            "tools/research_os_api/test_package_control_playwright.js",
+            "tools/research_os_api/test_package_control_http.py"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "research.chat",
+      "name": "Research Chat",
+      "surface": "cross_platform",
+      "page_status": "EXISTING_PARTIAL",
+      "function_status": "PARTIAL",
+      "authority": "AI generation and conversation APIs",
+      "functions": [
+        "chat.generate",
+        "conversation.read",
+        "conversation.write"
+      ],
+      "gaps": [
+        "provider/model/agent selection contract",
+        "durable cross-device history",
+        "timeout and offline reconciliation"
+      ],
+      "tests": [
+        "tools/research_os_api"
+      ],
+      "risk": "HIGH"
+    },
+    {
+      "id": "workflow.orchestration",
+      "name": "Workflow and Orchestration",
+      "surface": "cross_platform",
+      "page_status": "EXISTING_PARTIAL",
+      "function_status": "PARTIAL",
+      "authority": "Orchestration API",
+      "functions": [
+        "workflow.create",
+        "workflow.preview",
+        "workflow.confirm",
+        "workflow.execute",
+        "workflow.retry",
+        "workflow.cancel",
+        "workflow.timeline"
+      ],
+      "gaps": [
+        "non-owner and owner full lifecycle E2E",
+        "idempotency/recovery evidence",
+        "per-step permission and executor map"
+      ],
+      "tests": [
+        "apps/research_os_flutter/test/agent_center_test.dart"
+      ],
+      "risk": "CRITICAL"
+    },
+    {
+      "id": "agent.runtime",
+      "name": "Agent Runtime",
+      "surface": "cross_platform",
+      "page_status": "EXISTING_PARTIAL",
+      "function_status": "PARTIAL",
+      "authority": "Agent server and CloudLocalStore",
+      "functions": [
+        "agent.register",
+        "agent.heartbeat",
+        "agent.ready",
+        "agent.claim",
+        "agent.complete"
+      ],
+      "gaps": [
+        "cloud dispatch transport",
+        "lease expiry/recovery under restart",
+        "disposable Windows Agent transport E2E"
+      ],
+      "tests": [
+        "tools/research_os_api"
+      ],
+      "risk": "CRITICAL"
+    },
+    {
+      "id": "providers.ai",
+      "name": "AI Providers and Routing",
+      "surface": "cross_platform",
+      "page_status": "EXISTING_PARTIAL",
+      "function_status": "PARTIAL",
+      "authority": "Provider router",
+      "functions": [
+        "provider.catalog",
+        "provider.status",
+        "provider.select",
+        "provider.generate",
+        "provider.fallback"
+      ],
+      "gaps": [
+        "live Ollama validation",
+        "consent-gated cloud fallback",
+        "credential-backed Gemini staging test"
+      ],
+      "tests": [
+        "tools/research_os_api"
+      ],
+      "risk": "CRITICAL",
+      "function_bindings": [
+        {
+          "function_id": "provider.catalog",
+          "status": "EXECUTABLE_VERIFIED",
+          "method": "GET",
+          "route": "/v1/providers",
+          "executor": "ResearchOSHandler.do_GET provider catalog route",
+          "authorization": "Public read-only route; response contains provider IDs and active provider only, no credential material; Function Inspector calls same-origin",
+          "input_schema": "No body",
+          "output_schema": "{providers:string[],active:string}",
+          "approval": "Read-only catalog inspection; does not select a provider or initiate generation",
+          "timeout_retry": "Single same-origin GET; no retry",
+          "audit": "No mutation audit required for catalog read",
+          "tests": [
+            "tools/research_os_api/test_package_control_browser.js",
+            "tools/research_os_api/test_package_control_playwright.js"
+          ]
+        },
+        {
+          "function_id": "provider.status",
+          "status": "EXECUTABLE_VERIFIED",
+          "method": "GET",
+          "route": "/v1/ai/connections",
+          "executor": "ResearchOSHandler.do_GET → tools.research_os_ai_provider_connection.inspect",
+          "authorization": "Public configuration status only; response contains configuration booleans and provider state, never credential values",
+          "input_schema": "No body or query parameters",
+          "output_schema": "{contract, providers:[provider,label,state,adapter,credential_configured,endpoint_configured,model_configured,api_fallback_available,secret_exposed], routing, authority, safe}",
+          "approval": "Read-only provider configuration inspection; does not connect, generate, or change routing",
+          "timeout_retry": "Single same-origin GET; no retry",
+          "audit": "No mutation audit required; secret values are not returned",
+          "tests": [
+            "tools/research_os_api/test_package_control_http.py::test_provider_status_endpoint_reports_configured_fallback_without_secrets",
+            "tools/research_os_api/test_package_control_http.py::test_read_only_function_runner_dom_harness"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "plugins.marketplace",
+      "name": "Plugin Marketplace",
+      "surface": "cross_platform",
+      "page_status": "MISSING",
+      "function_status": "MISSING_EXECUTOR",
+      "authority": "No general marketplace lifecycle verified",
+      "functions": [
+        "plugin.catalog"
+      ],
+      "gaps": [
+        "signed manifest and version policy",
+        "install/enable/disable lifecycle",
+        "scoped permissions and secret storage",
+        "audit and rollback"
+      ],
+      "tests": [],
+      "risk": "CRITICAL"
+    },
+    {
+      "id": "api.management",
+      "name": "API Management",
+      "surface": "web",
+      "page_status": "EXISTING_PARTIAL",
+      "function_status": "PARTIAL",
+      "authority": "Owner-authorized Management API",
+      "functions": [
+        "api.metadata.read",
+        "api.metadata.create",
+        "api.publish",
+        "api.disable",
+        "api_key.lifecycle"
+      ],
+      "gaps": [
+        "usage/cost runtime ledger",
+        "credential lifecycle audit and recovery",
+        "durable production persistence evidence"
+      ],
+      "tests": [
+        "tools/research_os_api/test_management_http_rbac.py"
+      ],
+      "risk": "HIGH",
+      "function_bindings": [
+        {
+          "function_id": "api.metadata.read",
+          "status": "EXECUTABLE_VERIFIED",
+          "method": "GET",
+          "route": "/platform/v1/apis",
+          "executor": "ManagementHTTP.dispatch → ManagementService.list('apis')",
+          "authorization": "Verified signed session with OWNER role required; non-OWNER returns 403; response is API metadata only, not API key material",
+          "input_schema": "No body",
+          "output_schema": "{items:ApiMetadata[],count:number}",
+          "approval": "Read-only Owner metadata inspection; no lifecycle or key operation",
+          "timeout_retry": "Single same-origin GET; no retry",
+          "audit": "Read-only metadata query; no mutation audit",
+          "tests": [
+            "tools/research_os_api/test_package_control_playwright.js",
+            "tools/research_os_api/test_management_http_rbac.py"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "storage.backup",
+      "name": "Storage, Backup and Recovery",
+      "surface": "backend",
+      "page_status": "BACKEND_ONLY",
+      "function_status": "PARTIAL",
+      "authority": "CloudLocalStore and verified backup utilities",
+      "functions": [
+        "storage.health",
+        "backup.create",
+        "backup.verify",
+        "restore.preview",
+        "restore.apply",
+        "migration.dry_run"
+      ],
+      "gaps": [
+        "disposable PostgreSQL integration",
+        "durable-volume restart test",
+        "encrypted secret backup/key ownership",
+        "measured RPO/RTO"
+      ],
+      "tests": [
+        "tools/research_os_api/test_durable_backup.py",
+        "tools/research_os_api/test_cloud_local_store.py"
+      ],
+      "risk": "CRITICAL"
+    },
+    {
+      "id": "worker.queue",
+      "name": "Worker Queue and Dispatch",
+      "surface": "backend",
+      "page_status": "NO_USER_PAGE",
+      "function_status": "PARTIAL",
+      "authority": "V3 queue and CloudLocalStore",
+      "functions": [
+        "queue.enqueue",
+        "queue.claim",
+        "queue.lease.renew",
+        "queue.retry",
+        "queue.dead_letter",
+        "queue.recover",
+        "job.lease.recover",
+        "job.lease.recover.preview"
+      ],
+      "gaps": [
+        "cross-runtime durable dispatch",
+        "bounded retry/dead-letter integration",
+        "expired leases are now explicitly failed and audited; automatic replay is intentionally withheld pending a verified idempotency/checkpoint retry contract",
+        "restart and duplicate-delivery E2E"
+      ],
+      "tests": [
+        "v3"
+      ],
+      "risk": "CRITICAL",
+      "function_bindings": [
+        {
+          "function_id": "job.lease.recover",
+          "status": "EXECUTABLE_VERIFIED",
+          "method": "POST",
+          "route": "/api/v1/jobs/{job_id}/lease/recover",
+          "executor": "CloudLocalHTTP._post → CloudLocalStore.recover_expired_lease",
+          "authorization": "Authenticated Research OS session; owner_id is derived from the verified principal; foreign jobs return 404",
+          "input_schema": "JSON object: confirm must be true and lease_fingerprint must match the latest preview SHA-256 fingerprint",
+          "output_schema": "job, recovery_audit_appended, automatic_retry=false, recovery_state=MANUAL_REVIEW_REQUIRED",
+          "approval": "Explicit user confirmation is required after a fresh owner-scoped GET preview; the preview fingerprint is checked atomically against the current lease; no automatic retry",
+          "timeout_retry": "Single atomic transaction with expected lease fingerprint; stale preview returns 409; repeated recovery cannot apply twice",
+          "audit": "cloud_local_recovery_audit record is inserted in the same transaction as the FAILED state transition",
+          "tests": [
+            "tools/research_os_api/test_cloud_local_http.py::test_expired_agent_lease_is_explicitly_failed_and_audited_without_retry",
+            "tools/research_os_api/test_cloud_local_http.py::test_active_lease_cannot_be_recovered_early",
+            "tools/research_os_api/test_cloud_local_http.py::test_expired_agent_lease_is_explicitly_failed_and_audited_without_retry"
+          ]
+        },
+        {
+          "function_id": "job.lease.recover.preview",
+          "status": "EXECUTABLE_VERIFIED",
+          "method": "GET",
+          "route": "/api/v1/jobs/{job_id}/lease/recover/preview",
+          "executor": "CloudLocalHTTP._get → CloudLocalStore.preview_expired_lease_recovery",
+          "authorization": "Authenticated Research OS session; owner_id comes only from verified principal; foreign job returns 404",
+          "input_schema": "job_id path parameter; no body; returns only status, expiry, eligibility, and SHA-256 lease fingerprint",
+          "output_schema": "{preview:{job_id,eligible,current_status,lease_expires_at,lease_fingerprint,proposed_status,recovery_state,automatic_retry}}",
+          "approval": "Read-only preview; no state transition, no audit mutation, no automatic retry",
+          "timeout_retry": "Single transactional read; fingerprint binds the later explicit confirmation to the exact current lease",
+          "audit": "No mutation audit; final confirmation appends job.lease_expired audit atomically with FAILED transition",
+          "tests": [
+            "tools/research_os_api/test_cloud_local_http.py::test_expired_agent_lease_is_explicitly_failed_and_audited_without_retry",
+            "tools/research_os_api/test_cloud_local_http.py::test_active_lease_cannot_be_recovered_without_expired_preview"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "runtime.local_cloud",
+      "name": "Local Runtime and Cloud Fallback",
+      "surface": "desktop",
+      "page_status": "PARTIAL",
+      "function_status": "PARTIAL",
+      "authority": "Local Ollama adapter and cloud provider router",
+      "functions": [
+        "local.health",
+        "local.generate",
+        "cloud.fallback.preview",
+        "cloud.fallback.execute"
+      ],
+      "gaps": [
+        "local-first policy proof",
+        "explicit user consent/data boundary",
+        "recovery to local without duplicate writes"
+      ],
+      "tests": [
+        "tools/research_os_api"
+      ],
+      "risk": "CRITICAL"
+    },
+    {
+      "id": "windows.lifecycle",
+      "name": "Windows Installer and Service Lifecycle",
+      "surface": "windows",
+      "page_status": "OPERATIONS_ONLY",
+      "function_status": "PARTIAL",
+      "authority": "Windows distribution workflows and service host",
+      "functions": [
+        "install",
+        "upgrade",
+        "rollback",
+        "service.start",
+        "service.stop",
+        "uninstall",
+        "artifact.verify"
+      ],
+      "gaps": [
+        "disposable VM lifecycle run",
+        "preserve user data proof",
+        "signature/provenance audit"
+      ],
+      "tests": [
+        ".github/workflows/research-os-phase-e-unified-windows-distribution.yml"
+      ],
+      "risk": "CRITICAL"
+    },
+    {
+      "id": "evidence.audit",
+      "name": "Evidence and Audit",
+      "surface": "cross_platform",
+      "page_status": "EXISTING_PARTIAL",
+      "function_status": "PARTIAL",
+      "authority": "Evidence and Control Center audit stores",
+      "functions": [
+        "evidence.write",
+        "evidence.read",
+        "audit.append",
+        "audit.query"
+      ],
+      "gaps": [
+        "unified provenance and correlation",
+        "atomicity across stores",
+        "retention and tamper-evidence policy"
+      ],
+      "tests": [
+        "tools/research_os_api"
+      ],
+      "risk": "HIGH",
+      "function_bindings": [
+        {
+          "function_id": "audit.query",
+          "status": "EXECUTABLE_VERIFIED",
+          "method": "GET",
+          "route": "/v1/control-center/audits?limit={1..100}",
+          "executor": "ResearchOSHandler.do_GET → list_control_center_audits",
+          "authorization": "Verified signed session; records are filtered by principal user_id; unauthenticated requests return 401",
+          "input_schema": "Optional limit query parameter, clamped by audit store",
+          "output_schema": "{audits:AuditRecord[],count:number,persisted:boolean,authority:observation_only}",
+          "approval": "Read-only owner-scoped audit inspection",
+          "timeout_retry": "Single same-origin GET; no retry",
+          "audit": "Read-only audit query; no new audit record",
+          "tests": [
+            "tools/research_os_api/test_package_control_playwright.js",
+            "tools/research_os_api/test_control_center_audit_store.py"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "observability",
+      "name": "Logs, Metrics and Diagnostics",
+      "surface": "operations",
+      "page_status": "DOCUMENTED_ONLY",
+      "function_status": "PARTIAL",
+      "authority": "No production telemetry backend verified",
+      "functions": [
+        "health.read",
+        "metrics.read"
+      ],
+      "gaps": [
+        "distributed traces and trace export",
+        "alert routing and notification delivery",
+        "durable metrics storage, retention and historical dashboards",
+        "external telemetry backend integration"
+      ],
+      "tests": [
+        "tools/research_os_api/test_v2_observability.py::test_request_metrics_normalize_routes_and_bound_cardinality",
+        "tools/research_os_api/test_observability_http.py::test_correlation_id_is_echoed_and_invalid_values_are_replaced",
+        "tools/research_os_api/test_observability_http.py::test_metrics_endpoint_requires_owner_and_exposes_redacted_process_metrics"
+      ],
+      "risk": "HIGH",
+      "function_bindings": [
+        {
+          "function_id": "health.read",
+          "status": "EXECUTABLE_VERIFIED",
+          "method": "GET",
+          "route": "/health",
+          "executor": "ResearchOSHandler.do_GET public health route",
+          "authorization": "Public health summary only; no user data, credentials or secrets; optional Friend health check remains disabled unless separately configured",
+          "input_schema": "No body",
+          "output_schema": "{status,service,version,ui,memory,memory_commit,github,cloud_sync,google_workspace,google_workspace_connected}",
+          "approval": "Read-only health inspection",
+          "timeout_retry": "Single same-origin GET; no retry",
+          "audit": "No mutation audit required for public health read",
+          "tests": [
+            "tools/research_os_api/test_package_control_playwright.js",
+            "tools/research_os_api/test_package_control_http.py"
+          ]
+        },
+        {
+          "function_id": "metrics.read",
+          "status": "EXECUTABLE_VERIFIED",
+          "method": "GET",
+          "route": "/v1/observability/metrics",
+          "executor": "ResearchOSHandler.do_GET → _resolve_friend_identity(owner_only=True) → request_metrics_snapshot",
+          "authorization": "signed Research OS owner session required; unauthenticated 401 and non-owner 403",
+          "input_schema": "no request body",
+          "output_schema": "{service, uptime_seconds, metrics:{requests_total, responses_by_status, requests_by_route, duration_ms:{total,average,max}}}",
+          "approval": "owner-only read; no mutation",
+          "timeout_retry": "single bounded same-origin GET; counters are process-local and reset on process restart",
+          "audit": "structured http.request event with correlation_id/request_id; route labels are normalized and query strings are not logged",
+          "tests": [
+            "tools/research_os_api/test_observability_http.py::test_metrics_endpoint_requires_owner_and_exposes_redacted_process_metrics",
+            "tools/research_os_api/test_v2_observability.py::test_request_metrics_normalize_routes_and_bound_cardinality"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "github.integration",
+      "name": "GitHub Integration",
+      "surface": "operations",
+      "page_status": "READ_ONLY",
+      "function_status": "OBSERVE_ONLY",
+      "authority": "GitHub API read integration",
+      "functions": [
+        "repository.inspect",
+        "workflow.inspect",
+        "artifact.inspect"
+      ],
+      "gaps": [
+        "write actions require explicit owner authorization and audit",
+        "no general package executor"
+      ],
+      "tests": [],
+      "risk": "MEDIUM"
+    },
+    {
+      "id": "owner.friend",
+      "name": "Owner Friend Runtime",
+      "surface": "owner_boundary",
+      "page_status": "SEPARATE_PROTECTED_SURFACE",
+      "function_status": "BLOCKED_EXTERNAL",
+      "authority": "Separate Owner Friend service and protected data root",
+      "functions": [
+        "owner.health.inspect"
+      ],
+      "gaps": [
+        "separate approved backup/recovery plan",
+        "never share generic user tenant control plane"
+      ],
+      "tests": [],
+      "risk": "CRITICAL"
+    }
+  ],
+  "required_gates": [
+    "source_inventory",
+    "api_executor_binding",
+    "permission_matrix",
+    "unit_tests",
+    "integration_tests",
+    "ui_tests",
+    "exact_sha_ci",
+    "security_audit",
+    "evidence_artifact",
+    "staging_e2e",
+    "release_audit"
+  ],
+  "non_goals": [
+    "No production data migration",
+    "No Owner Friend data mutation",
+    "No paid database or volume provisioning",
+    "No production OAuth/provider credential use",
+    "No fake or mock executor exposed as production"
+  ]
+}

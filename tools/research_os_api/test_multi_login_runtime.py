@@ -1,5 +1,6 @@
 import os
 import unittest
+from concurrent.futures import ThreadPoolExecutor
 from unittest.mock import patch
 
 import multi_login_runtime
@@ -47,6 +48,59 @@ class MultiLoginRuntimeTests(unittest.TestCase):
                     self.assertEqual(pending.provider, provider)
                     self.assertEqual(pending.redirect_uri, callback)
                     self.assertNotIn(environment[f"RESEARCH_OS_{provider.upper()}_CLIENT_SECRET"], url)
+
+    def test_pending_login_store_prunes_expired_states(self):
+        with patch.object(multi_login_runtime, "_PENDING", {}):
+            with patch.dict(os.environ, {
+                "RESEARCH_OS_GOOGLE_CLIENT_ID": "client",
+                "RESEARCH_OS_GOOGLE_CLIENT_SECRET": "secret",
+            }, clear=False):
+                stale = "stale-login-state"
+                multi_login_runtime._PENDING[stale] = multi_login_runtime.PendingLogin(
+                    "google", stale, "http://127.0.0.1/callback",
+                    int(multi_login_runtime.time.time()) - multi_login_runtime.STATE_TTL_SECONDS - 1,
+                )
+                state, _ = multi_login_runtime.begin_runtime_login(
+                    "google", "http://127.0.0.1:8787/v1/auth/google/callback"
+                )
+                self.assertNotIn(stale, multi_login_runtime._PENDING)
+                self.assertIn(state, multi_login_runtime._PENDING)
+
+    def test_pending_login_store_has_a_hard_capacity_limit(self):
+        with patch.object(multi_login_runtime, "_PENDING", {}):
+            with patch.object(multi_login_runtime, "MAX_PENDING_LOGINS", 1):
+                with patch.dict(os.environ, {
+                    "RESEARCH_OS_GOOGLE_CLIENT_ID": "client",
+                    "RESEARCH_OS_GOOGLE_CLIENT_SECRET": "secret",
+                }, clear=False):
+                    multi_login_runtime.begin_runtime_login(
+                        "google", "http://127.0.0.1:8787/v1/auth/google/callback"
+                    )
+                    with self.assertRaisesRegex(
+                        multi_login_runtime.MultiLoginRuntimeError,
+                        "too many pending identity logins",
+                    ):
+                        multi_login_runtime.begin_runtime_login(
+                            "google", "http://127.0.0.1:8787/v1/auth/google/callback"
+                        )
+
+    def test_concurrent_login_state_creation_is_unique_and_bounded(self):
+        with patch.object(multi_login_runtime, "_PENDING", {}):
+            with patch.object(multi_login_runtime, "MAX_PENDING_LOGINS", 64):
+                with patch.dict(os.environ, {
+                    "RESEARCH_OS_GOOGLE_CLIENT_ID": "client",
+                    "RESEARCH_OS_GOOGLE_CLIENT_SECRET": "secret",
+                }, clear=False):
+                    def begin(_):
+                        return multi_login_runtime.begin_runtime_login(
+                            "google", "http://127.0.0.1:8787/v1/auth/google/callback"
+                        )[0]
+
+                    with ThreadPoolExecutor(max_workers=16) as executor:
+                        states = list(executor.map(begin, range(50)))
+                    self.assertEqual(50, len(set(states)))
+                    self.assertEqual(50, len(multi_login_runtime._PENDING))
+                    self.assertLessEqual(len(multi_login_runtime._PENDING), 64)
 
     def test_github_email_selection_prefers_verified_primary(self):
         payload = [

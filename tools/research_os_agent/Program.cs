@@ -111,29 +111,68 @@ sealed class LocalAgentWorker : BackgroundService
         if (_api is null || _configuration is null || string.IsNullOrWhiteSpace(_configuration.AgentToken))
             return;
 
+        using var jobLifetime = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+        Task<string>? workTask = null;
+        Task? renewalTask = null;
         try
         {
             await _api.TransitionAsync(job, _configuration.AgentToken!, "RUNNING", "agent.dispatch", [], cancellationToken);
+            renewalTask = MaintainLeaseAsync(job, _configuration.AgentToken!, jobLifetime.Token);
+            workTask = ExecuteClaimedJobAsync(job, jobLifetime.Token);
 
-            if (!string.Equals(job.TaskType, "repo.audit", StringComparison.Ordinal))
-                throw new InvalidOperationException("unsupported_task_type");
+            var first = await Task.WhenAny(workTask, renewalTask);
+            if (first == renewalTask)
+                await renewalTask; // A lost lease throws and fences local work.
 
-            if (string.IsNullOrWhiteSpace(_configuration.WorkspaceRoot))
-                throw new InvalidOperationException("workspace_root_not_configured");
-
-            var artifactHash = await GitRepositoryAuditor.AuditAsync(
-                _configuration.WorkspaceRoot, job.SourceSha, cancellationToken);
+            var artifactHash = await workTask;
+            jobLifetime.Cancel();
+            await StopLeaseRenewalAsync(renewalTask);
 
             // The API commits the state transition and lifecycle evidence in one DB transaction.
             await _api.TransitionAsync(job, _configuration.AgentToken!, "COMPLETED", "repo.audit", [artifactHash], cancellationToken);
             _logger.LogInformation("Read-only repository audit completed for job {JobId}.", job.JobId);
         }
+        catch (LeaseLostException ex)
+        {
+            jobLifetime.Cancel();
+            await ObserveWorkAsync(workTask);
+            await StopLeaseRenewalAsync(renewalTask, ignoreLeaseLoss: true);
+            _logger.LogWarning(ex, "Lease for local job {JobId} was lost; work was stopped without writing a stale terminal transition.", job.JobId);
+        }
+        catch (UnauthorizedAccessException)
+        {
+            jobLifetime.Cancel();
+            await ObserveWorkAsync(workTask);
+            await StopLeaseRenewalAsync(renewalTask, ignoreLeaseLoss: true);
+            throw;
+        }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+        {
+            jobLifetime.Cancel();
+            await ObserveWorkAsync(workTask);
+            await StopLeaseRenewalAsync(renewalTask, ignoreLeaseLoss: true);
+        }
         catch (Exception ex)
         {
-            _logger.LogWarning(ex, "Local job {JobId} failed safely; no arbitrary command was executed.", job.JobId);
+            jobLifetime.Cancel();
+            await ObserveWorkAsync(workTask);
             try
             {
-                await _api.TransitionAsync(job, _configuration.AgentToken!, "FAILED", "agent.failure", [], cancellationToken);
+                await StopLeaseRenewalAsync(renewalTask);
+            }
+            catch (LeaseLostException leaseError)
+            {
+                _logger.LogWarning(leaseError, "Lease for local job {JobId} expired while handling a local failure; manual recovery is required.", job.JobId);
+                return;
+            }
+
+            _logger.LogWarning(ex, "Local job {JobId} failed safely; no arbitrary command was executed.", job.JobId);
+            var failure = ClassifyFailure(ex);
+            try
+            {
+                await _api.TransitionAsync(
+                    job, _configuration.AgentToken!, "FAILED", "agent.failure", [],
+                    cancellationToken, failure.Retryable, failure.Code);
             }
             catch (Exception transitionError)
             {
@@ -141,6 +180,80 @@ sealed class LocalAgentWorker : BackgroundService
             }
         }
     }
+
+    private async Task<string> ExecuteClaimedJobAsync(CloudLocalJob job, CancellationToken cancellationToken)
+    {
+        if (!string.Equals(job.TaskType, "repo.audit", StringComparison.Ordinal))
+            throw new InvalidOperationException("unsupported_task_type");
+
+        var workspaceRoot = _configuration?.WorkspaceRoot;
+        if (string.IsNullOrWhiteSpace(workspaceRoot))
+            throw new InvalidOperationException("workspace_root_not_configured");
+
+        return await GitRepositoryAuditor.AuditAsync(
+            workspaceRoot, job.SourceSha, cancellationToken);
+    }
+
+    private async Task MaintainLeaseAsync(CloudLocalJob job, string agentToken, CancellationToken cancellationToken)
+    {
+        while (!cancellationToken.IsCancellationRequested)
+        {
+            await Task.Delay(TimeSpan.FromSeconds(30), cancellationToken);
+            try
+            {
+                await _api!.RenewLeaseAsync(job, agentToken, 120, cancellationToken);
+            }
+            catch (HttpRequestException ex) when (ex.StatusCode == HttpStatusCode.Conflict)
+            {
+                throw new LeaseLostException("agent_lease_lost_or_expired", ex);
+            }
+            catch (UnauthorizedAccessException)
+            {
+                throw;
+            }
+            catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+            {
+                throw;
+            }
+            catch (Exception ex)
+            {
+                _logger.LogWarning(ex, "Lease renewal for job {JobId} failed temporarily; retrying before lease expiry.", job.JobId);
+                await Task.Delay(TimeSpan.FromSeconds(10), cancellationToken);
+            }
+        }
+    }
+
+    private static (bool Retryable, string Code) ClassifyFailure(Exception exception) => exception switch
+    {
+        TimeoutException => (true, "agent_timeout"),
+        OperationCanceledException => (true, "agent_timeout"),
+        HttpRequestException => (true, "agent_api_transient"),
+        IOException => (true, "agent_io_transient"),
+        _ => (false, "agent_permanent_failure")
+    };
+
+    private static async Task ObserveWorkAsync(Task<string>? workTask)
+    {
+        if (workTask is null) return;
+        try { await workTask; } catch { }
+    }
+
+    private static async Task StopLeaseRenewalAsync(Task? renewalTask, bool ignoreLeaseLoss = false)
+    {
+        if (renewalTask is null) return;
+        try
+        {
+            await renewalTask;
+        }
+        catch (OperationCanceledException) { }
+        catch (LeaseLostException) when (ignoreLeaseLoss) { }
+    }
+}
+
+sealed class LeaseLostException : Exception
+{
+    public LeaseLostException(string message, Exception? innerException = null)
+        : base(message, innerException) { }
 }
 
 sealed class LocalAgentApiClient
@@ -189,8 +302,17 @@ sealed class LocalAgentApiClient
             : null;
     }
 
+    public async Task RenewLeaseAsync(CloudLocalJob job, string agentToken, int leaseSeconds, CancellationToken ct)
+    {
+        using var response = await PostAsync(
+            "api/v1/jobs/" + Uri.EscapeDataString(job.JobId) + "/lease/renew",
+            new { lease_token = job.LeaseToken, lease_seconds = leaseSeconds },
+            agentToken,
+            ct);
+    }
+
     public async Task TransitionAsync(CloudLocalJob job, string agentToken, string status, string stageId,
-        string[] artifactHashes, CancellationToken ct)
+        string[] artifactHashes, CancellationToken ct, bool retryable = false, string? failureCode = null)
     {
         using var response = await PostAsync(
             "api/v1/jobs/" + Uri.EscapeDataString(job.JobId) + "/transition",
@@ -199,7 +321,9 @@ sealed class LocalAgentApiClient
                 lease_token = job.LeaseToken,
                 status,
                 stage_id = stageId,
-                artifact_hashes = artifactHashes
+                artifact_hashes = artifactHashes,
+                retryable,
+                failure_code = failureCode
             },
             agentToken,
             ct);

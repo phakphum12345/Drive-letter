@@ -39,16 +39,36 @@ class CloudLocalStore:
 
     def __init__(self, database_url: str | None = None, *, sqlite_path: str | Path | None = None):
         configured = (database_url or os.getenv("RESEARCH_OS_DATABASE_URL") or "").strip()
+        self._pg_pool = None
         if configured.startswith(("postgres://", "postgresql://")):
+            try:
+                from psycopg_pool import ConnectionPool
+                from psycopg.rows import dict_row
+            except ImportError as exc:
+                raise RuntimeError("PostgreSQL storage requires psycopg[binary,pool]") from exc
             self.backend, self.database_url, self.sqlite_path = "postgres", configured, None
+            max_size = max(1, min(int(os.getenv("RESEARCH_OS_DB_POOL_MAX", "8")), 32))
+            timeout = max(1.0, min(float(os.getenv("RESEARCH_OS_DB_POOL_TIMEOUT", "10")), 60.0))
+            self._pg_pool = ConnectionPool(
+                conninfo=configured, min_size=1, max_size=max_size,
+                timeout=timeout, open=True,
+                kwargs={"autocommit": False, "row_factory": dict_row},
+            )
         else:
-            if sqlite_path is None and (os.getenv("RENDER", "").strip().lower() == "true" or os.getenv("RESEARCH_OS_RUNTIME_MODE", "").strip().lower() == "cloud"):
+            if os.getenv("RENDER", "").strip().lower() == "true" or os.getenv("RESEARCH_OS_RUNTIME_MODE", "").strip().lower() == "cloud":
                 raise RuntimeError("RESEARCH_OS_DATABASE_URL must point to PostgreSQL in cloud mode; ephemeral SQLite fallback is disabled")
             self.backend, self.database_url = "sqlite", None
             raw = sqlite_path or (configured.removeprefix("sqlite:///") if configured.startswith("sqlite:///") else "")
             self.sqlite_path = Path(raw).expanduser() if raw else data_root() / "cloud_local.sqlite3"
             self.sqlite_path.parent.mkdir(parents=True, exist_ok=True)
-        self.initialize()
+        try:
+            self.initialize()
+        except Exception:
+            # ConnectionPool owns background workers; never leak them when
+            # schema initialization or the initial database handshake fails.
+            if self._pg_pool is not None:
+                self._pg_pool.close()
+            raise
 
     def _connect(self):
         if self.backend == "sqlite":
@@ -57,12 +77,24 @@ class CloudLocalStore:
             db.execute("PRAGMA foreign_keys = ON")
             db.execute("PRAGMA busy_timeout = 30000")
             return db
-        try:
-            import psycopg
-            from psycopg.rows import dict_row
-        except ImportError as exc:
-            raise RuntimeError("PostgreSQL storage requires cloud-local-requirements.txt") from exc
-        return psycopg.connect(self.database_url, row_factory=dict_row)
+        return self._pg_pool.getconn()
+
+    def _release(self, db) -> None:
+        if self.backend == "postgres":
+            self._pg_pool.putconn(db)
+        else:
+            db.close()
+
+    def close(self) -> None:
+        """Close the PostgreSQL pool during graceful service shutdown."""
+        if self._pg_pool is not None:
+            self._pg_pool.close()
+
+    def check_ready(self) -> bool:
+        """Perform a bounded database readiness probe."""
+        with self._reader() as db:
+            self._execute(db, "SELECT 1").fetchone()
+        return True
 
     def _execute(self, db, sql: str, params: tuple[Any, ...] = ()):
         return db.execute(sql.replace("?", "%s") if self.backend == "postgres" else sql, params)
@@ -79,7 +111,7 @@ class CloudLocalStore:
             db.rollback()
             raise
         finally:
-            db.close()
+            self._release(db)
 
     @contextmanager
     def _reader(self) -> Iterator[Any]:
@@ -87,10 +119,19 @@ class CloudLocalStore:
         try:
             yield db
         finally:
-            db.close()
+            try:
+                if self.backend == "postgres":
+                    # SELECT opens a transaction with autocommit disabled.
+                    # Return an idle connection to the pool, never one in INTRANS.
+                    db.rollback()
+            finally:
+                self._release(db)
 
     def initialize(self) -> None:
         ddl = (
+            """CREATE TABLE IF NOT EXISTS research_os_schema_migrations (
+                component TEXT NOT NULL, version INTEGER NOT NULL, applied_at TEXT NOT NULL,
+                PRIMARY KEY(component, version))""",
             """CREATE TABLE IF NOT EXISTS cloud_local_jobs (
                 owner_id TEXT NOT NULL, job_id TEXT NOT NULL, idempotency_key TEXT NOT NULL,
                 status TEXT NOT NULL, execution_mode TEXT NOT NULL, required_capabilities TEXT NOT NULL,
@@ -128,12 +169,35 @@ class CloudLocalStore:
         with self._transaction() as db:
             for statement in ddl:
                 self._execute(db, statement)
+            self._execute(
+                db,
+                "INSERT INTO research_os_schema_migrations(component,version,applied_at) "
+                "VALUES(?,?,?) ON CONFLICT(component,version) DO NOTHING",
+                ("cloud_local_store", 1, _stamp()),
+            )
+
+    def schema_version(self) -> int:
+        with self._reader() as db:
+            row = self._execute(
+                db,
+                "SELECT MAX(version) AS version FROM research_os_schema_migrations WHERE component=?",
+                ("cloud_local_store",),
+            ).fetchone()
+            return int(row["version"] or 0)
 
     @staticmethod
     def _payload(row: Any) -> dict[str, Any] | None:
         return json.loads(row["payload"]) if row else None
 
     def create_job(self, payload: dict[str, Any]) -> tuple[dict[str, Any], bool]:
+        payload = dict(payload)
+        max_attempts = payload.get("max_attempts", 3)
+        if isinstance(max_attempts, bool) or not isinstance(max_attempts, int) or not 1 <= max_attempts <= 5:
+            raise ValueError("job_max_attempts_invalid")
+        payload["max_attempts"] = max_attempts
+        payload.setdefault("retry_after", None)
+        payload.setdefault("failure_code", None)
+        payload.setdefault("dead_lettered_at", None)
         owner, job_id, key = payload["owner_id"], payload["job_id"], payload["idempotency_key"]
         now = _stamp()
         encoded = json.dumps(payload, ensure_ascii=False, sort_keys=True, separators=(",", ":"))
@@ -156,10 +220,32 @@ class CloudLocalStore:
                                 (owner_id, job_id)).fetchone()
             return self._payload(row)
 
-    def list_jobs(self, owner_id: str, limit: int = 50) -> list[dict[str, Any]]:
+    def list_jobs(
+        self,
+        owner_id: str,
+        limit: int = 50,
+        offset: int = 0,
+        status: str | None = None,
+    ) -> list[dict[str, Any]]:
+        # API asks for limit+1 (up to 101) to compute has_more safely.
+        bounded_limit = max(1, min(int(limit), 101))
+        bounded_offset = max(0, min(int(offset), 1_000_000))
+        normalized_status = status.strip().upper() if isinstance(status, str) and status.strip() else None
+        allowed_statuses = {
+            "QUEUED", "ASSIGNED", "RUNNING", "RETRY_WAIT",
+            "WAITING_FOR_LOCAL_AGENT", "COMPLETED", "FAILED", "CANCELLED",
+        }
+        if normalized_status is not None and normalized_status not in allowed_statuses:
+            raise ValueError("job_status_filter_invalid")
+        query = "SELECT payload FROM cloud_local_jobs WHERE owner_id=?"
+        params: list[Any] = [owner_id]
+        if normalized_status is not None:
+            query += " AND status=?"
+            params.append(normalized_status)
+        query += " ORDER BY created_at DESC,job_id ASC LIMIT ? OFFSET ?"
+        params.extend([bounded_limit, bounded_offset])
         with self._reader() as db:
-            rows = self._execute(db, "SELECT payload FROM cloud_local_jobs WHERE owner_id=? ORDER BY created_at DESC LIMIT ?",
-                                 (owner_id, max(1, min(int(limit), 100)))).fetchall()
+            rows = self._execute(db, query, tuple(params)).fetchall()
             return [self._payload(row) for row in rows]
 
     def cancel_job(self, owner_id: str, job_id: str) -> dict[str, Any] | None:
@@ -245,19 +331,26 @@ class CloudLocalStore:
                 (json.dumps(payload, ensure_ascii=False, sort_keys=True), stamp, owner_id, agent_id))
             return payload
 
-    def list_agents(self, owner_id: str) -> list[dict[str, Any]]:
+    def list_agents(
+        self, owner_id: str, limit: int = 50, offset: int = 0
+    ) -> list[dict[str, Any]]:
+        bounded_limit = max(1, min(int(limit), 101))
+        bounded_offset = max(0, min(int(offset), 1_000_000))
         with self._reader() as db:
             rows = self._execute(
                 db,
-                "SELECT payload FROM cloud_local_agents WHERE owner_id=? ORDER BY created_at DESC",
-                (owner_id,),
+                """SELECT payload FROM cloud_local_agents WHERE owner_id=?
+                   ORDER BY created_at DESC, agent_id DESC LIMIT ? OFFSET ?""",
+                (owner_id, bounded_limit, bounded_offset),
             ).fetchall()
             return [self._payload(row) for row in rows]
 
     def transition_job(self, owner_id: str, agent_id: str, job_id: str, lease_token: str,
                        status: str, output_refs: list[dict[str, Any]] | None = None,
                        checkpoint_id: str | None = None,
-                       evidence: dict[str, Any] | None = None) -> dict[str, Any] | None:
+                       evidence: dict[str, Any] | None = None,
+                       retryable: bool = False,
+                       failure_code: str | None = None) -> dict[str, Any] | None:
         now = _now()
         allowed = {
             "ASSIGNED": {"RUNNING", "FAILED", "WAITING_FOR_LOCAL_AGENT"},
@@ -275,13 +368,40 @@ class CloudLocalStore:
             if status not in allowed.get(row["status"], set()):
                 raise ValueError("job_status_transition_invalid")
             payload = self._payload(row)
-            payload.update(status=status, updated_at=_stamp(now))
+            next_status = status
+            if status == "FAILED":
+                code = (failure_code or "agent_failure").strip()
+                attempt = int(payload.get("attempt", 0))
+                max_attempts = int(payload.get("max_attempts", 3))
+                retry_is_safe = retryable is True and payload.get("task_type") in {"repo.audit"}
+                if retryable is True and not retry_is_safe:
+                    code = "retry_not_safe_for_task_type"
+                payload["failure_code"] = code
+                if retry_is_safe and attempt < max_attempts:
+                    next_status = "RETRY_WAIT"
+                    delay_seconds = min(60, 5 * (2 ** max(0, attempt - 1)))
+                    payload["retry_after"] = _stamp(now + timedelta(seconds=delay_seconds))
+                    payload["dead_lettered_at"] = None
+                else:
+                    payload["retry_after"] = None
+                    payload["dead_lettered_at"] = _stamp(now)
+            elif status == "COMPLETED":
+                payload["failure_code"] = None
+                payload["retry_after"] = None
+                payload["dead_lettered_at"] = None
+
+            payload.update(status=next_status, updated_at=_stamp(now))
             if output_refs is not None:
                 payload["output_refs"] = output_refs
             if checkpoint_id is not None:
                 payload["checkpoint_id"] = checkpoint_id
-            terminal = status in {"COMPLETED", "FAILED"}
-            release_for_wait = status == "WAITING_FOR_LOCAL_AGENT"
+            if evidence is not None:
+                if next_status == "RETRY_WAIT":
+                    evidence["result"] = "RETRYABLE_FAILURE"
+                elif next_status == "FAILED":
+                    evidence["result"] = "TERMINAL_FAILURE"
+            terminal = next_status in {"COMPLETED", "FAILED"}
+            release_for_wait = next_status in {"WAITING_FOR_LOCAL_AGENT", "RETRY_WAIT"}
             if terminal or release_for_wait:
                 payload["lease_id"] = None
                 payload["lease_expires_at"] = None
@@ -289,7 +409,7 @@ class CloudLocalStore:
                 payload["assigned_worker_id"] = None
             self._execute(db, """UPDATE cloud_local_jobs SET status=?,payload=?,updated_at=?,
                 assigned_agent_id=?,lease_id=?,lease_expires_at=? WHERE owner_id=? AND job_id=? AND lease_id=?""",
-                (status, json.dumps(payload, ensure_ascii=False, sort_keys=True), _stamp(now),
+                (next_status, json.dumps(payload, ensure_ascii=False, sort_keys=True), _stamp(now),
                  None if release_for_wait else agent_id,
                  None if terminal or release_for_wait else lease_token,
                  None if terminal or release_for_wait else row["lease_expires_at"],
@@ -319,6 +439,24 @@ class CloudLocalStore:
         now = _now()
         expiry = _stamp(now + timedelta(seconds=max(15, min(int(lease_seconds), 600))))
         with self._transaction() as db:
+            stamp = _stamp(now)
+            due_retries = self._execute(
+                db,
+                "SELECT job_id,payload FROM cloud_local_jobs WHERE owner_id=? AND status='RETRY_WAIT'",
+                (owner_id,),
+            ).fetchall()
+            for retry_row in due_retries:
+                retry_payload = self._payload(retry_row)
+                retry_after = retry_payload.get("retry_after")
+                if retry_after and str(retry_after) <= stamp:
+                    retry_payload.update(status="QUEUED", retry_after=None, updated_at=stamp)
+                    self._execute(
+                        db,
+                        "UPDATE cloud_local_jobs SET status='QUEUED',payload=?,updated_at=? "
+                        "WHERE owner_id=? AND job_id=? AND status='RETRY_WAIT'",
+                        (json.dumps(retry_payload, ensure_ascii=False, sort_keys=True), stamp, owner_id, retry_payload["job_id"]),
+                    )
+
             agent_row = self._execute(db, "SELECT payload,lifecycle_state FROM cloud_local_agents WHERE owner_id=? AND agent_id=?",
                                       (owner_id, agent_id)).fetchone()
             if not agent_row or agent_row["lifecycle_state"] != "ACTIVE":
@@ -344,6 +482,93 @@ class CloudLocalStore:
                 payload["lease_token"] = lease
                 return payload
         return None
+
+    def preview_expired_lease_recovery(self, owner_id: str, job_id: str) -> dict[str, Any] | None:
+        """Read-only preview for a single expired lease; exposes only a fingerprint."""
+        stamp = _stamp(_now())
+        with self._transaction() as db:
+            row = self._execute(db, """SELECT lease_id,lease_expires_at,status
+                FROM cloud_local_jobs WHERE owner_id=? AND job_id=?""", (owner_id, job_id)).fetchone()
+            if not row:
+                return None
+            eligible = (
+                row["status"] in {"ASSIGNED", "RUNNING", "CHECKPOINTING"}
+                and bool(row["lease_id"])
+                and bool(row["lease_expires_at"])
+                and row["lease_expires_at"] <= stamp
+            )
+            return {
+                "job_id": job_id,
+                "eligible": eligible,
+                "current_status": str(row["status"]),
+                "lease_expires_at": row["lease_expires_at"],
+                "lease_fingerprint": _digest(str(row["lease_id"])) if eligible else None,
+                "proposed_status": "FAILED" if eligible else None,
+                "recovery_state": "MANUAL_REVIEW_REQUIRED" if eligible else "NOT_ELIGIBLE",
+                "automatic_retry": False,
+            }
+
+    def recover_expired_lease(
+        self,
+        owner_id: str,
+        job_id: str,
+        expected_lease_fingerprint: str,
+    ) -> dict[str, Any] | None:
+        """Explicitly fail and audit an expired lease; never auto-replay side effects."""
+        now = _now()
+        stamp = _stamp(now)
+        with self._transaction() as db:
+            row = self._execute(db, """SELECT payload,lease_id,lease_expires_at,status,assigned_agent_id
+                FROM cloud_local_jobs WHERE owner_id=? AND job_id=?""", (owner_id, job_id)).fetchone()
+            if (
+                not row
+                or row["status"] not in {"ASSIGNED", "RUNNING", "CHECKPOINTING"}
+                or not row["lease_id"]
+                or not row["lease_expires_at"]
+                or row["lease_expires_at"] > stamp
+                or not expected_lease_fingerprint
+                or not secrets.compare_digest(
+                    _digest(str(row["lease_id"])), str(expected_lease_fingerprint)
+                )
+            ):
+                return None
+            previous_status = str(row["status"])
+            payload = self._payload(row)
+            payload.update(
+                status="FAILED",
+                assigned_worker_id=None,
+                lease_id=None,
+                lease_expires_at=None,
+                failure_code="lease_expired",
+                failure_reason="Agent lease expired; automatic retry was withheld to avoid duplicate side effects.",
+                recovery_state="MANUAL_REVIEW_REQUIRED",
+                updated_at=stamp,
+            )
+            updated = self._execute(db, """UPDATE cloud_local_jobs
+                SET status='FAILED',assigned_agent_id=NULL,lease_id=NULL,lease_expires_at=NULL,
+                    payload=?,updated_at=?
+                WHERE owner_id=? AND job_id=? AND lease_id=? AND status=? AND lease_expires_at<=?""",
+                (json.dumps(payload, ensure_ascii=False, sort_keys=True), stamp, owner_id, job_id,
+                 row["lease_id"], previous_status, stamp))
+            if updated.rowcount != 1:
+                return None
+            audit = {
+                "audit_id": "audit-" + uuid.uuid4().hex,
+                "owner_id": owner_id,
+                "job_id": job_id,
+                "occurred_at": stamp,
+                "event_type": "job.lease_expired",
+                "previous_status": previous_status,
+                "status": "FAILED",
+                "agent_id": row["assigned_agent_id"],
+                "attempt": int(payload.get("attempt", 0)),
+                "decision": "MANUAL_REVIEW_REQUIRED",
+                "automatic_retry": False,
+            }
+            encoded_audit = json.dumps(audit, ensure_ascii=False, sort_keys=True, separators=(",", ":"))
+            self._execute(db, "INSERT INTO cloud_local_recovery_audit VALUES (?,?,?,?,?)",
+                          (owner_id, audit["audit_id"], job_id, stamp, encoded_audit))
+            return payload
 
     def renew_lease(self, owner_id: str, agent_id: str, job_id: str, lease_token: str,
                     lease_seconds: int = 60) -> dict[str, Any] | None:
@@ -457,10 +682,16 @@ class CloudLocalStore:
                  json.dumps(payload, ensure_ascii=False, sort_keys=True, separators=(",", ":"))))
             return payload, True
 
-    def list_evidence(self, owner_id: str, job_id: str, limit: int = 100) -> list[dict[str, Any]]:
+    def list_evidence(
+        self, owner_id: str, job_id: str, limit: int = 100, offset: int = 0
+    ) -> list[dict[str, Any]]:
+        bounded_limit = max(1, min(int(limit), 251))
+        bounded_offset = max(0, min(int(offset), 1_000_000))
         with self._reader() as db:
-            rows = self._execute(db, """SELECT payload FROM cloud_local_evidence WHERE owner_id=? AND job_id=?
-                ORDER BY occurred_at LIMIT ?""", (owner_id, job_id, max(1, min(int(limit), 250)))).fetchall()
+            rows = self._execute(db, """SELECT payload FROM cloud_local_evidence
+                WHERE owner_id=? AND job_id=?
+                ORDER BY occurred_at, evidence_id LIMIT ? OFFSET ?""",
+                (owner_id, job_id, bounded_limit, bounded_offset)).fetchall()
             return [self._payload(row) for row in rows]
 
     def append_recovery_audit(self, owner_id: str, payload: dict[str, Any]) -> dict[str, Any]:

@@ -1,24 +1,26 @@
 param(
   [string]$DataDir = "$env:USERPROFILE\ResearchOSData",
-  [string]$BackupDir = "$env:USERPROFILE\ResearchOSData\backups"
+  [string]$BackupDir = "$env:USERPROFILE\ResearchOSBackups"
 )
 
 $ErrorActionPreference = "Stop"
-
-if (-not (Test-Path $DataDir)) {
+$Python = Get-Command python -ErrorAction SilentlyContinue
+if (-not $Python) { throw "Python 3 is required for verified Research OS backups." }
+if (-not (Test-Path -LiteralPath $DataDir -PathType Container)) {
   throw "Research OS data directory not found: $DataDir"
 }
-
-New-Item -ItemType Directory -Force -Path $BackupDir | Out-Null
-$stamp = Get-Date -Format "yyyyMMdd-HHmmss"
-$archive = Join-Path $BackupDir "research-os-$stamp.zip"
-
-$items = Get-ChildItem -Force $DataDir | Where-Object { $_.FullName -ne $BackupDir }
-if (-not $items) {
-  throw "No Research OS data found to back up."
+$resolvedData = (Resolve-Path -LiteralPath $DataDir).Path
+$resolvedBackup = [IO.Path]::GetFullPath($BackupDir)
+if ($resolvedBackup.Equals($resolvedData, [StringComparison]::OrdinalIgnoreCase) -or
+    $resolvedBackup.StartsWith($resolvedData.TrimEnd('\') + '\', [StringComparison]::OrdinalIgnoreCase)) {
+  throw "Backup directory must be outside the source data directory."
 }
-
-Compress-Archive -Path $items.FullName -DestinationPath $archive -CompressionLevel Optimal
-
-Write-Host "Research OS backup completed."
-Write-Host "Archive: $archive"
+New-Item -ItemType Directory -Force -Path $resolvedBackup | Out-Null
+$stamp = Get-Date -Format "yyyyMMdd-HHmmss"
+$archive = Join-Path $resolvedBackup "research-os-$stamp.zip"
+$script = Join-Path $PSScriptRoot "..\tools\research_os_api\durable_backup.py"
+python $script backup --source $resolvedData --archive $archive
+if ($LASTEXITCODE -ne 0) { throw "Verified backup failed (exit $LASTEXITCODE)." }
+python $script verify --archive $archive
+if ($LASTEXITCODE -ne 0) { throw "Backup verification failed (exit $LASTEXITCODE)." }
+Write-Host "Research OS verified backup completed: $archive"

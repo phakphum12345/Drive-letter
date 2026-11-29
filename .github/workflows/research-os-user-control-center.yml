@@ -1,6 +1,22 @@
 name: Research OS User Control Center
 
 on:
+  push:
+    branches:
+      - e2e/full-system-implementation
+    paths:
+      - "current/PACKAGE_FUNCTION_CONTROL_SURFACE.json"
+      - "docs/PACKAGE_FUNCTION_CONTROL_SURFACE.md"
+      - "tools/test_package_function_control_surface.py"
+      - "tools/research_os_api/package_control_inventory.py"
+      - "tools/research_os_api/test_package_control_inventory.py"
+      - "tools/research_os_api/test_package_control_http.py"
+      - "tools/research_os_api/server.py"
+      - "apps/research_os_web/package-control.*"
+      - "apps/research_os_web/index.html"
+      - "apps/research_os_flutter/**"
+      - "packages/research_os_contracts/**"
+      - ".github/workflows/research-os-user-control-center.yml"
   pull_request:
     paths:
       - "apps/research_os_web/**"
@@ -23,6 +39,12 @@ on:
       - "apps/research_os_flutter/test/features/control_center/**"
       - "apps/research_os_flutter/test/owner_experience_page_test.dart"
       - "tools/test_user_control_center_completion_matrix.py"
+      - "tools/test_package_function_control_surface.py"
+      - "tools/research_os_api/package_control_inventory.py"
+      - "tools/research_os_api/test_package_control_inventory.py"
+      - "tools/research_os_api/server.py"
+      - "apps/research_os_web/package-control.*"
+      - "current/PACKAGE_FUNCTION_CONTROL_SURFACE.json"
       - "current/USER_CONTROL_CENTER_COMPLETION_MATRIX.json"
       - "docs/FULL-USER-CONTROL-CENTER-COMPLETION-AUDIT.md"
       - "tools/research_os_api/test_web_control_center.py"
@@ -65,7 +87,9 @@ jobs:
           node --version
           node -e "if (process.versions.node !== '24.22.3') process.exit(1)"
       - name: Validate JavaScript syntax
-        run: node --check apps/research_os_web/app.js
+        run: |
+          node --check apps/research_os_web/app.js
+          node --check apps/research_os_web/package-control.js
       - name: Validate Control Center source contract
         run: python -m unittest tools.research_os_api.test_web_control_center tools.research_os_api.test_management_http_rbac tools.research_os_api.test_admin_console_management tools.test_user_control_center_completion_matrix -v
 

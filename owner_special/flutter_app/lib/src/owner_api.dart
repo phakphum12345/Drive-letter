@@ -8,7 +8,7 @@ abstract class OwnerFriendApi {
   Future<Map<String, dynamic>> providerStatus();
   Future<Map<String, dynamic>> configureProvider({required String baseUrl, required String model, String? apiKey});
   Future<Map<String, dynamic>> testProvider();
-  Future<Map<String, dynamic>> chat(String text, {int complexity = 4, int risk = 2, int parallelism = 2, int helperBudget = 0, List<String> requestedSkills = const <String>[], List<String> requestedTools = const <String>[]});
+  Future<Map<String, dynamic>> chat(String text, {int complexity = 4, int risk = 2, int parallelism = 2, int helperBudget = 0, List<String> requestedSkills = const <String>[], List<String> requestedTools = const <String>[], bool allowCloudFallback = false});
 
   Future<Map<String, dynamic>> authStatus() => Future<Map<String, dynamic>>.error(UnsupportedError('Research OS identity is not implemented by this API client'));
   Future<Map<String, dynamic>> startGoogleIdentity() => Future<Map<String, dynamic>>.error(UnsupportedError('Google Identity is not implemented by this API client'));
@@ -68,7 +68,7 @@ final class HttpOwnerFriendApi implements OwnerFriendApi {
   Future<Map<String, dynamic>> testProvider() => _request('POST', '/owner/provider/test', body: const <String, dynamic>{'test': true});
 
   @override
-  Future<Map<String, dynamic>> chat(String text, {int complexity = 4, int risk = 2, int parallelism = 2, int helperBudget = 0, List<String> requestedSkills = const <String>[], List<String> requestedTools = const <String>[]}) {
+  Future<Map<String, dynamic>> chat(String text, {int complexity = 4, int risk = 2, int parallelism = 2, int helperBudget = 0, List<String> requestedSkills = const <String>[], List<String> requestedTools = const <String>[], bool allowCloudFallback = false}) {
     return _researchChat(
       text,
       complexity: complexity,
@@ -77,6 +77,7 @@ final class HttpOwnerFriendApi implements OwnerFriendApi {
       helperBudget: helperBudget,
       requestedSkills: requestedSkills,
       requestedTools: requestedTools,
+      allowCloudFallback: allowCloudFallback,
     );
   }
 
@@ -155,7 +156,7 @@ final class HttpOwnerFriendApi implements OwnerFriendApi {
     }
   }
 
-  Future<Map<String, dynamic>> _researchChat(String text, {required int complexity, required int risk, required int parallelism, required int helperBudget, required List<String> requestedSkills, required List<String> requestedTools}) async {
+  Future<Map<String, dynamic>> _researchChat(String text, {required int complexity, required int risk, required int parallelism, required int helperBudget, required List<String> requestedSkills, required List<String> requestedTools, required bool allowCloudFallback}) async {
     final client = HttpClient();
     final requestTimeout = chatTimeout;
     final uri = Uri.parse('$baseUrl/v1/ai/generate');
@@ -170,6 +171,7 @@ final class HttpOwnerFriendApi implements OwnerFriendApi {
         'risk': risk,
         'parallelism': parallelism,
         'helper_budget': helperBudget,
+        'allow_cloud_fallback': allowCloudFallback,
         if (requestedSkills.isNotEmpty) 'requested_skills': requestedSkills,
         if (requestedTools.isNotEmpty) 'requested_tools': requestedTools,
         'session_id': sessionId,

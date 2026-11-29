@@ -1,0 +1,48 @@
+<!doctype html>
+<html lang="th">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="theme-color" content="#0b1020">
+<title>Research OS — Package & Function Control</title>
+<link rel="stylesheet" href="/package-control.css">
+</head>
+<body>
+<header class="topbar">
+  <a class="brand" href="/">RESEARCH OS <span>/ PACKAGE CONTROL</span></a>
+  <a class="back" href="/">กลับ Control Center</a>
+</header>
+<main class="layout">
+  <section class="intro">
+    <p class="eyebrow">PLATFORM GOVERNANCE</p>
+    <h1>Package & Function Control</h1>
+    <p>แผงตรวจสอบแพ็กเกจและความสามารถของแต่ละ Function จากทะเบียนระบบจริง ทะเบียนเป็นแบบอ่านอย่างเดียว โดยมีเฉพาะการกู้ Worker Lease ที่หมดอายุซึ่งต้อง Preview และยืนยันแยกขั้นตอน ส่วน Function อื่นจะไม่เปิดคำสั่งจนกว่าจะมี Executor และสิทธิ์ที่ตรวจสอบได้</p>
+    <div class="notice" role="status">READ-ONLY INVENTORY · LIMITED PREVIEW + EXPLICIT CONFIRM · UNKNOWN FUNCTIONS HAVE NO EXECUTOR</div>
+  </section>
+  <section class="toolbar">
+    <label for="search">ค้นหา Package หรือ Function</label>
+    <input id="search" type="search" placeholder="เช่น agent, backup, execute">
+    <label for="statusFilter">สถานะ Function</label>
+    <select id="statusFilter">
+      <option value="">ทุกสถานะ</option>
+      <option>PARTIAL</option><option>OBSERVE_ONLY</option>
+      <option>MISSING_EXECUTOR</option><option>BLOCKED_EXTERNAL</option>
+      <option>UNKNOWN</option><option>EXECUTABLE_VERIFIED</option>
+    </select>
+    <span id="summary" class="summary">กำลังโหลดทะเบียน…</span>
+  </section>
+  <section class="content">
+    <div id="packageList" class="package-list" aria-live="polite">
+      <div class="empty">กำลังอ่าน Package Inventory จาก API…</div>
+    </div>
+    <aside id="inspector" class="inspector">
+      <p class="eyebrow">FUNCTION INSPECTOR</p>
+      <h2>เลือก Package</h2>
+      <p>เลือกแพ็กเกจเพื่อดู Function, ขอบเขตสิทธิ์ และช่องว่างที่ยังต้องดำเนินการ</p>
+    </aside>
+  </section>
+  <footer>สถานะนี้อ้างอิง source inventory ไม่ใช่หลักฐานว่าระบบ production ผ่าน E2E · <a href="/">กลับหน้าหลัก</a></footer>
+</main>
+<script src="/package-control.js" defer></script>
+</body>
+</html>

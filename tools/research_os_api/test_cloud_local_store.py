@@ -25,10 +25,21 @@ def sample_job(owner="user-a", job_id="job-1", key="idempotency-key-0001"):
 
 class CloudLocalStoreTests(unittest.TestCase):
     def setUp(self):
+        import os
+        from unittest.mock import patch
+
         self.temp = tempfile.TemporaryDirectory()
+        self.env = patch.dict(os.environ, {
+            "RESEARCH_OS_RUNTIME_MODE": "local",
+            "RESEARCH_OS_DATABASE_URL": "",
+            "RENDER": "",
+        }, clear=False)
+        self.env.start()
         self.store = CloudLocalStore(sqlite_path=Path(self.temp.name) / "runtime.sqlite3")
 
     def tearDown(self):
+        self.store.close()
+        self.env.stop()
         self.temp.cleanup()
 
     def enroll(self):
@@ -38,6 +49,29 @@ class CloudLocalStoreTests(unittest.TestCase):
             capabilities=[{"name": "filesystem.read", "version": "1"}],
             os_name="Windows", os_version="11", agent_version="1.0.0",
         )
+
+    def test_cloud_mode_fails_closed_without_postgresql(self):
+        import os
+        from unittest.mock import patch
+
+        with patch.dict(os.environ, {"RESEARCH_OS_RUNTIME_MODE": "cloud", "RESEARCH_OS_DATABASE_URL": "", "RENDER": ""}, clear=False):
+            with self.assertRaisesRegex(RuntimeError, "must point to PostgreSQL"):
+                CloudLocalStore(sqlite_path=Path(self.temp.name) / "cloud.sqlite3")
+
+    def test_local_mode_keeps_sqlite_available_without_postgresql(self):
+        import os
+        from unittest.mock import patch
+
+        with patch.dict(os.environ, {"RESEARCH_OS_RUNTIME_MODE": "local", "RESEARCH_OS_DATABASE_URL": "", "RENDER": ""}, clear=False):
+            local = CloudLocalStore(sqlite_path=Path(self.temp.name) / "local.sqlite3")
+            self.assertEqual("sqlite", local.backend)
+            self.assertTrue(local.check_ready())
+            local.close()
+
+    def test_sqlite_schema_is_versioned_and_readiness_is_available(self):
+        self.assertEqual(self.store.schema_version(), 1)
+        self.assertTrue(self.store.check_ready())
+        self.store.close()
 
     def test_job_idempotency_and_owner_scope(self):
         first, replay = self.store.create_job(sample_job())

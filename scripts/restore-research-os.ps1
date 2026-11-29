@@ -1,21 +1,22 @@
 param(
   [Parameter(Mandatory = $true)]
   [string]$Archive,
-  [string]$DataDir = "$env:USERPROFILE\ResearchOSData"
+  [string]$DataDir = "$env:USERPROFILE\ResearchOSData",
+  [switch]$Apply
 )
 
 $ErrorActionPreference = "Stop"
-
-if (-not (Test-Path $Archive)) {
+$Python = Get-Command python -ErrorAction SilentlyContinue
+if (-not $Python) { throw "Python 3 is required for verified Research OS restore." }
+if (-not (Test-Path -LiteralPath $Archive -PathType Leaf)) {
   throw "Backup archive not found: $Archive"
 }
-
-New-Item -ItemType Directory -Force -Path $DataDir | Out-Null
-
-Write-Host "This will restore Research OS data into: $DataDir"
-Write-Host "Existing files with the same names may be replaced."
-
-Expand-Archive -Path $Archive -DestinationPath $DataDir -Force
-
-Write-Host "Research OS restore completed."
-Write-Host "Data directory: $DataDir"
+$script = Join-Path $PSScriptRoot "..\tools\research_os_api\durable_backup.py"
+$args = @($script, "restore", "--archive", (Resolve-Path -LiteralPath $Archive).Path,
+  "--destination", [IO.Path]::GetFullPath($DataDir))
+if ($Apply) { $args += "--apply" }
+& python @args
+if ($LASTEXITCODE -ne 0) { throw "Restore blocked or failed (exit $LASTEXITCODE)." }
+if (-not $Apply) {
+  Write-Host "Dry-run only. Review the verified manifest, then rerun with -Apply to restore."
+}

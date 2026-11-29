@@ -1,6 +1,8 @@
 name: V3.5 Master Final Gate
 
 on:
+  push:
+    branches: [e2e/full-system-implementation]
   pull_request:
     branches: [main]
   workflow_dispatch:
@@ -127,6 +129,15 @@ jobs:
           else
             echo 'No v3/tests directory present; E2E gate is structural on this branch.'
           fi
+      - name: Install pytest for legacy queue contract tests
+        run: python -m pip install 'pytest>=8.4,<9'
+      - name: Run durable event-delivery and stateless worker-pool tests
+        env:
+          PYTHONPATH: .
+        run: |
+          set -euo pipefail
+          python -m unittest discover -s v3/research_os_v3 -t . -p 'test_*.py' -v
+          python -m pytest v3/research_os_v3/test_queue_lease.py -q
 
   production-readiness:
     name: Production readiness evidence
@@ -170,7 +181,7 @@ jobs:
           $archive = Get-ChildItem $backups -Filter '*.zip' | Sort-Object LastWriteTime -Descending | Select-Object -First 1
           if (-not $archive) { throw 'Backup archive was not produced.' }
 
-          & ./scripts/restore-research-os.ps1 -Archive $archive.FullName -DataDir $restored
+          & ./scripts/restore-research-os.ps1 -Archive $archive.FullName -DataDir $restored -Apply
 
           $sourceFiles = Get-ChildItem $data -Recurse -File | ForEach-Object { $_.FullName.Substring($data.Length).TrimStart('\') } | Sort-Object
           $restoredFiles = Get-ChildItem $restored -Recurse -File | ForEach-Object { $_.FullName.Substring($restored.Length).TrimStart('\') } | Sort-Object
@@ -240,6 +251,13 @@ jobs:
               ;;
             workflow_dispatch)
               echo "Manual dispatch: PR merge-ref validation is not applicable."
+              ;;
+            push)
+              if [[ "$REF_NAME" != "e2e/full-system-implementation" ]]; then
+                echo "Unexpected push ref for continuous E2E validation: $REF_NAME"
+                exit 1
+              fi
+              echo "Continuous E2E implementation branch: PR merge-ref validation is not applicable."
               ;;
             *)
               echo "Unsupported release-gate event: $EVENT_NAME"

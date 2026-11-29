@@ -18,7 +18,7 @@ class FakeApi extends OwnerFriendApi {
   @override
   Future<Map<String, dynamic>> testProvider() async => <String, dynamic>{};
   @override
-  Future<Map<String, dynamic>> chat(String text, {int complexity = 4, int risk = 2, int parallelism = 2, int helperBudget = 0, List<String> requestedSkills = const <String>[], List<String> requestedTools = const <String>[]}) async => <String, dynamic>{};
+  Future<Map<String, dynamic>> chat(String text, {int complexity = 4, int risk = 2, int parallelism = 2, int helperBudget = 0, List<String> requestedSkills = const <String>[], List<String> requestedTools = const <String>[], bool allowCloudFallback = false}) async => <String, dynamic>{};
 }
 
 class _UnauthenticatedApi extends FakeApi {

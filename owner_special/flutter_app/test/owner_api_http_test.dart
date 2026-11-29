@@ -28,6 +28,7 @@ void main() {
       expect(body['prompt'], 'hello friend');
       expect(body['complexity'], 6);
       expect(body['helper_budget'], 1000000);
+      expect(body['allow_cloud_fallback'], isFalse);
       expect(body['session_id'], 'desktop-test');
 
       request.response.statusCode = HttpStatus.ok;
@@ -73,6 +74,35 @@ void main() {
     expect(response['route'], 'friend');
     await handled;
   });
+  test('Friend chat forwards explicit one-request cloud fallback consent', () async {
+    final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
+    addTearDown(server.close);
+
+    final handled = server.first.then((request) async {
+      expect(request.method, 'POST');
+      expect(request.uri.path, '/v1/ai/generate');
+      expect(request.headers.value('X-Research-OS-Session'), 'signed-session');
+      final body = jsonDecode(await utf8.decoder.bind(request).join()) as Map<String, dynamic>;
+      expect(body['prompt'], 'consented prompt');
+      expect(body['allow_cloud_fallback'], isTrue);
+      request.response.statusCode = HttpStatus.ok;
+      request.response.headers.contentType = ContentType.json;
+      request.response.write(jsonEncode(<String, dynamic>{'text': 'ok', 'provider': 'gemini'}));
+      await request.response.close();
+    });
+
+    final api = HttpOwnerFriendApi(
+      baseUrl: 'http://127.0.0.1:${server.port}',
+      ownerId: 'owner',
+      profileId: 'work',
+      sessionId: 'desktop-test',
+    );
+    api.setSession('signed-session');
+    final response = await api.chat('consented prompt', allowCloudFallback: true);
+    expect(response['provider'], 'gemini');
+    await handled;
+  });
+
   test('Owner endpoints send only the signed Research OS session', () async {
     final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
     addTearDown(server.close);

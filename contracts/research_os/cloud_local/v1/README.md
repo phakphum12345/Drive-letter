@@ -40,6 +40,7 @@ python -m unittest tools.research_os_api.test_cloud_local_contract -v
 ## 04. Deliberately not included
 
 - Cloud + Local v1 routes exist under `/api/v1` for owner-scoped job create/read/cancel, Agent grant/enrollment/heartbeat/claim/revocation, lease renew/transition, checkpoint create/list/resume-preflight and evidence read/write.
+- Expired lease recovery uses `GET /api/v1/jobs/{job_id}/lease/recover/preview` before `POST /api/v1/jobs/{job_id}/lease/recover`. The preview is read-only and returns a SHA-256 fingerprint of the current lease; the POST requires `confirm: true` and that exact fingerprint. Stale/replayed previews are rejected, the FAILED transition and audit append are atomic, and automatic retry is intentionally withheld.
 - Local development uses SQLite; cloud mode requires PostgreSQL and fails closed when `RESEARCH_OS_DATABASE_URL` is absent.
 - Cloud job execution workers, scheduled lease recovery, outbox delivery, Agent Windows service packaging and hybrid stage orchestration are not yet implemented. Checkpoint resume is a read-only preflight; it does not start execution.
 - No Azure resources, cloud database, broker or existing JSON data migration are provisioned.

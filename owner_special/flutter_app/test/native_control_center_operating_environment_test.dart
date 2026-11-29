@@ -43,6 +43,7 @@ final class _FakeOwnerFriendApi implements OwnerFriendApi {
     int helperBudget = 0,
     List<String> requestedSkills = const <String>[],
     List<String> requestedTools = const <String>[],
+    bool allowCloudFallback = false,
   }) async => <String, dynamic>{
     'text': text,
     'decision': <String, dynamic>{'scale': 'test', 'capacity': 1},

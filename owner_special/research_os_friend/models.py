@@ -42,6 +42,8 @@ class FriendRequest:
     helper_budget: int = 0
     requested_skills: tuple[str, ...] = ()
     requested_tools: tuple[str, ...] = ()
+    # Per-request user consent; defaults off and is never persisted across turns.
+    allow_cloud_fallback: bool = False
 
 
 @dataclass(frozen=True)

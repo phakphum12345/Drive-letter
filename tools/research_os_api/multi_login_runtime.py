@@ -3,6 +3,7 @@ from __future__ import annotations
 import json
 import os
 import secrets
+import threading
 import time
 import urllib.error
 import urllib.parse
@@ -15,6 +16,8 @@ from identity_providers import get_provider
 from multi_login import normalize_callback
 
 STATE_TTL_SECONDS = 600
+MAX_PENDING_LOGINS = 1024
+_PENDING_LOCK = threading.RLock()
 
 
 class MultiLoginRuntimeError(ValueError):
@@ -32,12 +35,27 @@ class PendingLogin:
 _PENDING: dict[str, PendingLogin] = {}
 
 
+def _prune_pending(now: int | None = None) -> None:
+    current = int(time.time()) if now is None else int(now)
+    expired = [
+        state for state, pending in _PENDING.items()
+        if pending.created_at + STATE_TTL_SECONDS < current
+    ]
+    for state in expired:
+        _PENDING.pop(state, None)
+
+
 def begin_runtime_login(provider_name: str, redirect_uri: str) -> tuple[str, str]:
     provider = get_provider(provider_name)
     if not provider.available:
         raise MultiLoginRuntimeError(f"identity provider is unavailable: {provider_name}")
     state = secrets.token_urlsafe(32)
-    _PENDING[state] = PendingLogin(provider.name, state, redirect_uri, int(time.time()))
+    now = int(time.time())
+    with _PENDING_LOCK:
+        _prune_pending(now)
+        if len(_PENDING) >= MAX_PENDING_LOGINS:
+            raise MultiLoginRuntimeError("too many pending identity logins; retry after an existing login expires")
+        _PENDING[state] = PendingLogin(provider.name, state, redirect_uri, now)
     params = {"client_id": os.environ[provider.client_id_env], "redirect_uri": redirect_uri, "response_type": "code", "scope": " ".join(provider.scopes), "state": state}
     if provider.name == "google":
         params.update({"access_type": "offline", "prompt": "consent"})
@@ -103,7 +121,8 @@ def _secure_cookie(redirect_uri: str) -> bool:
 
 
 def complete_runtime_login(code: str, state: str) -> dict[str, Any]:
-    pending = _PENDING.pop(state, None)
+    with _PENDING_LOCK:
+        pending = _PENDING.pop(state, None)
     if pending is None or pending.created_at + STATE_TTL_SECONDS < int(time.time()):
         raise MultiLoginRuntimeError("login state is invalid or expired")
     provider = get_provider(pending.provider)

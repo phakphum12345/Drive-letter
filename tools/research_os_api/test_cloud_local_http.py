@@ -2,14 +2,18 @@ from __future__ import annotations
 
 import tempfile
 import unittest
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
+from unittest.mock import patch
 
 try:
     from .cloud_local_http import CloudLocalHTTP
     from .cloud_local_store import CloudLocalStore
+    from . import cloud_local_store as cloud_local_store_module
 except ImportError:  # pragma: no cover - direct unittest discovery
     from cloud_local_http import CloudLocalHTTP
     from cloud_local_store import CloudLocalStore
+    import cloud_local_store as cloud_local_store_module
 
 
 class CloudLocalHTTPTests(unittest.TestCase):
@@ -47,7 +51,7 @@ class CloudLocalHTTPTests(unittest.TestCase):
         self.assertEqual(201, status, result)
         return result["job"]
 
-    def enroll_agent(self, capabilities=None):
+    def enroll_agent(self, capabilities=None, device_id="device-1"):
         status, grant = self.request(
             "POST", "/api/v1/agents/enrollment-grants", self.user_headers, {"ttl_seconds": 600}
         )
@@ -56,7 +60,7 @@ class CloudLocalHTTPTests(unittest.TestCase):
             "POST", "/api/v1/agents/enroll", {},
             {
                 "enrollment_token": grant["enrollment_token"],
-                "device_id": "device-1",
+                "device_id": device_id,
                 "protocol_versions": ["1.0"],
                 "capabilities": capabilities if capabilities is not None else [{"name": "repository.inspect", "version": "1"}],
                 "os_name": "Windows",
@@ -76,6 +80,160 @@ class CloudLocalHTTPTests(unittest.TestCase):
         self.assertEqual(job["job_id"], result["job"]["job_id"])
         status, _ = self.request("GET", "/api/v1/jobs/" + job["job_id"], {"X-Test-User": "user-b"})
         self.assertEqual(404, status)
+        status, _ = self.request("GET", f"/api/v1/jobs/{job['job_id']}/evidence", {"X-Test-User": "user-b"})
+        self.assertEqual(404, status)
+        status, _ = self.request("GET", f"/api/v1/jobs/{job['job_id']}/checkpoints", {"X-Test-User": "user-b"})
+        self.assertEqual(404, status)
+
+    def test_jobs_agents_and_evidence_reads_are_authenticated_and_owner_scoped(self):
+        first = self.create_local_job(idempotency_key="list-owner-a-00000001")
+        second_headers = {"X-Test-User": "user-b"}
+        second_body = {
+            "execution_mode": "LOCAL", "data_classification": "LOCAL_ONLY",
+            "task_type": "repo.audit", "required_capabilities": ["repository.inspect"],
+            "idempotency_key": "list-owner-b-00000001", "source_sha": "b" * 40,
+        }
+        status, second = self.request("POST", "/api/v1/jobs", second_headers, second_body)
+        self.assertEqual(201, status, second)
+
+        status, listed = self.request("GET", "/api/v1/jobs?limit=20", self.user_headers)
+        self.assertEqual(200, status, listed)
+        self.assertEqual([first["job_id"]], [job["job_id"] for job in listed["jobs"]])
+        status, foreign = self.request("GET", "/api/v1/jobs", second_headers)
+        self.assertEqual(200, status, foreign)
+        self.assertEqual([second["job"]["job_id"]], [job["job_id"] for job in foreign["jobs"]])
+
+        status, agents = self.request("GET", "/api/v1/agents", self.user_headers)
+        self.assertEqual(200, status, agents)
+        self.assertEqual([], agents["agents"])
+
+        status, evidence = self.request(
+            "GET", f"/api/v1/jobs/{first['job_id']}/evidence", self.user_headers
+        )
+        self.assertEqual(200, status, evidence)
+        self.assertEqual([], evidence["evidence"])
+        status, hidden = self.request(
+            "GET", f"/api/v1/jobs/{first['job_id']}/evidence", second_headers
+        )
+        self.assertEqual(404, status)
+        self.assertEqual("job_not_found", hidden["error"])
+
+        for path in ("/api/v1/jobs", "/api/v1/agents",
+                     f"/api/v1/jobs/{first['job_id']}/evidence"):
+            status, denied = self.request("GET", path, {})
+            self.assertEqual(401, status, (path, denied))
+
+
+    def test_jobs_list_supports_bounded_pagination_and_status_filter(self):
+        created = [
+            self.create_local_job(idempotency_key=f"jobs-page-{index:08d}")
+            for index in range(3)
+        ]
+        status, first_page = self.request(
+            "GET", "/api/v1/jobs?limit=2&offset=0", self.user_headers
+        )
+        self.assertEqual(200, status, first_page)
+        self.assertEqual(2, first_page["count"])
+        self.assertEqual(2, first_page["limit"])
+        self.assertEqual(0, first_page["offset"])
+        self.assertTrue(first_page["has_more"])
+
+        status, second_page = self.request(
+            "GET", "/api/v1/jobs?limit=2&offset=2", self.user_headers
+        )
+        self.assertEqual(200, status, second_page)
+        self.assertEqual(1, second_page["count"])
+        self.assertFalse(second_page["has_more"])
+        ids = [job["job_id"] for job in first_page["jobs"] + second_page["jobs"]]
+        self.assertEqual(3, len(set(ids)))
+        self.assertEqual({job["job_id"] for job in created}, set(ids))
+
+        status, waiting = self.request(
+            "GET", "/api/v1/jobs?status=WAITING_FOR_LOCAL_AGENT", self.user_headers
+        )
+        self.assertEqual(200, status, waiting)
+        self.assertEqual(3, waiting["count"])
+        self.assertTrue(all(job["status"] == "WAITING_FOR_LOCAL_AGENT" for job in waiting["jobs"]))
+
+        status, failed = self.request("GET", "/api/v1/jobs?status=FAILED", self.user_headers)
+        self.assertEqual(200, status, failed)
+        self.assertEqual([], failed["jobs"])
+        status, invalid = self.request("GET", "/api/v1/jobs?status=UNKNOWN_STATE", self.user_headers)
+        self.assertEqual(400, status, invalid)
+
+
+
+    def test_jobs_list_maximum_page_reports_has_more(self):
+        for index in range(101):
+            self.create_local_job(idempotency_key=f"jobs-max-page-{index:08d}")
+        status, page = self.request("GET", "/api/v1/jobs?limit=100&offset=0", self.user_headers)
+        self.assertEqual(200, status, page)
+        self.assertEqual(100, page["count"])
+        self.assertEqual(100, page["limit"])
+        self.assertTrue(page["has_more"])
+        self.assertEqual(100, len({job["job_id"] for job in page["jobs"]}))
+
+    def test_agent_and_evidence_reads_support_bounded_owner_scoped_pagination(self):
+        self.enroll_agent(device_id="device-page-1")
+        self.enroll_agent(device_id="device-page-2")
+        self.enroll_agent(device_id="device-page-3")
+        status, first_agents = self.request(
+            "GET", "/api/v1/agents?limit=2&offset=0", self.user_headers
+        )
+        self.assertEqual(200, status, first_agents)
+        self.assertEqual(2, first_agents["count"])
+        self.assertEqual(2, first_agents["limit"])
+        self.assertEqual(0, first_agents["offset"])
+        self.assertTrue(first_agents["has_more"])
+        status, second_agents = self.request(
+            "GET", "/api/v1/agents?limit=2&offset=2", self.user_headers
+        )
+        self.assertEqual(200, status, second_agents)
+        self.assertEqual(1, second_agents["count"])
+        self.assertFalse(second_agents["has_more"])
+        agent_ids = [item["agent_id"] for item in first_agents["agents"] + second_agents["agents"]]
+        self.assertEqual(3, len(set(agent_ids)))
+
+        job = self.create_local_job(idempotency_key="evidence-page-00000001")
+        agent, agent_headers = self.enroll_agent(device_id="device-evidence-page")
+        for index in range(3):
+            status, appended = self.request(
+                "POST", "/api/v1/evidence", agent_headers,
+                {"job_id": job["job_id"], "stage_id": "stage-page",
+                 "event_type": "job.started", "result": "INFO"},
+            )
+            self.assertEqual(201, status, appended)
+
+        status, first_page = self.request(
+            "GET", f"/api/v1/jobs/{job['job_id']}/evidence?limit=2&offset=0",
+            self.user_headers,
+        )
+        self.assertEqual(200, status, first_page)
+        self.assertEqual(2, first_page["count"])
+        self.assertTrue(first_page["has_more"])
+        status, second_page = self.request(
+            "GET", f"/api/v1/jobs/{job['job_id']}/evidence?limit=2&offset=2",
+            self.user_headers,
+        )
+        self.assertEqual(200, status, second_page)
+        self.assertEqual(1, second_page["count"])
+        self.assertFalse(second_page["has_more"])
+        evidence_ids = [
+            item["evidence_id"] for item in first_page["evidence"] + second_page["evidence"]
+        ]
+        self.assertEqual(3, len(set(evidence_ids)))
+
+        status, denied = self.request(
+            "GET", f"/api/v1/jobs/{job['job_id']}/evidence?limit=2",
+            {"X-Test-User": "user-b"},
+        )
+        self.assertEqual(404, status)
+        self.assertEqual("job_not_found", denied["error"])
+
+        status, invalid = self.request(
+            "GET", "/api/v1/agents?limit=not-a-number", self.user_headers
+        )
+        self.assertEqual(400, status)
 
     def test_local_only_job_is_rejected_for_cloud_or_auto(self):
         for mode in ("CLOUD", "AUTO"):
@@ -150,6 +308,12 @@ class CloudLocalHTTPTests(unittest.TestCase):
         self.assertEqual(200, status, running)
         self.assertEqual("RUNNING", running["job"]["status"])
 
+        status, stale_renewal = self.request(
+            "POST", f"/api/v1/jobs/{job['job_id']}/lease/renew", agent_headers,
+            {"lease_token": "stale-lease-token", "lease_seconds": 120},
+        )
+        self.assertEqual(409, status, stale_renewal)
+
         status, renewed = self.request(
             "POST", f"/api/v1/jobs/{job['job_id']}/lease/renew", agent_headers,
             {"lease_token": lease, "lease_seconds": 120},
@@ -170,6 +334,242 @@ class CloudLocalHTTPTests(unittest.TestCase):
         )
         self.assertEqual(200, status)
         self.assertCountEqual(["job.started", "job.completed"], [item["event_type"] for item in evidence_list["evidence"]])
+
+
+    def test_expired_agent_lease_is_explicitly_failed_and_audited_without_retry(self):
+        base = datetime(2026, 11, 29, 8, 0, 0, tzinfo=timezone.utc)
+        with patch.object(cloud_local_store_module, "_now", return_value=base):
+            job = self.create_local_job()
+            agent, agent_headers = self.enroll_agent()
+            status, claim = self.request("POST", "/api/v1/agents/claim", agent_headers, {})
+            self.assertEqual(200, status, claim)
+            lease_token = claim["job"]["lease_token"]
+
+        with patch.object(cloud_local_store_module, "_now", return_value=base + timedelta(seconds=61)):
+            preview_status, preview_result = self.request(
+                "GET", f"/api/v1/jobs/{job['job_id']}/lease/recover/preview", self.user_headers
+            )
+            self.assertEqual(200, preview_status, preview_result)
+            preview = preview_result["preview"]
+            self.assertTrue(preview["eligible"])
+            self.assertEqual("ASSIGNED", preview["current_status"])
+            self.assertEqual("FAILED", preview["proposed_status"])
+            self.assertFalse(preview["automatic_retry"])
+            self.assertNotIn("lease_id", preview)
+            self.assertNotIn("lease_token", preview)
+            self.assertEqual("ASSIGNED", self.store.get_job("user-a", job["job_id"])["status"])
+            foreign_preview_status, foreign_preview = self.request(
+                "GET", f"/api/v1/jobs/{job['job_id']}/lease/recover/preview", {"X-Test-User": "user-b"}
+            )
+            self.assertEqual(404, foreign_preview_status)
+            self.assertEqual("job_not_found", foreign_preview["error"])
+            fingerprint = preview["lease_fingerprint"]
+            self.assertEqual(64, len(fingerprint))
+
+            status, missing_confirmation = self.request(
+                "POST", f"/api/v1/jobs/{job['job_id']}/lease/recover", self.user_headers, {}
+            )
+            self.assertEqual(400, status)
+            self.assertEqual("explicit_preview_confirmation_required", missing_confirmation["error"])
+
+            status, invalid_fingerprint = self.request(
+                "POST", f"/api/v1/jobs/{job['job_id']}/lease/recover", self.user_headers,
+                {"confirm": True, "lease_fingerprint": "not-a-fingerprint"},
+            )
+            self.assertEqual(400, status)
+
+            status, result = self.request(
+                "POST", f"/api/v1/jobs/{job['job_id']}/lease/recover", self.user_headers,
+                {"confirm": True, "lease_fingerprint": fingerprint},
+            )
+            self.assertEqual(200, status, result)
+            self.assertEqual("FAILED", result["job"]["status"])
+            self.assertEqual("lease_expired", result["job"]["failure_code"])
+            self.assertEqual("MANUAL_REVIEW_REQUIRED", result["recovery_state"])
+            self.assertFalse(result["automatic_retry"])
+            self.assertIsNone(result["job"]["lease_id"])
+            self.assertIsNone(result["job"]["lease_expires_at"])
+
+            status, repeated = self.request(
+                "POST", f"/api/v1/jobs/{job['job_id']}/lease/recover", self.user_headers,
+                {"confirm": True, "lease_fingerprint": fingerprint},
+            )
+            self.assertEqual(409, status)
+            self.assertEqual("lease_preview_stale_or_job_not_recoverable", repeated["error"])
+
+            status, foreign = self.request(
+                "POST", f"/api/v1/jobs/{job['job_id']}/lease/recover", {"X-Test-User": "user-b"},
+                {"confirm": True, "lease_fingerprint": fingerprint},
+            )
+            self.assertEqual(404, status)
+            self.assertEqual("job_not_found", foreign["error"])
+
+            stale_transition = self.request(
+                "POST", f"/api/v1/jobs/{job['job_id']}/transition", agent_headers,
+                {"lease_token": lease_token, "status": "COMPLETED"},
+            )
+            self.assertNotEqual(200, stale_transition[0])
+
+        audits = self.store.list_recovery_audit("user-a", job["job_id"])
+        self.assertEqual(1, len(audits))
+        self.assertEqual("job.lease_expired", audits[0]["event_type"])
+        self.assertEqual("MANUAL_REVIEW_REQUIRED", audits[0]["decision"])
+        self.assertFalse(audits[0]["automatic_retry"])
+
+
+
+    def test_retryable_failure_uses_bounded_backoff_then_dead_letters(self):
+        job = self.create_local_job(
+            idempotency_key="retry-dead-letter-00000001",
+            max_attempts=2,
+        )
+        agent, agent_headers = self.enroll_agent(device_id="retry-agent")
+        base_time = datetime.now(timezone.utc)
+
+        with patch.object(cloud_local_store_module, "_now", return_value=base_time):
+            status, claim = self.request(
+                "POST", "/api/v1/agents/claim", agent_headers, {"lease_seconds": 120}
+            )
+            self.assertEqual(200, status, claim)
+            first_lease = claim["job"]["lease_token"]
+            self.assertEqual(1, claim["job"]["attempt"])
+
+            status, running = self.request(
+                "POST", f"/api/v1/jobs/{job['job_id']}/transition", agent_headers,
+                {"lease_token": first_lease, "status": "RUNNING", "stage_id": "retry-test"},
+            )
+            self.assertEqual(200, status, running)
+            status, retry = self.request(
+                "POST", f"/api/v1/jobs/{job['job_id']}/transition", agent_headers,
+                {"lease_token": first_lease, "status": "FAILED", "stage_id": "retry-test",
+                 "retryable": True, "failure_code": "agent_io_transient"},
+            )
+            self.assertEqual(200, status, retry)
+            self.assertEqual("RETRY_WAIT", retry["job"]["status"])
+            self.assertEqual("agent_io_transient", retry["job"]["failure_code"])
+            self.assertTrue(retry["job"]["retry_after"])
+            self.assertIsNone(retry["job"]["dead_lettered_at"])
+            self.assertEqual("RETRYABLE_FAILURE", retry["evidence"]["result"])
+            status, retry_wait_list = self.request("GET", "/api/v1/jobs?status=RETRY_WAIT", self.user_headers)
+            self.assertEqual(200, status, retry_wait_list)
+            self.assertIn(job["job_id"], [item["job_id"] for item in retry_wait_list["jobs"]])
+
+            status, too_early = self.request(
+                "POST", "/api/v1/agents/claim", agent_headers, {"lease_seconds": 120}
+            )
+            self.assertEqual(200, status, too_early)
+            self.assertIsNone(too_early["job"])
+
+        future = base_time + timedelta(seconds=30)
+        with patch.object(cloud_local_store_module, "_now", return_value=future):
+            status, second_claim = self.request(
+                "POST", "/api/v1/agents/claim", agent_headers, {"lease_seconds": 120}
+            )
+            self.assertEqual(200, status, second_claim)
+            self.assertEqual(job["job_id"], second_claim["job"]["job_id"])
+            self.assertEqual(2, second_claim["job"]["attempt"])
+
+            second_lease = second_claim["job"]["lease_token"]
+            status, running_again = self.request(
+                "POST", f"/api/v1/jobs/{job['job_id']}/transition", agent_headers,
+                {"lease_token": second_lease, "status": "RUNNING", "stage_id": "retry-test"},
+            )
+            self.assertEqual(200, status, running_again)
+            status, dead_letter = self.request(
+                "POST", f"/api/v1/jobs/{job['job_id']}/transition", agent_headers,
+                {"lease_token": second_lease, "status": "FAILED", "stage_id": "retry-test",
+                 "retryable": True, "failure_code": "agent_io_transient"},
+            )
+            self.assertEqual(200, status, dead_letter)
+            self.assertEqual("FAILED", dead_letter["job"]["status"])
+            self.assertEqual("agent_io_transient", dead_letter["job"]["failure_code"])
+            self.assertTrue(dead_letter["job"]["dead_lettered_at"])
+            self.assertIsNone(dead_letter["job"]["retry_after"])
+            self.assertEqual("TERMINAL_FAILURE", dead_letter["evidence"]["result"])
+            status, no_third_attempt = self.request(
+                "POST", "/api/v1/agents/claim", agent_headers, {"lease_seconds": 120}
+            )
+            self.assertEqual(200, status, no_third_attempt)
+            self.assertIsNone(no_third_attempt["job"])
+
+
+    def test_non_idempotent_task_cannot_be_automatically_retried(self):
+        job = self.create_local_job(
+            idempotency_key="unsafe-retry-task-0001",
+            task_type="file.write",
+        )
+        agent, agent_headers = self.enroll_agent(device_id="unsafe-retry-agent")
+        status, claim = self.request("POST", "/api/v1/agents/claim", agent_headers, {})
+        self.assertEqual(200, status, claim)
+        lease = claim["job"]["lease_token"]
+        status, _ = self.request(
+            "POST", f"/api/v1/jobs/{job['job_id']}/transition", agent_headers,
+            {"lease_token": lease, "status": "RUNNING", "stage_id": "unsafe-retry-test"},
+        )
+        self.assertEqual(200, status)
+        status, terminal = self.request(
+            "POST", f"/api/v1/jobs/{job['job_id']}/transition", agent_headers,
+            {"lease_token": lease, "status": "FAILED", "stage_id": "unsafe-retry-test",
+             "retryable": True, "failure_code": "agent_io_transient"},
+        )
+        self.assertEqual(200, status, terminal)
+        self.assertEqual("FAILED", terminal["job"]["status"])
+        self.assertEqual("retry_not_safe_for_task_type", terminal["job"]["failure_code"])
+        self.assertTrue(terminal["job"]["dead_lettered_at"])
+        self.assertIsNone(terminal["job"]["retry_after"])
+        status, claim_again = self.request("POST", "/api/v1/agents/claim", agent_headers, {})
+        self.assertEqual(200, status, claim_again)
+        self.assertIsNone(claim_again["job"])
+
+    def test_permanent_agent_failure_is_dead_lettered_without_retry(self):
+        job = self.create_local_job(
+            idempotency_key="permanent-dead-letter-0001",
+            max_attempts=3,
+        )
+        agent, agent_headers = self.enroll_agent(device_id="permanent-agent")
+        status, claim = self.request("POST", "/api/v1/agents/claim", agent_headers, {})
+        self.assertEqual(200, status, claim)
+        lease = claim["job"]["lease_token"]
+        status, _ = self.request(
+            "POST", f"/api/v1/jobs/{job['job_id']}/transition", agent_headers,
+            {"lease_token": lease, "status": "RUNNING", "stage_id": "permanent-test"},
+        )
+        self.assertEqual(200, status)
+        status, failed = self.request(
+            "POST", f"/api/v1/jobs/{job['job_id']}/transition", agent_headers,
+            {"lease_token": lease, "status": "FAILED", "stage_id": "permanent-test",
+             "retryable": False, "failure_code": "agent_permanent_failure"},
+        )
+        self.assertEqual(200, status, failed)
+        self.assertEqual("FAILED", failed["job"]["status"])
+        self.assertTrue(failed["job"]["dead_lettered_at"])
+        self.assertIsNone(failed["job"]["retry_after"])
+        self.assertEqual("TERMINAL_FAILURE", failed["evidence"]["result"])
+        status, dead_letter_list = self.request("GET", "/api/v1/jobs?status=FAILED", self.user_headers)
+        self.assertEqual(200, status, dead_letter_list)
+        self.assertIn(job["job_id"], [item["job_id"] for item in dead_letter_list["jobs"]])
+        status, no_retry = self.request("POST", "/api/v1/agents/claim", agent_headers, {})
+        self.assertEqual(200, status, no_retry)
+        self.assertIsNone(no_retry["job"])
+
+    def test_active_lease_cannot_be_recovered_without_expired_preview(self):
+        agent, agent_headers = self.enroll_agent()
+        job = self.create_local_job()
+        status, claim = self.request("POST", "/api/v1/agents/claim", agent_headers, {})
+        self.assertEqual(200, status, claim)
+        status, preview = self.request(
+            "GET", f"/api/v1/jobs/{job['job_id']}/lease/recover/preview", self.user_headers
+        )
+        self.assertEqual(200, status, preview)
+        self.assertFalse(preview["preview"]["eligible"])
+        self.assertIsNone(preview["preview"]["lease_fingerprint"])
+        status, result = self.request(
+            "POST", f"/api/v1/jobs/{job['job_id']}/lease/recover", self.user_headers,
+            {"confirm": True, "lease_fingerprint": "a" * 64},
+        )
+        self.assertEqual(409, status)
+        self.assertEqual("lease_preview_stale_or_job_not_recoverable", result["error"])
+        self.assertEqual("ASSIGNED", self.store.get_job("user-a", job["job_id"])["status"])
 
 
     def test_agent_without_repository_inspect_cannot_claim_repo_audit(self):
@@ -260,6 +660,48 @@ class CloudLocalHTTPTests(unittest.TestCase):
         self.assertEqual(401, status)
         self.assertEqual("agent_authentication_required", denied["error"])
 
+
+
+    def test_foreign_owner_cannot_mutate_job_checkpoint_evidence_or_agent(self):
+        job = self.create_local_job(idempotency_key="tenant-boundary-job-000001")
+        agent, agent_headers = self.enroll_agent(device_id="tenant-boundary-agent")
+        status, claim = self.request("POST", "/api/v1/agents/claim", agent_headers, {})
+        self.assertEqual(200, status, claim)
+        lease = claim["job"]["lease_token"]
+        status, running = self.request(
+            "POST", f"/api/v1/jobs/{job['job_id']}/transition", agent_headers,
+            {"lease_token": lease, "status": "RUNNING", "stage_id": "tenant-boundary"},
+        )
+        self.assertEqual(200, status, running)
+        status, checkpoint = self.request(
+            "POST", f"/api/v1/jobs/{job['job_id']}/checkpoints", agent_headers,
+            {"lease_token": lease, "stage_id": "tenant-boundary",
+             "workflow_state": "PAUSED", "next_action": "review", "evidence_refs": []},
+        )
+        self.assertEqual(201, status, checkpoint)
+        checkpoint_id = checkpoint["checkpoint"]["checkpoint_id"]
+        foreign_headers = {"X-Test-User": "user-b"}
+
+        foreign_requests = [
+            ("GET", f"/api/v1/jobs/{job['job_id']}/evidence/resolve?stage_id=tenant-boundary&event_type=artifact.committed", None),
+            ("POST", f"/api/v1/jobs/{job['job_id']}/evidence/recover", {"stage_id": "tenant-boundary", "event_type": "artifact.committed"}),
+            ("POST", f"/api/v1/jobs/{job['job_id']}/checkpoints/{checkpoint_id}/resume", {}),
+            ("POST", f"/api/v1/jobs/{job['job_id']}/cancel", {}),
+            ("POST", f"/api/v1/agents/{agent['agent_id']}/revoke", {}),
+        ]
+        for method, path, body in foreign_requests:
+            with self.subTest(method=method, path=path):
+                status, result = self.request(method, path, foreign_headers, body)
+                self.assertEqual(404, status, (method, path, result))
+                anonymous_status, anonymous_result = self.request(method, path, {}, body)
+                self.assertEqual(401, anonymous_status, (method, path, anonymous_result))
+
+        # Foreign attempts must not alter the legitimate owner's records or Agent.
+        self.assertEqual("CHECKPOINTING", self.store.get_job("user-a", job["job_id"])["status"])
+        self.assertEqual(1, len(self.store.list_checkpoints("user-a", job["job_id"])))
+        status, heartbeat = self.request("POST", "/api/v1/agents/heartbeat", agent_headers, {})
+        self.assertEqual(200, status, heartbeat)
+        self.assertEqual("ACTIVE", heartbeat["agent"]["lifecycle_state"])
 
 
     def test_evidence_recovery_is_provenance_labeled_and_idempotent(self):

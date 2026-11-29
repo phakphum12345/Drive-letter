@@ -51,5 +51,26 @@ class ResearchOSLocalAgentSafetyTests(unittest.TestCase):
         self.assertIn("SYSTEM:(OI)(CI)F", INSTALL)
 
 
+    def test_agent_renews_active_lease_and_stops_work_when_lease_is_lost(self):
+        self.assertIn("MaintainLeaseAsync", PROGRAM)
+        self.assertIn("RenewLeaseAsync", PROGRAM)
+        self.assertIn("/lease/renew", PROGRAM)
+        self.assertIn("TimeSpan.FromSeconds(30)", PROGRAM)
+        self.assertIn("Task.WhenAny(workTask, renewalTask)", PROGRAM)
+        self.assertIn("LeaseLostException", PROGRAM)
+        self.assertIn("jobLifetime.Cancel()", PROGRAM)
+
+
+    def test_agent_classifies_transient_failures_for_bounded_server_retry(self):
+        self.assertIn("ClassifyFailure", PROGRAM)
+        self.assertIn("agent_timeout", PROGRAM)
+        self.assertIn("agent_api_transient", PROGRAM)
+        self.assertIn("agent_io_transient", PROGRAM)
+        self.assertIn("agent_permanent_failure", PROGRAM)
+        self.assertIn("failure.Retryable", PROGRAM)
+        self.assertIn("                retryable,", PROGRAM)
+        self.assertIn("failure_code = failureCode", PROGRAM)
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -38,3 +38,16 @@ Uninstall preserves the encrypted Agent configuration and local data directory. 
 - Only \`LOCAL\` and \`HYBRID\` jobs can be claimed by the Local Agent.
 - A stale lease or source SHA mismatch prevents job completion.
 - Cloud execution, file upload, filesystem write, process execution and arbitrary task plugins are not implemented.
+
+
+## Lease renewal and stale-work fencing
+
+The Local Agent claims jobs with a 120-second lease and renews that lease every 30 seconds while a job is running. Temporary network failures are retried before the lease expires. If the API reports HTTP 409 for a renewal, the Agent treats the lease as lost, cancels the local work, and does not write a stale COMPLETED or FAILED transition. The server remains authoritative for lease expiry and recovery.
+
+The CI build and source-safety checks validate the client contract and compile the Windows service. A deployed Windows service restart/network-partition journey still requires an approved disposable staging Agent and remains a separate E2E gate.
+
+
+The Agent sends a retryable flag and a bounded failure code with FAILED transitions. Timeouts, transient API errors, and I/O failures are retryable; unsupported task types, invalid configuration, and other permanent failures are terminal. The server enforces max_attempts and records the final failure with dead_lettered_at.
+
+
+Server-side safety rule: automatic retry is currently allowlisted only for the read-only, idempotent repo.audit task. Any other task type is terminally failed with retry_not_safe_for_task_type even if a worker requests retryable=true. Add a task type to this allowlist only after its idempotency and side-effect contract has been verified.

@@ -23,7 +23,7 @@
 | 6 | Application Engineering & Code Quality | PARTIAL | P1 | Source/test breadth exists; exact-SHA validation not executed here |
 | 7 | Data Architecture & Information Governance | PARTIAL | P0 | PostgreSQL, legacy-store migration, durable volume and restore need qualification |
 | 8 | API, Backend & Service Engineering | PARTIAL | P0 | Contract and API tests exist; deployed API E2E absent |
-| 9 | Identity, Authentication & Authorization | PARTIAL | P0 | Live identity, revocation and two-principal isolation E2E absent |
+| 9 | Identity, Authentication & Authorization | PARTIAL | P0 | Provider callback/session contract tests and per-session/revoke-all fail-closed tests exist; pending OAuth state is now bounded and concurrency-protected; live provider lifecycle and two-principal deployed tenant isolation E2E remain absent |
 | 10 | Integrations & Interoperability | PARTIAL | P1 | Live OAuth/provider and failure-path tests absent |
 | 11 | Security Engineering | PARTIAL | P0 | Source controls exist; independent live security validation absent |
 | 12 | Privacy, Legal, Safety & Compliance | UNKNOWN | P1 | Formal applicability and operational privacy evidence not inspected |
