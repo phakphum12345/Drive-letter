@@ -92,14 +92,19 @@ function waitForServer(processHandle) {
     });
     assert.match(await page.locator(".function-result").innerText(), /jobs/);
 
-    await page.locator("#search").fill("providers.ai");
-    await page.locator(".package-card").filter({hasText:"AI Providers and Routing"}).click();
-    await page.locator('.function-row:has(code:text-is("provider.catalog"))').click();
-    await page.getByRole("button", {name:"Run read-only request"}).click();
-    await page.waitForFunction(() => document.querySelector(".function-result")?.textContent.includes("HTTP 200"));
-    const providerCatalog = await page.locator(".function-result").innerText();
+    const publicContext = await browser.newContext();
+    const publicPage = await publicContext.newPage();
+    publicPage.on("pageerror", error => pageErrors.push(error.message));
+    await publicPage.goto(baseUrl + "/packages", {waitUntil:"networkidle"});
+    await publicPage.locator("#search").fill("providers.ai");
+    await publicPage.locator(".package-card").filter({hasText:"AI Providers and Routing"}).click();
+    await publicPage.locator('.function-row:has(code:text-is("provider.catalog"))').click();
+    await publicPage.getByRole("button", {name:"Run read-only request"}).click();
+    await publicPage.waitForFunction(() => document.querySelector(".function-result")?.textContent.includes("HTTP 200"));
+    const providerCatalog = await publicPage.locator(".function-result").innerText();
     assert.match(providerCatalog,/gemini/);
     assert.doesNotMatch(providerCatalog,/GEMINI_API_KEY|api_key|credential/i);
+    await publicContext.close();
 
     await page.locator("#search").fill("worker.queue");
     await page.locator(".package-card").filter({hasText:"Worker Queue and Dispatch"}).click();
