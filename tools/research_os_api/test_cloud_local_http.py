@@ -51,7 +51,7 @@ class CloudLocalHTTPTests(unittest.TestCase):
         self.assertEqual(201, status, result)
         return result["job"]
 
-    def enroll_agent(self, capabilities=None):
+    def enroll_agent(self, capabilities=None, device_id="device-1"):
         status, grant = self.request(
             "POST", "/api/v1/agents/enrollment-grants", self.user_headers, {"ttl_seconds": 600}
         )
@@ -60,7 +60,7 @@ class CloudLocalHTTPTests(unittest.TestCase):
             "POST", "/api/v1/agents/enroll", {},
             {
                 "enrollment_token": grant["enrollment_token"],
-                "device_id": "device-1",
+                "device_id": device_id,
                 "protocol_versions": ["1.0"],
                 "capabilities": capabilities if capabilities is not None else [{"name": "repository.inspect", "version": "1"}],
                 "os_name": "Windows",
@@ -122,6 +122,68 @@ class CloudLocalHTTPTests(unittest.TestCase):
                      f"/api/v1/jobs/{first['job_id']}/evidence"):
             status, denied = self.request("GET", path, {})
             self.assertEqual(401, status, (path, denied))
+
+    def test_agent_and_evidence_reads_support_bounded_owner_scoped_pagination(self):
+        self.enroll_agent(device_id="device-page-1")
+        self.enroll_agent(device_id="device-page-2")
+        self.enroll_agent(device_id="device-page-3")
+        status, first_agents = self.request(
+            "GET", "/api/v1/agents?limit=2&offset=0", self.user_headers
+        )
+        self.assertEqual(200, status, first_agents)
+        self.assertEqual(2, first_agents["count"])
+        self.assertEqual(2, first_agents["limit"])
+        self.assertEqual(0, first_agents["offset"])
+        self.assertTrue(first_agents["has_more"])
+        status, second_agents = self.request(
+            "GET", "/api/v1/agents?limit=2&offset=2", self.user_headers
+        )
+        self.assertEqual(200, status, second_agents)
+        self.assertEqual(1, second_agents["count"])
+        self.assertFalse(second_agents["has_more"])
+        agent_ids = [item["agent_id"] for item in first_agents["agents"] + second_agents["agents"]]
+        self.assertEqual(3, len(set(agent_ids)))
+
+        job = self.create_local_job(idempotency_key="evidence-page-00000001")
+        agent, agent_headers = self.enroll_agent(device_id="device-evidence-page")
+        for index in range(3):
+            status, appended = self.request(
+                "POST", "/api/v1/evidence", agent_headers,
+                {"job_id": job["job_id"], "stage_id": "stage-page",
+                 "event_type": f"job.stage_{index}", "result": "INFO"},
+            )
+            self.assertEqual(201, status, appended)
+
+        status, first_page = self.request(
+            "GET", f"/api/v1/jobs/{job['job_id']}/evidence?limit=2&offset=0",
+            self.user_headers,
+        )
+        self.assertEqual(200, status, first_page)
+        self.assertEqual(2, first_page["count"])
+        self.assertTrue(first_page["has_more"])
+        status, second_page = self.request(
+            "GET", f"/api/v1/jobs/{job['job_id']}/evidence?limit=2&offset=2",
+            self.user_headers,
+        )
+        self.assertEqual(200, status, second_page)
+        self.assertEqual(1, second_page["count"])
+        self.assertFalse(second_page["has_more"])
+        evidence_ids = [
+            item["evidence_id"] for item in first_page["evidence"] + second_page["evidence"]
+        ]
+        self.assertEqual(3, len(set(evidence_ids)))
+
+        status, denied = self.request(
+            "GET", f"/api/v1/jobs/{job['job_id']}/evidence?limit=2",
+            {"X-Test-User": "user-b"},
+        )
+        self.assertEqual(404, status)
+        self.assertEqual("job_not_found", denied["error"])
+
+        status, invalid = self.request(
+            "GET", "/api/v1/agents?limit=not-a-number", self.user_headers
+        )
+        self.assertEqual(400, status)
 
     def test_local_only_job_is_rejected_for_cloud_or_auto(self):
         for mode in ("CLOUD", "AUTO"):
