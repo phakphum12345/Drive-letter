@@ -323,7 +323,8 @@
       ],
       "gaps": [
         "idempotency/recovery evidence",
-        "per-step permission and executor map"
+        "per-step permission and executor map",
+        "live two-principal staging lifecycle acceptance"
       ],
       "tests": [
         "apps/research_os_flutter/test/agent_center_test.dart",

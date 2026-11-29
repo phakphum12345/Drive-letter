@@ -91,3 +91,12 @@ A gap closes only with an exact code/config revision, exact tested SHA, environm
 - Implementation code SHA: `75fa59ec58e1085301c10733e2a25486893c61e2`; workflow [#46286965879](https://github.com/phakphum12345/Drive-letter/actions/runs/46286965879) PASS.
 - Source/API/browser tests: 6 workspace-engine, 10 V2 HTTP, 10 inventory validator, JavaScript syntax and DOM harness PASS; full API suite 521 tests / 5 skipped PASS.
 - HMAC-derived owner/workspace references protect audit pseudonyms. Runtime log retention/central collection and legacy owner mapping remain UNKNOWN; durable staging acceptance remains BLOCKED.
+
+
+## Orchestration owner isolation — source/API CI PASS; staging gate remains open (2026-11-30)
+
+- Exact tested SHA: `82662ea6a353c8212cffc5ef7166641050cea1bb`; workflow [#46289293473](https://github.com/phakphum12345/Drive-letter/actions/runs/46289293473) PASS.
+- V1 and V2 orchestration endpoints derive owner scope only from the verified session and enforce it for list, get, timeline, execute, confirm, retry and cancel. Client-supplied owner_id is not trusted.
+- Persistence schema v3 records owner_id. Legacy records without owner_id remain hidden; no owner assignment/migration is performed.
+- Source/API regression: 524 tests / 5 skipped; focused owner-isolation, persistence migration, inventory and authenticated performance checks PASS.
+- Still BLOCKED: live OAuth with two independent staging principals; staging lifecycle and cross-tenant matrix; per-step permission map and idempotency/recovery evidence. Overall status remains **NOT_READY_FOR_PRODUCTION**.

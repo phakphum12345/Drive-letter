@@ -112,3 +112,12 @@ API-key lifecycle remains PARTIAL because credential digest storage and manageme
 - Tests: 6 workspace-engine tests; 10 V2 HTTP tests; 10 inventory-validator tests; Node syntax check; Function Inspector browser DOM harness; full Research OS API suite 521 tests / 5 skipped — all PASS.
 - Workspace list/search are verified GET-only Inspector bindings. Server access events use HMAC-derived pseudonymous references and omit query/content. Runtime log retention, legacy owner mapping and staging acceptance remain external gaps.
 - Overall status remains **NOT_READY_FOR_PRODUCTION**.
+
+
+## Orchestration owner isolation — implementation audit (2026-11-30)
+
+- Exact tested SHA: `82662ea6a353c8212cffc5ef7166641050cea1bb`; dedicated workflow [#46289293473](https://github.com/phakphum12345/Drive-letter/actions/runs/46289293473) PASS.
+- The orchestration owner boundary is now enforced server-side across V1 and V2 list/read/timeline and lifecycle actions. Owner identity is derived from the verified session; request-body owner_id is ignored.
+- Persistence schema v3 records owner_id; legacy runs without an owner remain hidden and are not auto-assigned.
+- CI: full API suite 524 tests / 5 skipped; focused persistence, two-principal V1/V2 HTTP, inventory and authenticated performance checks PASS.
+- This does not close live OAuth/two-tenant staging, full user journey, idempotency/recovery or per-step authorization. Release decision remains **NOT_READY_FOR_PRODUCTION**.

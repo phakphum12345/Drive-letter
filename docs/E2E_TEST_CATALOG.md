@@ -108,3 +108,14 @@ The latest exact-head CI does not close external staging gates. E2E-021, E2E-024
 - Exact implementation code SHA: `75fa59ec58e1085301c10733e2a25486893c61e2`; workflow [#46286965879](https://github.com/phakphum12345/Drive-letter/actions/runs/46286965879) PASS.
 - Results: 6 workspace-engine tests, 10 V2 HTTP tests, 10 inventory-validator tests, Node syntax and browser DOM harness PASS; full Research OS API suite 521 tests / 5 skipped PASS.
 - Status: PASS for source/API/browser CI scope only. Hosted staging, runtime log retention/central collection and approved legacy owner mapping remain BLOCKED/UNKNOWN; this is not full user-journey acceptance.
+
+
+## E2E-027 — Orchestration owner isolation and lifecycle authorization
+
+- Exact tested branch SHA: `82662ea6a353c8212cffc5ef7166641050cea1bb`.
+- Workflow: [Research OS Workspace and Orchestration Owner Isolation #46289293473](https://github.com/phakphum12345/Drive-letter/actions/runs/46289293473) — PASS.
+- Tests: workspace engine 6; orchestration unit 5; orchestration persistence/migration 9; V1 agent HTTP 8; V2 HTTP 11; inventory validator 10; full Research OS API regression 524 tests / 5 skipped — PASS. Authenticated V2 orchestration performance quality gate also passed.
+- Server derives `owner_id` exclusively from the verified signed session. Client-supplied `owner_id` is ignored. List/get/timeline/execute/confirm/retry/cancel enforce the same owner boundary; foreign and legacy-unowned runs return indistinguishable not-found responses.
+- Orchestration persistence schema v3 stores owner_id. Schema-v1/v2 records without an owner remain unowned and hidden; no owner mapping is inferred or migrated.
+- V1 and V2 two-principal regression tests verify foreign read and action denial. OpenAPI now describes owner_id as server-derived and nullable for legacy records.
+- This is source/API CI acceptance only. Live OAuth with two independently provisioned staging principals, durable production log retention, and the complete staging journey remain BLOCKED/UNKNOWN. Overall status remains **NOT_READY_FOR_PRODUCTION**.
