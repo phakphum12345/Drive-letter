@@ -263,10 +263,19 @@ API/Auth run #46251863947 completed successfully on SHA `ad764b04417c0c26f742194
 - Reviewed implementation head: `d1a6a7272f51c6dd73540c5fc20782f98f56e0de`.
 - Merge commit: `3faca55e0afd017c7970c576339d0af3b16ae977`; GitHub verified this exact SHA as `main`.
 - Exact PR-head CI: 43 workflow runs completed successfully; 103 check runs contained 99 success and 4 conditional skips, with no failed or pending check at merge time.
-- The merged inventory was reconciled from the actual machine-readable file: 18 packages, 76 declared functions and 14 verified executor bindings across 8 packages. The other 62 functions remain unbound/partial/unknown/blocked.
+- The merged inventory was reconciled from the actual machine-readable file: 18 packages, 76 declared functions, 14 verified executor bindings across 8 packages, 3 source-backed PARTIAL bindings and 59 functions with no verified executor binding. All 62 non-verified functions remain non-executable.
 - Windows hosted-runner component E2E evidence includes clean install, service startup, app-to-service communication, in-place upgrade, uninstall and protected-data preservation. Rollback, certificate-chain/signature qualification and live staging service recovery remain open.
 - Updated `docs/FINAL_E2E_RELEASE_READINESS_REPORT.md`, `docs/FINAL_E2E_EVIDENCE_INDEX.md` and `docs/FINAL_REMAINING_GAP_REGISTER.md` so their counts, merge state and external release gates match the merged implementation evidence.
 - Added inventory-contract tests that verify every EXECUTABLE_VERIFIED binding has method, route, executor, authorization, input/output schema, approval, timeout/retry, audit and test references; tests also enforce machine-inventory counts in the readiness report and keep external P0 gaps explicit.
 - Updated API/Auth CI to run the package/function readiness validator and to trigger on this follow-up branch. Exact-SHA CI for the follow-up branch is pending until its next commit completes.
 - PR #128 remains open Draft but is already an ancestor of PR #129; do not merge duplicate storage changes. PR #124 and #114 remain untouched.
 - Release decision remains `CODE_CI_READY_FOR_REVIEW — NOT_READY_FOR_PRODUCTION`. The merge does not close hosted durability/RPO-RTO, live OAuth/two-tenant staging, deployed Windows Agent, complete installer rollback/signature, production telemetry or full user-journey gates.
+
+
+## Source-backed partial function contracts — 2026-11-29
+
+- Added PARTIAL source maps for `projects.files/workspace.list` and `knowledge.search`. The V2 handlers require a signed session but do not enforce per-owner workspace scope at the storage/query boundary. These routes remain disabled in the Function Inspector until tenant isolation is implemented and tested.
+- Added a PARTIAL source map for `api.management/api_key.lifecycle`. Existing owner-only routes support list/get/create/rotate/revoke, scope-to-entitlement validation, one-time raw-secret return and digest-only key storage. However, credential digest storage and management metadata/audit are separate persistence writes; a cross-store failure can leave partial state. No Inspector mutation control is exposed until atomic transaction/recovery semantics are implemented.
+- Added an end-to-end ManagementHTTP service test for API-key owner authorization, create/list/get, one-time secret handling, rotate and revoke. The test verifies list/get do not return raw secrets and that rotation/revocation invalidate old credentials.
+- The machine inventory now contains 18 packages / 76 declared functions / 14 verified bindings / 3 source-backed PARTIAL bindings / 59 functions with no verified executor binding. No counts were inflated by treating partial routes as executable.
+- Added regression tests that prevent unscoped workspace routes and non-atomic API-key lifecycle from being presented as executable.
