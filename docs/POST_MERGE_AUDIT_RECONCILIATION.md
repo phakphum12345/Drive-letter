@@ -65,6 +65,8 @@ Hosted-runner installer and service checks are component evidence only. Disposab
 
 ## Current mainline audit — 2026-11-29 (PR #132)
 
+This current snapshot supersedes older chronological notes in this file that describe PR #128 as open, PR #124 as untouched, or a prior main SHA as current.
+
 - Canonical repository: `phakphum12345/Drive-letter`.
 - Current `main` SHA: `3310539822cce3f112088a5082cefb36ea9aa09f`.
 - Latest merged change: PR [#132 — Clarify Cloud storage readiness and provider setup](https://github.com/phakphum12345/Drive-letter/pull/132).
