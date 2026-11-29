@@ -57,6 +57,12 @@ class PackageControlHttpTests(unittest.TestCase):
         self.assertIn("NOT_BOUND", script)
         self.assertIn("binding.route", script)
         self.assertIn("Function-level test evidence", script)
+        self.assertIn("READ_ONLY_EXECUTORS", script)
+        self.assertIn("runReadOnlyFunction", script)
+        self.assertIn('credentials:"same-origin"', script)
+        self.assertIn('method:"GET"', script)
+        self.assertIn('"[REDACTED]"', script)
+        self.assertIn("function-result", script)
 
 
 if __name__ == "__main__":
