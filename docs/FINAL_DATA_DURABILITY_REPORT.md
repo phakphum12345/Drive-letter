@@ -20,7 +20,11 @@
 
 PR #129 merged to `main` as `3faca55e0afd017c7970c576339d0af3b16ae977`. The reviewed PR head had 43 successful workflow runs and 99 successful / 4 conditionally skipped check runs.
 
-## Cross-store lifecycle boundary\n\nAPI-key digests are persisted in `JsonAPIKeyStore`, while application/key metadata and audit events are persisted in `JsonManagementStore`. Create/rotate/revoke operations span these stores without a coordinated atomic transaction or recovery outbox. API-key lifecycle is therefore source-backed PARTIAL, not a durable atomic credential workflow. Workspace/knowledge routes also remain non-executable until owner-scoped storage access is enforced.\n\n## Evidence
+## Cross-store lifecycle boundary
+
+API-key digests are persisted in `JsonAPIKeyStore`, while application/key metadata and audit events are persisted in `JsonManagementStore`. Create/rotate/revoke operations span these stores without a coordinated atomic transaction or recovery outbox. API-key lifecycle is therefore source-backed PARTIAL, not a durable atomic credential workflow. Workspace/knowledge routes also remain non-executable until owner-scoped storage access is enforced.
+
+## Evidence
 
 - Cloud Local API Container #46262387367 on SHA `fb3b7812be64b2e5e7ca7bfe7bb119af9095aff6`: 53 HTTP tests / 5 skipped; disposable PostgreSQL integration PASS; named-volume recreation PASS.
 - V3.5 Final Gate #46262387326 on reviewed SHA `d1a6a7272f51c6dd73540c5fc20782f98f56e0de`: PASS.
