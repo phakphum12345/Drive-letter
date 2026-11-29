@@ -156,7 +156,26 @@
       "tests": [
         "tools/research_os_api"
       ],
-      "risk": "CRITICAL"
+      "risk": "CRITICAL",
+      "function_bindings": [
+        {
+          "function_id": "session.status",
+          "status": "EXECUTABLE_VERIFIED",
+          "method": "GET",
+          "route": "/v1/auth/status",
+          "executor": "ResearchOSHandler._auth_status",
+          "authorization": "Signed session cookie is verified; unauthenticated callers receive connected=false/account=null; authenticated response returns only the current user's user_id, email and role; no session token",
+          "input_schema": "No body",
+          "output_schema": "{connected:boolean,account:{user_id,email,role}|null}",
+          "approval": "Read-only current-session inspection; no session mutation",
+          "timeout_retry": "Single same-origin GET; no retry",
+          "audit": "No mutation audit required for current-session read",
+          "tests": [
+            "tools/research_os_api/test_package_control_playwright.js",
+            "tools/research_os_api/test_identity_context.py"
+          ]
+        }
+      ]
     },
     {
       "id": "projects.files",
