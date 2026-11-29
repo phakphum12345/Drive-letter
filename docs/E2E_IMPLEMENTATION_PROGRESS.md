@@ -182,3 +182,17 @@ API/Auth run #46251863947 completed successfully on SHA `ad764b04417c0c26f742194
 - V3.5 Master Final Gate run #46256760015 also completed successfully on the same SHA.
 - This closes the disposable Docker named-volume restart test only. It does not establish a durable Render/Azure staging volume, application-level artifact upload/download checksum, RPO/RTO, or production backup/restore. E2E-009 remains BLOCKED pending approved hosted staging evidence.
 - Current working branch head: 414d7dbad991565579e520952f8b0ceec67901e9. No PR was opened; main and existing PRs remain untouched.
+
+
+## Windows Local Agent lease renewal and stale-work fencing — 2026-11-29
+
+- The Local Agent previously claimed a 120-second lease but did not renew it during long-running work, even though the server already exposed an authenticated lease-renewal route.
+- The Windows Agent now renews its lease every 30 seconds while a job is executing. Transient API/network failures are retried after a short delay while the lease remains valid. HTTP 409 is treated as lease loss: local work is cancelled, and the Agent deliberately does not write a stale COMPLETED or FAILED transition. Revoked/unauthorized Agent credentials still stop the service.
+- The Cloud Local HTTP integration test now verifies that a stale lease token is rejected with HTTP 409 and the current lease token can renew successfully.
+- Exact-SHA evidence:
+  - Windows Local Agent run #46257143930 on SHA 25d994e8b603d27d5dbe537f159e2e84a6943beb: source-safety PASS; Windows .NET publish and standalone package assembly PASS.
+  - API/Auth run #46257143981 on the same SHA: Python API/OTP job #141328239942 PASS, 508 tests / 4 skipped; Chromium E2E and Windows launcher syntax PASS. Owner Special Flutter validation was still running at the last poll and is not claimed green here.
+  - Cloud Local API Container run #46257205772 on SHA d60edc1aa738d03d64994a028552c8a897faa081: PostgreSQL integration, production container build/smoke, and disposable named-volume recreate all PASS.
+  - V3.5 Master Final Gate #46257205767 PASS on SHA d60edc1aa738d03d64994a028552c8a897faa081.
+- The Windows service has not yet been installed and exercised against a disposable staging API through real enrollment, long-running job renewal, network partition/reconnect, service restart, and checkpoint recovery. E2E-010 remains BLOCKED; CI build success is not a deployed Agent E2E claim.
+- Current working branch head at this evidence update: d60edc1aa738d03d64994a028552c8a897faa081. No PR was opened.
