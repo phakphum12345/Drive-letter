@@ -31,7 +31,7 @@ def _configured(name:str)->ProviderStatus:
  key_ok=bool(os.getenv(p["key"]) or (name=="gemini" and os.getenv("GEMINI_API_KEY")))
  endpoint_ok=bool(os.getenv(p["endpoint"])) or name in {"openai","gemini"}
  model_ok=bool(os.getenv(p["model"]))
- if key_ok and model_ok: state="CONNECTED"
+ if key_ok and model_ok: state="CONFIGURED"
  elif key_ok or model_ok: state="DEGRADED"
  else: state="NOT_CONNECTED"
  fallback_ready=key_ok and endpoint_ok and model_ok
