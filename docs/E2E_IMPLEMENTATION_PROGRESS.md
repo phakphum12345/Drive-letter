@@ -169,3 +169,16 @@ API/Auth run #46251863947 completed successfully on SHA `ad764b04417c0c26f742194
 - Last fully verified implementation SHA: 8fe472e4a92f6db6a72806fc34f294b5d9a734eb
 - main remains separate; no new PR was created. PR #124 and PR #128 remain untouched.
 - The full E2E release claim remains blocked by staging-only durability, live provider, deployed worker/Windows Agent, installer lifecycle and production observability evidence. CI PASS is not a substitute for those external acceptance gates.
+
+
+## Disposable PostgreSQL named-volume restart qualification — 2026-11-29
+
+- Added a dedicated job to .github/workflows/research-os-cloud-local-container.yml. It uses an ephemeral GitHub runner and a disposable Docker named volume only.
+- The job creates a PostgreSQL table/row, removes the original container, starts a new PostgreSQL container against the same named volume, and verifies the row survives container replacement.
+- Cloud Local API Container run #46256760035 on exact SHA 414d7dbad991565579e520952f8b0ceec67901e9 completed successfully:
+  - PostgreSQL integration job #141327004771: PASS.
+  - Production container build-and-smoke job #141327005031: PASS.
+  - Named-volume recreate job #141327005065: PASS; log contains DISPOSABLE_POSTGRES_NAMED_VOLUME_RECREATE=PASS.
+- V3.5 Master Final Gate run #46256760015 also completed successfully on the same SHA.
+- This closes the disposable Docker named-volume restart test only. It does not establish a durable Render/Azure staging volume, application-level artifact upload/download checksum, RPO/RTO, or production backup/restore. E2E-009 remains BLOCKED pending approved hosted staging evidence.
+- Current working branch head: 414d7dbad991565579e520952f8b0ceec67901e9. No PR was opened; main and existing PRs remain untouched.

@@ -75,3 +75,10 @@ retention guarantee should be inferred from filesystem or SQLite persistence.
 - **RPO/RTO:** no measured values are available from the current source-only and CI evidence. Record as UNKNOWN until measured on disposable staging infrastructure.
 
 This register intentionally does not modify runtime storage paths or migrate existing user data.
+
+
+## Disposable named-volume restart evidence (CI only)
+
+Cloud Local API Container workflow run #46256760035 on SHA 414d7dbad991565579e520952f8b0ceec67901e9 includes job #141327005065. The job starts PostgreSQL with a disposable Docker named volume, creates a probe row, removes the container, recreates a new PostgreSQL container against the same volume, and verifies the row is still present. The log reports DISPOSABLE_POSTGRES_NAMED_VOLUME_RECREATE=PASS.
+
+This validates the Docker named-volume lifecycle in an isolated GitHub runner. It does not prove that Render Free, a hosted Render disk, Azure storage, or any production/staging deployment has durable storage configured. The staging restart and artifact checksum journey remains BLOCKED until it is executed on an approved durable deployment.
