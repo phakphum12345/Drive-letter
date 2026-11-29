@@ -54,7 +54,61 @@
       "tests": [
         "tools/research_os_api/test_web_control_center.py"
       ],
-      "risk": "LOW"
+      "risk": "LOW",
+      "function_bindings": [
+        {
+          "function_id": "jobs.list",
+          "status": "EXECUTABLE_VERIFIED",
+          "method": "GET",
+          "route": "/api/v1/jobs?limit={1..100}",
+          "executor": "ResearchOSHandler.do_GET → CloudLocalHTTP.dispatch → CloudLocalHTTP._get → CloudLocalStore.list_jobs",
+          "authorization": "Authenticated Research OS session; owner_id comes only from the verified session principal; cross-owner jobs are not returned",
+          "input_schema": "Optional integer query parameter limit; default 50; store clamps to 1..100",
+          "output_schema": "{jobs: Job[], count: integer}; newest jobs first",
+          "approval": "Read-only; authenticated user session required",
+          "timeout_retry": "Single bounded read; no mutation or automatic retry",
+          "audit": "No mutation audit required; API access is session-authenticated",
+          "tests": [
+            "tools/research_os_api/test_cloud_local_http.py::test_jobs_agents_and_evidence_reads_are_authenticated_and_owner_scoped",
+            "tools/research_os_api/test_cloud_local_http.py::test_job_owner_and_actor_are_derived_from_session"
+          ]
+        },
+        {
+          "function_id": "agents.list",
+          "status": "PARTIAL",
+          "method": "GET",
+          "route": "/api/v1/agents",
+          "executor": "ResearchOSHandler.do_GET → CloudLocalHTTP.dispatch → CloudLocalHTTP._get → CloudLocalStore.list_agents",
+          "authorization": "Authenticated Research OS session; owner_id comes only from the verified session principal",
+          "input_schema": "No query parameters",
+          "output_schema": "{agents: Agent[], count: integer}",
+          "approval": "Read-only; authenticated user session required",
+          "timeout_retry": "Single read; pagination and explicit upper bound remain unimplemented",
+          "audit": "No mutation audit required; API access is session-authenticated",
+          "tests": [
+            "tools/research_os_api/test_cloud_local_http.py::test_jobs_agents_and_evidence_reads_are_authenticated_and_owner_scoped",
+            "tools/research_os_api/test_cloud_local_http.py::test_agent_enrollment_heartbeat_claim_and_lease_transition"
+          ]
+        },
+        {
+          "function_id": "evidence.read",
+          "status": "PARTIAL",
+          "method": "GET",
+          "route": "/api/v1/jobs/{job_id}/evidence",
+          "executor": "ResearchOSHandler.do_GET → CloudLocalHTTP.dispatch → CloudLocalHTTP._get → CloudLocalStore.list_evidence",
+          "authorization": "Authenticated Research OS session; job existence is checked in the same owner scope; foreign job returns 404",
+          "input_schema": "job_id path parameter",
+          "output_schema": "{evidence: Evidence[], count: integer}",
+          "approval": "Read-only; authenticated user session required",
+          "timeout_retry": "Single read; pagination and retention filtering remain unimplemented",
+          "audit": "Evidence records are append-only; retrieval does not mutate evidence",
+          "tests": [
+            "tools/research_os_api/test_cloud_local_http.py::test_jobs_agents_and_evidence_reads_are_authenticated_and_owner_scoped",
+            "tools/research_os_api/test_cloud_local_http.py::test_job_owner_and_actor_are_derived_from_session",
+            "tools/research_os_api/test_cloud_local_http.py::test_agent_evidence_is_server_scoped_and_append_only"
+          ]
+        }
+      ]
     },
     {
       "id": "flutter.native_control",
