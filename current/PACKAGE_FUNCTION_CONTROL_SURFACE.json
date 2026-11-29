@@ -519,7 +519,26 @@
       "tests": [
         "tools/research_os_api"
       ],
-      "risk": "HIGH"
+      "risk": "HIGH",
+      "function_bindings": [
+        {
+          "function_id": "audit.query",
+          "status": "EXECUTABLE_VERIFIED",
+          "method": "GET",
+          "route": "/v1/control-center/audits?limit={1..100}",
+          "executor": "ResearchOSHandler.do_GET → list_control_center_audits",
+          "authorization": "Verified signed session; records are filtered by principal user_id; unauthenticated requests return 401",
+          "input_schema": "Optional limit query parameter, clamped by audit store",
+          "output_schema": "{audits:AuditRecord[],count:number,persisted:boolean,authority:observation_only}",
+          "approval": "Read-only owner-scoped audit inspection",
+          "timeout_retry": "Single same-origin GET; no retry",
+          "audit": "Read-only audit query; no new audit record",
+          "tests": [
+            "tools/research_os_api/test_package_control_playwright.js",
+            "tools/research_os_api/test_control_center_audit_store.py"
+          ]
+        }
+      ]
     },
     {
       "id": "observability",
