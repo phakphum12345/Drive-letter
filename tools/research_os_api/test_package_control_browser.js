@@ -132,6 +132,30 @@ const packagePayload = {
       audit: "read only",
       tests: ["test_provider_status"]
     }]
+  }, {
+    id: "observability",
+    name: "Observability",
+    surface: "api",
+    page_status: "EXISTING_PARTIAL",
+    function_status: "PARTIAL",
+    authority: "Research OS API",
+    functions: ["health.read", "metrics.read"],
+    gaps: ["traces", "alert delivery", "durable metrics retention"],
+    tests: [],
+    function_bindings: [{
+      function_id: "metrics.read",
+      status: "EXECUTABLE_VERIFIED",
+      method: "GET",
+      route: "/v1/observability/metrics",
+      executor: "owner-only process metrics endpoint",
+      authorization: "signed owner session required",
+      input_schema: "none",
+      output_schema: "process-local request counters and uptime",
+      approval: "read only",
+      timeout_retry: "single bounded request",
+      audit: "structured request event",
+      tests: ["test_metrics_endpoint_requires_owner_and_exposes_redacted_process_metrics"]
+    }]
   }]
 };
 let apiMode = "success";
@@ -327,6 +351,27 @@ const tick = () => new Promise(resolve => setImmediate(resolve));
   assert.equal(calls.at(-1).options.credentials, "same-origin");
   assert.match(providerOutput.textContent, /api_fallback_available/);
   assert.match(providerOutput.textContent, /false/);
+
+  const backFromProvider = walk(roots.inspector, el => el.tagName === "BUTTON" && el.textContent.includes("กลับไปยัง Package"))[0];
+  backFromProvider.click();
+  const observabilityCard = walk(roots.packageList, el => el.className === "package-card")
+    .find(el => el.textContent.includes("Observability"));
+  assert.ok(observabilityCard, "Observability package card rendered");
+  observabilityCard.click();
+  const metricsRow = walk(roots.inspector, el => el.className === "function-row")
+    .find(el => el.children[0] && el.children[0].textContent === "metrics.read");
+  assert.ok(metricsRow, "metrics.read function rendered");
+  metricsRow.click();
+  const metricsRun = walk(roots.inspector, el => el.tagName === "BUTTON" && el.textContent === "Run read-only request")[0];
+  const metricsOutput = walk(roots.inspector, el => el.className === "function-result")[0];
+  assert.ok(metricsRun && metricsOutput, "metrics read-only runner rendered");
+  metricsRun.click();
+  await tick();
+  await tick();
+  assert.equal(calls.at(-1).url, "/v1/observability/metrics");
+  assert.equal(calls.at(-1).options.method, "GET");
+  assert.equal(calls.at(-1).options.credentials, "same-origin");
+  assert.match(metricsOutput.textContent, /HTTP 200/);
   process.stdout.write("Package Control Function Runner DOM harness: PASS\n");
 })().catch(error => {
   process.stderr.write(String(error.stack || error) + "\n");

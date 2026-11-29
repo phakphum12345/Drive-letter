@@ -124,6 +124,8 @@ class PackageControlHttpTests(unittest.TestCase):
         self.assertIn("JOB_STATUS_FILTERS", script)
         self.assertIn("Filter by job status", script)
         self.assertIn("&status=", script)
+        self.assertIn("metrics.read", script)
+        self.assertIn("/v1/observability/metrics", script)
         self.assertIn('credentials:"same-origin"', script)
         self.assertIn('method:"GET"', script)
         self.assertIn('"[REDACTED]"', script)

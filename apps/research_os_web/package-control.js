@@ -6,6 +6,7 @@
     "WAITING_FOR_LOCAL_AGENT", "COMPLETED", "FAILED", "CANCELLED"
   ]);
   const READ_ONLY_EXECUTORS = {
+    "metrics.read": () => "/v1/observability/metrics",
     "jobs.list": (_jobId, status) => {
       if (!status) return "/api/v1/jobs?limit=50";
       if (!JOB_STATUS_FILTERS.has(status)) return null;
@@ -239,7 +240,7 @@
       return;
     }
     const path = buildPath(jobId,status);
-    if (!path || (!/^\/api\/v1\/(jobs|agents)(\/|\?)/.test(path) && path !== "/v1/providers" && path !== "/v1/ai/connections" && path !== "/v1/auth/status" && path !== "/v1/control-center/audits?limit=50" && path !== "/v1/projects" && path !== "/health" && path !== "/platform/v1/apis") || path.includes("..")) {
+    if (!path || (!/^\/api\/v1\/(jobs|agents)(\/|\?)/.test(path) && path !== "/v1/providers" && path !== "/v1/ai/connections" && path !== "/v1/auth/status" && path !== "/v1/control-center/audits?limit=50" && path !== "/v1/projects" && path !== "/v1/observability/metrics" && path !== "/health" && path !== "/platform/v1/apis") || path.includes("..")) {
       output.textContent = "คำขออยู่นอก allowlist";
       return;
     }

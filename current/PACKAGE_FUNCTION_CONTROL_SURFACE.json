@@ -623,14 +623,20 @@
       "function_status": "PARTIAL",
       "authority": "No production telemetry backend verified",
       "functions": [
-        "health.read"
+        "health.read",
+        "metrics.read"
       ],
       "gaps": [
-        "correlated structured logs",
-        "metrics/tracing export",
-        "alert routing and runbook validation"
+        "distributed traces and trace export",
+        "alert routing and notification delivery",
+        "durable metrics storage, retention and historical dashboards",
+        "external telemetry backend integration"
       ],
-      "tests": [],
+      "tests": [
+        "tools/research_os_api/test_v2_observability.py::test_request_metrics_normalize_routes_and_bound_cardinality",
+        "tools/research_os_api/test_observability_http.py::test_correlation_id_is_echoed_and_invalid_values_are_replaced",
+        "tools/research_os_api/test_observability_http.py::test_metrics_endpoint_requires_owner_and_exposes_redacted_process_metrics"
+      ],
       "risk": "HIGH",
       "function_bindings": [
         {
@@ -648,6 +654,23 @@
           "tests": [
             "tools/research_os_api/test_package_control_playwright.js",
             "tools/research_os_api/test_package_control_http.py"
+          ]
+        },
+        {
+          "function_id": "metrics.read",
+          "status": "EXECUTABLE_VERIFIED",
+          "method": "GET",
+          "route": "/v1/observability/metrics",
+          "executor": "ResearchOSHandler.do_GET → _resolve_friend_identity(owner_only=True) → request_metrics_snapshot",
+          "authorization": "signed Research OS owner session required; unauthenticated 401 and non-owner 403",
+          "input_schema": "no request body",
+          "output_schema": "{service, uptime_seconds, metrics:{requests_total, responses_by_status, requests_by_route, duration_ms:{total,average,max}}}",
+          "approval": "owner-only read; no mutation",
+          "timeout_retry": "single bounded same-origin GET; counters are process-local and reset on process restart",
+          "audit": "structured http.request event with correlation_id/request_id; route labels are normalized and query strings are not logged",
+          "tests": [
+            "tools/research_os_api/test_observability_http.py::test_metrics_endpoint_requires_owner_and_exposes_redacted_process_metrics",
+            "tools/research_os_api/test_v2_observability.py::test_request_metrics_normalize_routes_and_bound_cardinality"
           ]
         }
       ]
