@@ -4,7 +4,8 @@
   const READ_ONLY_EXECUTORS = {
     "jobs.list": () => "/api/v1/jobs?limit=50",
     "agents.list": () => "/api/v1/agents?limit=50",
-    "evidence.read": (jobId) => jobId ? "/api/v1/jobs/" + encodeURIComponent(jobId) + "/evidence?limit=100" : null
+    "evidence.read": (jobId) => jobId ? "/api/v1/jobs/" + encodeURIComponent(jobId) + "/evidence?limit=100" : null,
+    "job.lease.recover.preview": (jobId) => jobId ? "/api/v1/jobs/" + encodeURIComponent(jobId) + "/lease/recover/preview" : null
   };
   const labels = {
     EXECUTABLE_VERIFIED: "ตรวจสอบ Executor แล้ว",
@@ -99,7 +100,7 @@
       panel.append(node("h3","","READ-ONLY FUNCTION RUNNER"));
       panel.append(node("p","muted","เรียก API จริงด้วย Session ปัจจุบัน เฉพาะ GET ที่ระบุ allowlist ไม่มีการแก้ไขข้อมูล"));
       let jobInput = null;
-      if (functionId === "evidence.read") {
+      if (functionId === "evidence.read" || functionId === "job.lease.recover.preview") {
         jobInput = document.createElement("input");
         jobInput.type = "text";
         jobInput.autocomplete = "off";
