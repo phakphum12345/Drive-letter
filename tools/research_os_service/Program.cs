@@ -30,11 +30,11 @@ sealed class ResearchOsApiWorker : BackgroundService
             ?? Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.CommonApplicationData), "ResearchOS");
         var pythonExe = ResolvePython(repoRoot);
         var apiDir = Path.Combine(repoRoot, "tools", "research_os_api");
-        var serverPath = Path.Combine(apiDir, "server.py");
+        var serverPath = Path.Combine(apiDir, "render_server.py");
 
         if (!File.Exists(serverPath))
         {
-            throw new FileNotFoundException("Research OS API entrypoint not found", serverPath);
+            throw new FileNotFoundException("Research OS V2 API gateway entrypoint not found", serverPath);
         }
 
         Directory.CreateDirectory(dataDir);
@@ -65,6 +65,13 @@ sealed class ResearchOsApiWorker : BackgroundService
             RedirectStandardError = true,
         };
 
+        startInfo.Environment["RESEARCH_OS_REPO_ROOT"] = repoRoot;
+        startInfo.Environment["PYTHONPATH"] = string.Join(
+            Path.PathSeparator,
+            repoRoot,
+            apiDir,
+            Path.Combine(repoRoot, "tools", "research_curator"),
+            Path.Combine(repoRoot, "owner_special"));
         startInfo.Environment["RESEARCH_OS_DATA_DIR"] = dataDir;
         startInfo.Environment["RESEARCH_OS_CONVERSATION_STORE"] = Path.Combine(dataDir, "sessions", "conversations.json");
         startInfo.Environment["RESEARCH_OS_API_HOST"] = Environment.GetEnvironmentVariable("RESEARCH_OS_API_HOST") ?? "127.0.0.1";
@@ -297,7 +304,7 @@ sealed class ResearchOsApiWorker : BackgroundService
         // so the self-contained service never resolves to the Windows Program
         // Files parent or another stale development path.
         var packagedRoot = Path.GetFullPath(Path.Combine(AppContext.BaseDirectory, ".."));
-        var packagedEntrypoint = Path.Combine(packagedRoot, "tools", "research_os_api", "server.py");
+        var packagedEntrypoint = Path.Combine(packagedRoot, "tools", "research_os_api", "render_server.py");
         if (File.Exists(packagedEntrypoint))
         {
             return packagedRoot;
@@ -307,7 +314,7 @@ sealed class ResearchOsApiWorker : BackgroundService
         if (!string.IsNullOrWhiteSpace(configured))
         {
             var configuredRoot = Path.GetFullPath(configured);
-            var configuredEntrypoint = Path.Combine(configuredRoot, "tools", "research_os_api", "server.py");
+            var configuredEntrypoint = Path.Combine(configuredRoot, "tools", "research_os_api", "render_server.py");
             if (Directory.Exists(configuredRoot) && File.Exists(configuredEntrypoint))
             {
                 return configuredRoot;
@@ -315,7 +322,7 @@ sealed class ResearchOsApiWorker : BackgroundService
         }
 
         throw new InvalidOperationException(
-            $"Research OS packaged root could not be resolved from {AppContext.BaseDirectory} and RESEARCH_OS_REPO_ROOT does not contain the API entrypoint.");
+            $"Research OS packaged root could not be resolved from {AppContext.BaseDirectory} and RESEARCH_OS_REPO_ROOT does not contain render_server.py.");
     }
 
     private static string ResolvePython(string repoRoot)
