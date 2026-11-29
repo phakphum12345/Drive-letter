@@ -9,6 +9,13 @@ on:
       - "tools/research_os_api/v2_server.py"
       - "tools/research_os_api/test_v2_server.py"
       - ".github/workflows/research-os-workspace-owner-isolation.yml"
+      - "current/PACKAGE_FUNCTION_CONTROL_SURFACE.json"
+      - "tools/test_package_function_control_surface.py"
+      - "docs/PACKAGE_FUNCTION_CONTROL_SURFACE.md"
+      - "docs/E2E_TEST_CATALOG.md"
+      - "docs/E2E_IMPLEMENTATION_PROGRESS.md"
+      - "docs/FINAL_E2E_RELEASE_READINESS_REPORT.md"
+      - "docs/FINAL_REMAINING_GAP_REGISTER.md"
   pull_request:
     branches: [main]
     paths:
@@ -17,6 +24,13 @@ on:
       - "tools/research_os_api/v2_server.py"
       - "tools/research_os_api/test_v2_server.py"
       - ".github/workflows/research-os-workspace-owner-isolation.yml"
+      - "current/PACKAGE_FUNCTION_CONTROL_SURFACE.json"
+      - "tools/test_package_function_control_surface.py"
+      - "docs/PACKAGE_FUNCTION_CONTROL_SURFACE.md"
+      - "docs/E2E_TEST_CATALOG.md"
+      - "docs/E2E_IMPLEMENTATION_PROGRESS.md"
+      - "docs/FINAL_E2E_RELEASE_READINESS_REPORT.md"
+      - "docs/FINAL_REMAINING_GAP_REGISTER.md"
 
 permissions:
   contents: read
