@@ -150,7 +150,7 @@ class CloudLocalHTTPTests(unittest.TestCase):
             status, appended = self.request(
                 "POST", "/api/v1/evidence", agent_headers,
                 {"job_id": job["job_id"], "stage_id": "stage-page",
-                 "event_type": f"job.stage_{index}", "result": "INFO"},
+                 "event_type": "job.started", "result": "INFO"},
             )
             self.assertEqual(201, status, appended)
 
