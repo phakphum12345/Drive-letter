@@ -24,7 +24,7 @@ The consolidated implementation has passing exact-head repository CI and passing
 - Local-first Ollama and explicit one-request-consent Gemini fallback; no silent cloud transfer.
 - Package/function inventory and Function Inspector with allowlisted reads, owner scope, redaction, pagination, bounded output, Chromium E2E and lockout for unbound functions.
 
-Inventory: **18 packages, 76 declared functions, 16 verified executor bindings, 1 source-backed partial binding, and 59 functions without verified executor bindings**. Remaining functions are partial/unknown/blocked; no UI-only or fake executor is treated as a working server action.
+Inventory: **18 packages, 76 declared functions, 14 verified executor bindings**. Remaining functions are partial/unknown/blocked; no UI-only or fake executor is treated as a working server action.
 
 ## Exact PR-head CI
 
@@ -57,9 +57,9 @@ PR #129 was merged into main as commit `3faca55e0afd017c7970c576339d0af3b16ae977
 
 ## Package and function inventory reconciliation — 2026-11-29
 
-The machine-readable inventory describes **18 packages and 76 declared functions**. **16 functions across 8 packages have verified executor bindings**, with **1 source-backed partial binding** and **59 functions have no verified executor binding**. All 60 non-verified functions remain non-executable in the Function Inspector. The inventory is a capability map, not a claim that every declared function is implemented.
+The machine-readable inventory describes **18 packages and 76 declared functions**. **14 functions across 8 packages have verified executor bindings**, with **3 source-backed partial bindings** and **59 functions have no verified executor binding**. All 62 non-verified functions remain non-executable in the Function Inspector. The inventory is a capability map, not a claim that every declared function is implemented.
 
-API-key lifecycle remains PARTIAL because credential digest storage and management metadata/audit are separate persistence writes without coordinated atomicity. Workspace list/search now have verified owner-scoped GET executors, correlated content-free access events, and read-only Function Inspector runners. Runtime log retention/central collection, approved legacy owner mapping, and durable staging/UI acceptance remain open. Production remains **NOT_READY_FOR_PRODUCTION** until the approved external acceptance gates in this report are closed.
+API-key lifecycle remains PARTIAL because credential digest storage and management metadata/audit are separate persistence writes without coordinated atomicity. Workspace list/search remain PARTIAL until per-owner storage scope is enforced. Production remains **NOT_READY_FOR_PRODUCTION** until the approved external acceptance gates in this report are closed.
 
 
 ## Current mainline audit — 2026-11-29 (PR #132)

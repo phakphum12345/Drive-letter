@@ -98,7 +98,7 @@ class PackageFunctionControlSurfaceTests(unittest.TestCase):
             report,
             rf"{binding_count} functions? across \d+ packages? have verified executor bindings",
         )
-        self.assertRegex(report, rf"{partial_count} source-backed partial bindings")
+        self.assertRegex(report, rf"{partial_count} source-backed partial bindings?")
         self.assertRegex(report, rf"{unbound_count} functions have no verified executor binding")
         self.assertIn("NOT_READY_FOR_PRODUCTION", report)
         self.assertNotIn("FULL_E2E_PASS", report)
