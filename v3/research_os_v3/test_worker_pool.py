@@ -69,16 +69,25 @@ class WorkerPoolTests(unittest.TestCase):
             db.commit()
 
         completed = []
+        stale_rejections = []
+
+        def recover_and_probe_stale_lease(delivery):
+            try:
+                self.delivery.ack("d1", first_claims[0].lease_id)
+            except EventDeliveryOwnershipError:
+                stale_rejections.append(True)
+            completed.append(delivery.event_id)
+
         second_result = StatelessWorkerPool(
-            self.delivery, concurrency=1, handler=lambda delivery: completed.append(delivery.event_id),
+            self.delivery, concurrency=1, handler=recover_and_probe_stale_lease,
             worker_prefix="recovered",
         ).run_once(["d1"])
         self.assertEqual("acked", second_result[0].status)
         self.assertEqual(["e1"], completed)
+        self.assertEqual([True], stale_rejections, "old lease cannot ACK while the new lease is active")
         self.assertEqual("acked", self.delivery.get_delivery("d1").status)
-
-        with self.assertRaises(EventDeliveryOwnershipError):
-            self.delivery.ack("d1", first_claims[0].lease_id)
+        # Once the delivery is already ACKed, repeated ACKs are intentionally idempotent.
+        self.delivery.ack("d1", first_claims[0].lease_id)
 
     def test_duplicate_ack_is_harmless(self) -> None:
         seen = []
