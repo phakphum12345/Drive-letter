@@ -1,6 +1,8 @@
 from __future__ import annotations
 
 import json
+import shutil
+import subprocess
 import sys
 import threading
 import unittest
@@ -41,6 +43,20 @@ class PackageControlHttpTests(unittest.TestCase):
         for package in payload["packages"]:
             self.assertNotIn("api_secret", package)
             self.assertNotIn("client_secret", package)
+
+    def test_package_control_script_passes_node_syntax_check(self):
+        node = shutil.which("node")
+        if not node:
+            self.skipTest("Node.js is not installed in this test environment")
+        script = API_ROOT.parents[1] / "apps" / "research_os_web" / "package-control.js"
+        result = subprocess.run(
+            [node, "--check", str(script)],
+            capture_output=True,
+            text=True,
+            timeout=15,
+            check=False,
+        )
+        self.assertEqual(0, result.returncode, result.stdout + result.stderr)
 
     def test_package_control_page_and_script_are_served(self):
         with urlopen(self.base + "/packages", timeout=3) as response:
