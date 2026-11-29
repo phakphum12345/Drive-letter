@@ -42,3 +42,5 @@ API-key digests are persisted in `JsonAPIKeyStore`, while application/key metada
 ## Conclusion
 
 Disposable PostgreSQL and backup integrity tests pass, but hosted durability and recovery objectives remain UNKNOWN/BLOCKED. Do not advertise durable production storage, measured RPO/RTO, or complete disaster recovery.
+
+- Follow-up API/Auth #46266153987 on SHA `793602eb1314f90f8e88339c744d66a0c2326540`: PASS; the API-key lifecycle HTTP integration test covers owner authorization, secret-safe list/get, rotation and revocation. The test does not close the documented cross-store atomicity gap.
