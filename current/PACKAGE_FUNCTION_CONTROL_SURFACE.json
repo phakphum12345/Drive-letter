@@ -360,7 +360,8 @@
         "queue.retry",
         "queue.dead_letter",
         "queue.recover",
-        "job.lease.recover"
+        "job.lease.recover",
+        "job.lease.recover.preview"
       ],
       "gaps": [
         "cross-runtime durable dispatch",
@@ -380,14 +381,32 @@
           "route": "/api/v1/jobs/{job_id}/lease/recover",
           "executor": "CloudLocalHTTP._post → CloudLocalStore.recover_expired_lease",
           "authorization": "Authenticated Research OS session; owner_id is derived from the verified principal; foreign jobs return 404",
-          "input_schema": "Empty JSON object; job_id is a path parameter",
+          "input_schema": "JSON object: confirm must be true and lease_fingerprint must match the latest preview SHA-256 fingerprint",
           "output_schema": "job, recovery_audit_appended, automatic_retry=false, recovery_state=MANUAL_REVIEW_REQUIRED",
-          "approval": "Explicit user-initiated request; no background recovery or automatic replay",
-          "timeout_retry": "One atomic transaction; repeated recovery returns 409; retry is intentionally suppressed to avoid duplicate side effects",
+          "approval": "Explicit user confirmation is required after a fresh owner-scoped GET preview; the preview fingerprint is checked atomically against the current lease; no automatic retry",
+          "timeout_retry": "Single atomic transaction with expected lease fingerprint; stale preview returns 409; repeated recovery cannot apply twice",
           "audit": "cloud_local_recovery_audit record is inserted in the same transaction as the FAILED state transition",
           "tests": [
             "tools/research_os_api/test_cloud_local_http.py::test_expired_agent_lease_is_explicitly_failed_and_audited_without_retry",
-            "tools/research_os_api/test_cloud_local_http.py::test_active_lease_cannot_be_recovered_early"
+            "tools/research_os_api/test_cloud_local_http.py::test_active_lease_cannot_be_recovered_early",
+            "tools/research_os_api/test_cloud_local_http.py::test_expired_agent_lease_is_explicitly_failed_and_audited_without_retry"
+          ]
+        },
+        {
+          "function_id": "job.lease.recover.preview",
+          "status": "EXECUTABLE_VERIFIED",
+          "method": "GET",
+          "route": "/api/v1/jobs/{job_id}/lease/recover/preview",
+          "executor": "CloudLocalHTTP._get → CloudLocalStore.preview_expired_lease_recovery",
+          "authorization": "Authenticated Research OS session; owner_id comes only from verified principal; foreign job returns 404",
+          "input_schema": "job_id path parameter; no body; returns only status, expiry, eligibility, and SHA-256 lease fingerprint",
+          "output_schema": "{preview:{job_id,eligible,current_status,lease_expires_at,lease_fingerprint,proposed_status,recovery_state,automatic_retry}}",
+          "approval": "Read-only preview; no state transition, no audit mutation, no automatic retry",
+          "timeout_retry": "Single transactional read; fingerprint binds the later explicit confirmation to the exact current lease",
+          "audit": "No mutation audit; final confirmation appends job.lease_expired audit atomically with FAILED transition",
+          "tests": [
+            "tools/research_os_api/test_cloud_local_http.py::test_expired_agent_lease_is_explicitly_failed_and_audited_without_retry",
+            "tools/research_os_api/test_cloud_local_http.py::test_active_lease_cannot_be_recovered_without_expired_preview"
           ]
         }
       ]
