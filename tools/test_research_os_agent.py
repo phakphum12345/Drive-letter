@@ -68,7 +68,7 @@ class ResearchOSLocalAgentSafetyTests(unittest.TestCase):
         self.assertIn("agent_io_transient", PROGRAM)
         self.assertIn("agent_permanent_failure", PROGRAM)
         self.assertIn("failure.Retryable", PROGRAM)
-        self.assertIn("retryable = retryable", PROGRAM)
+        self.assertIn("                retryable,", PROGRAM)
         self.assertIn("failure_code = failureCode", PROGRAM)
 
 
