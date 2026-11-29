@@ -39,6 +39,24 @@ class CloudLocalStoreTests(unittest.TestCase):
             os_name="Windows", os_version="11", agent_version="1.0.0",
         )
 
+    def test_cloud_mode_fails_closed_without_postgresql(self):
+        import os
+        from unittest.mock import patch
+
+        with patch.dict(os.environ, {"RESEARCH_OS_RUNTIME_MODE": "cloud"}, clear=False):
+            with self.assertRaisesRegex(RuntimeError, "must point to PostgreSQL"):
+                CloudLocalStore(sqlite_path=Path(self.temp.name) / "cloud.sqlite3")
+
+    def test_local_mode_keeps_sqlite_available_without_postgresql(self):
+        import os
+        from unittest.mock import patch
+
+        with patch.dict(os.environ, {"RESEARCH_OS_RUNTIME_MODE": "local"}, clear=False):
+            local = CloudLocalStore(sqlite_path=Path(self.temp.name) / "local.sqlite3")
+            self.assertEqual("sqlite", local.backend)
+            self.assertTrue(local.check_ready())
+            local.close()
+
     def test_sqlite_schema_is_versioned_and_readiness_is_available(self):
         self.assertEqual(self.store.schema_version(), 1)
         self.assertTrue(self.store.check_ready())
