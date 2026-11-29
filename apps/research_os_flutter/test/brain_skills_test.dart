@@ -4,12 +4,13 @@ import 'package:research_os_flutter/src/api/research_os_api_client.dart';
 import 'package:research_os_flutter/src/features/brain_skills/brain_skills_page.dart';
 
 class _BrainTestClient extends ResearchOSApiClient {
-  _BrainTestClient({this.deniedStatusCode = 200})
+  _BrainTestClient({this.deniedStatusCode = 200, this.includeMetrics = true})
       : super(
           baseUrl: 'http://127.0.0.1:8787',
         );
 
   final int deniedStatusCode;
+  final bool includeMetrics;
 
   @override
   Future<Map<String, dynamic>> getFriendArchitecture() async {
@@ -20,13 +21,13 @@ class _BrainTestClient extends ResearchOSApiClient {
       );
     }
     return <String, dynamic>{
-      'brain_profiles': <String, dynamic>{
+      if (includeMetrics) 'brain_profiles': <String, dynamic>{
         '1^3': 1,
         '3^3': 27,
         '6^3': 216,
         '6^6': 46656,
       },
-      'providers': <String>['local', 'cloud'],
+      if (includeMetrics) 'providers': <String>['local', 'cloud'],
       'skill_catalog': <Map<String, dynamic>>[
         <String, dynamic>{
           'name': 'application_development',
@@ -66,6 +67,23 @@ void main() {
     expect(find.text('analysis'), findsOneWidget);
     expect(find.text('ROS-APP-DEV-001\nv1.0.0'), findsOneWidget);
     expect(find.textContaining('does not activate Skills'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('Brain Skills page does not invent metrics when runtime fields are absent', (tester) async {
+    await tester.pumpWidget(
+      MaterialApp(
+        home: BrainSkillsPage(
+          apiClient: _BrainTestClient(includeMetrics: false),
+        ),
+      ),
+    );
+
+    await tester.pumpAndSettle();
+
+    expect(find.text('Unavailable'), findsNWidgets(2));
+    expect(find.text('2'), findsOneWidget);
+    expect(find.text('application_development'), findsOneWidget);
     expect(tester.takeException(), isNull);
   });
 
