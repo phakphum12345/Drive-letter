@@ -90,3 +90,11 @@ No production database or volume provisioning, no paid infrastructure, no produc
 - E2E-024 and E2E-025 are now PASS for that exact SHA and isolated Chromium environment. This does not establish production/staging behavior.
 - Windows dynamic endpoint launcher syntax and Python API/OTP contract tests also passed in run #46251596392. Owner Special Flutter analyze/tests were still in progress at the last poll; the overall workflow must not be labeled green until that job completes.
 - V3.5 Master Final Gate run #46251596386 was cancelled after a newer branch update; a fresh final-gate result is still required for the current branch head.
+
+
+## Tenant-boundary continuation — user mutation matrix
+
+- Added `test_foreign_owner_cannot_mutate_job_checkpoint_evidence_or_agent` to `tools/research_os_api/test_cloud_local_http.py`.
+- The synthetic second principal attempts evidence resolution/recovery, checkpoint resume, job cancellation and Agent revocation against another owner's records. Each request must return 404 to avoid resource disclosure; the same requests without a verified session must return 401.
+- The test verifies the legitimate owner's Job remains RUNNING, the checkpoint remains present, and the original Agent remains ACTIVE after all foreign attempts.
+- The test is committed on the working branch; exact-SHA API/Auth and final-gate evidence is pending. This extends the source-level tenant matrix but does not replace deployed staging tests with two independently provisioned tenants.
