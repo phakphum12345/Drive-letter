@@ -290,8 +290,33 @@ class CloudLocalHTTPTests(unittest.TestCase):
             lease_token = claim["job"]["lease_token"]
 
         with patch.object(cloud_local_store_module, "_now", return_value=base + timedelta(seconds=61)):
-            status, result = self.request(
+            preview_status, preview_result = self.request(
+                "GET", f"/api/v1/jobs/{job['job_id']}/lease/recover/preview", self.user_headers
+            )
+            self.assertEqual(200, preview_status, preview_result)
+            preview = preview_result["preview"]
+            self.assertTrue(preview["eligible"])
+            self.assertEqual("ASSIGNED", preview["current_status"])
+            self.assertEqual("FAILED", preview["proposed_status"])
+            self.assertFalse(preview["automatic_retry"])
+            fingerprint = preview["lease_fingerprint"]
+            self.assertEqual(64, len(fingerprint))
+
+            status, missing_confirmation = self.request(
                 "POST", f"/api/v1/jobs/{job['job_id']}/lease/recover", self.user_headers, {}
+            )
+            self.assertEqual(400, status)
+            self.assertEqual("explicit_preview_confirmation_required", missing_confirmation["error"])
+
+            status, invalid_fingerprint = self.request(
+                "POST", f"/api/v1/jobs/{job['job_id']}/lease/recover", self.user_headers,
+                {"confirm": True, "lease_fingerprint": "not-a-fingerprint"},
+            )
+            self.assertEqual(400, status)
+
+            status, result = self.request(
+                "POST", f"/api/v1/jobs/{job['job_id']}/lease/recover", self.user_headers,
+                {"confirm": True, "lease_fingerprint": fingerprint},
             )
             self.assertEqual(200, status, result)
             self.assertEqual("FAILED", result["job"]["status"])
@@ -302,13 +327,15 @@ class CloudLocalHTTPTests(unittest.TestCase):
             self.assertIsNone(result["job"]["lease_expires_at"])
 
             status, repeated = self.request(
-                "POST", f"/api/v1/jobs/{job['job_id']}/lease/recover", self.user_headers, {}
+                "POST", f"/api/v1/jobs/{job['job_id']}/lease/recover", self.user_headers,
+                {"confirm": True, "lease_fingerprint": fingerprint},
             )
             self.assertEqual(409, status)
-            self.assertEqual("lease_not_expired_or_job_not_recoverable", repeated["error"])
+            self.assertEqual("lease_preview_stale_or_job_not_recoverable", repeated["error"])
 
             status, foreign = self.request(
-                "POST", f"/api/v1/jobs/{job['job_id']}/lease/recover", {"X-Test-User": "user-b"}, {}
+                "POST", f"/api/v1/jobs/{job['job_id']}/lease/recover", {"X-Test-User": "user-b"},
+                {"confirm": True, "lease_fingerprint": fingerprint},
             )
             self.assertEqual(404, status)
             self.assertEqual("job_not_found", foreign["error"])
@@ -325,17 +352,25 @@ class CloudLocalHTTPTests(unittest.TestCase):
         self.assertEqual("MANUAL_REVIEW_REQUIRED", audits[0]["decision"])
         self.assertFalse(audits[0]["automatic_retry"])
 
-    def test_active_lease_cannot_be_recovered_early(self):
+    def test_active_lease_cannot_be_recovered_without_expired_preview(self):
         agent, agent_headers = self.enroll_agent()
         job = self.create_local_job()
         status, claim = self.request("POST", "/api/v1/agents/claim", agent_headers, {})
         self.assertEqual(200, status, claim)
+        status, preview = self.request(
+            "GET", f"/api/v1/jobs/{job['job_id']}/lease/recover/preview", self.user_headers
+        )
+        self.assertEqual(200, status, preview)
+        self.assertFalse(preview["preview"]["eligible"])
+        self.assertIsNone(preview["preview"]["lease_fingerprint"])
         status, result = self.request(
-            "POST", f"/api/v1/jobs/{job['job_id']}/lease/recover", self.user_headers, {}
+            "POST", f"/api/v1/jobs/{job['job_id']}/lease/recover", self.user_headers,
+            {"confirm": True, "lease_fingerprint": "a" * 64},
         )
         self.assertEqual(409, status)
-        self.assertEqual("lease_not_expired_or_job_not_recoverable", result["error"])
+        self.assertEqual("lease_preview_stale_or_job_not_recoverable", result["error"])
         self.assertEqual("ASSIGNED", self.store.get_job("user-a", job["job_id"])["status"])
+
 
     def test_agent_without_repository_inspect_cannot_claim_repo_audit(self):
         self.create_local_job()
