@@ -34,24 +34,25 @@
 23. Updated E2E-021 to include Function Runner, secret-redaction, lease preview, and explicit confirmation acceptance criteria; full browser execution remains UNKNOWN until the new Chromium CI job completes successfully.
 24. Added E2E-022 and E2E-023 for tenant identity-context isolation and OAuth pending-state expiry/capacity behavior.
 25. Added a real Chromium/Playwright browser journey that starts an isolated local API, signs in with a synthetic session, exercises package filtering, reads owner-scoped jobs, verifies lease preview errors, completes a mocked preview-confirm interaction, and ensures unbound functions expose no controls.
-26. Added a dedicated pinned-Playwright CI job to the API/Auth workflow; the first run is pending and must pass before browser E2E is considered verified.
+26. Added a dedicated pinned-Playwright CI job to the API/Auth workflow; Chromium E2E passed on SHA `3dd7600` (run #46248008850, job #141299497740). The first attempt exposed Playwright 1.56.1 incompatibility with ubuntu-latest resolving to Ubuntu 26.04; pinned to Ubuntu 24.04. A subsequent browser run exposed an ambiguous function-row locator; changed to an exact Function ID locator and reran successfully.
 27. Updated the roadmap to record the no-new-PR implementation mode.
 
 ## Exact CI evidence observed
 
 | Workflow run | Tested SHA | Observed result |
 |---|---|---|
-| V3.5 Master Final Gate #46247284165 | `f26b9821770118ca928d7ed37a867102ffdc098b` | PASS — architecture, security boundary, production-readiness evidence, code generation, external tools, source integrity, API/contracts, E2E and release validation |
+| V3.5 Master Final Gate #46248008913 | `3dd760057e11b6788dbfd26f0b61b4149646971b` | PASS — architecture, security boundary, production-readiness evidence, code generation, external tools, source integrity, API/contracts, E2E and release validation |
+| Package Control Chromium E2E #46248008850 / job #141299497740 | `3dd760057e11b6788dbfd26f0b61b4149646971b` | PASS — real Chromium page load, package filtering, authenticated owner-scoped jobs.list, real lease preview 404, mocked eligible preview + explicit confirmation POST, and UNKNOWN-function execution lockout |
+| API/Auth Python job #141299497554 within run #46248008850 | `3dd760057e11b6788dbfd26f0b61b4149646971b` | PASS — 500 Python API/OTP tests, 2 skipped |
+| Windows launcher syntax job #141299497793 within run #46248008850 | `3dd760057e11b6788dbfd26f0b61b4149646971b` | PASS |
 | User Control Center #46247192878 | `d259ca2557dfdc5b3cefc78de70750192e0fe09b` | PASS — Flutter User Control Center plus Ubuntu, Windows and macOS jobs |
-| API/Auth Python job #141297333325 within run #46247333911 | `f8bcc993e93d16edb8d5f691122a387fb7b6e6e2` | PASS — 500 Python API/OTP tests, 2 skipped; tenant identity-context tests included |
-| Windows launcher syntax job #141297333202 within run #46247333911 | `f8bcc993e93d16edb8d5f691122a387fb7b6e6e2` | PASS |
 | Cloud Local API Container #46246922448 | `9918fde82408c3c15a98d55bb8aca3b6731dc3c8` | PASS — container build/smoke 44 tests, 2 skipped; disposable PostgreSQL integration 2 tests |
 
-The API/Auth workflow #46247333911 was still running the separate Owner Special Flutter analyze/test job at last observation; the Python and Windows launcher jobs above are individually complete and green. Do not claim the overall workflow is green until that remaining job completes.
+The API/Auth workflow #46248008850 was still running the separate Owner Special Flutter analyze/test job at last observation. Python, browser and Windows launcher jobs are individually complete and green; do not claim the overall API/Auth workflow is green until the remaining Flutter job completes.
 
-A newer Final Gate run #46247373706 was queued on the documentation-only head `a043fe30a20462f2adca34b6dec9393aef315a91` at last observation. The immediately preceding Final Gate on `f26b982` passed.
+The browser test uses a synthetic local session and an isolated local API. The successful confirmation POST is intercepted by the browser test to verify UI sequencing and payload; the real backend preview/confirm, atomic audit and stale/replay behavior are separately exercised by the Python API tests. This is browser E2E for the Package Control surface, not a live production journey.
 
-The Cloud Container run used only a temporary PostgreSQL service inside GitHub Actions. No production database or volume was created. These checks are source/contract and disposable-container evidence, not proof of a full live staging or production journey. Live OAuth, live provider fallback, durable hosted volume restart, Windows VM install/upgrade/rollback and production observability remain separate gates.
+The Cloud Container run used only a temporary PostgreSQL service inside GitHub Actions. No production database or volume was created. Live OAuth, live provider fallback, durable hosted volume restart, Windows VM install/upgrade/rollback and production observability remain separate gates.
 
 
 ## Remaining phases
