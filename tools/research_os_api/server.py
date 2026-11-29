@@ -37,6 +37,7 @@ from google_workspace import GoogleWorkspaceConfig, get_google_workspace_dashboa
 from server_auth_routes import auth_pairing_authorize, auth_provider_handoff
 from identity_providers import provider_catalog
 from identity_context import IdentityContext, resolve_identity_context
+from package_control_inventory import load_package_inventory
 from memory import build_context, search_memory
 from multi_login import MultiLoginError, begin_login
 from multi_login_runtime import MultiLoginRuntimeError, begin_runtime_login, complete_runtime_login
@@ -77,7 +78,7 @@ CURATOR_PATH = ROOT / "tools" / "research_curator" / "curator.py"
 KNOWLEDGE_OPS_PATH = ROOT / "tools" / "research_curator" / "knowledge_ops.py"
 ARTIFACT_DIR = ROOT / "research" / "artifacts"
 WEB_DIR = _resolve_web_dir(ROOT)
-STATIC_ROUTES = {"/": "index.html", "/index.html": "index.html", "/app.css": "app.css", "/app.js": "app.js"}
+STATIC_ROUTES = {"/": "index.html", "/index.html": "index.html", "/app.css": "app.css", "/app.js": "app.js", "/packages": "package-control.html", "/package-control.js": "package-control.js", "/package-control.css": "package-control.css"}
 DEFAULT_GITHUB_REPOSITORY = "phakphoum38-stack/ENTERPRISE_API_ARCHITECTURE_LOGIC_TH"
 
 _MANAGEMENT_SERVICE: ManagementService | None = None
@@ -659,6 +660,14 @@ class ResearchOSHandler(BaseHTTPRequestHandler):
                     "source": "platform-work-checkpoint",
                     "chat_is_not_source_of_truth": True,
                 })
+                return
+            if path == "/v1/control-center/packages":
+                try:
+                    inventory = load_package_inventory()
+                except RuntimeError:
+                    self._send(HTTPStatus.SERVICE_UNAVAILABLE, {"error": "package_inventory_unavailable", "execution_enabled": False})
+                    return
+                self._send(HTTPStatus.OK, inventory)
                 return
             if path == "/v1/control-center/audits":
                 try:
