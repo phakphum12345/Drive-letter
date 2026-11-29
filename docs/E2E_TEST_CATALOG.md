@@ -14,7 +14,7 @@
 
 | ID | Journey | Preconditions | Action / expected result | Current actual result | Status |
 |---|---|---|---|---|---|
-| E2E-001 | Install and first run | Supported Windows test VM; signed artifact; disposable profile | Install, launch, health ready, no data overwritten | Not executed in this assessment | UNKNOWN |
+| E2E-001 | Install and first run | Supported Windows test VM; signed artifact; disposable profile | Install, launch, health ready, no data overwritten | Unified Windows Distribution #46262387275 passed clean install, service/API readiness, desktop launch and uninstall on a disposable hosted runner using an explicitly unsigned candidate; signed-artifact/customer VM acceptance remains unverified | UNKNOWN |
 | E2E-002 | Authentication/session | Staging API, test OAuth app and test identity | Sign in, obtain session, refresh/status, sign out and revoke | Source tests cover per-session and revoke-all behavior, tampered/corrupt marker fail-closed handling; Chromium session.status verifies connected=true for a signed-in session and connected=false without a cookie; live OAuth/session refresh journey not run | UNKNOWN |
 | E2E-003 | Workspace onboarding | Authenticated test user and durable store | Create workspace, reload, verify owner isolation | Live persistence not verified | BLOCKED |
 | E2E-004 | Research create/execute/result | Test workspace and configured provider | Submit task, track state, retrieve result and evidence | No live journey executed | UNKNOWN |
@@ -31,8 +31,8 @@
 | E2E-015 | Logs/metrics/diagnostics | Staging telemetry target | Correlation across API/worker/provider; alert fires | Production metrics/tracing/alert backend documented as gap | BLOCKED |
 | E2E-016 | Backup/restore | Approved disposable DB and volume | Backup, restore to clean target, verify counts/checksums | No restore evidence inspected | BLOCKED |
 | E2E-017 | Upgrade/migration/rollback | Prior release and disposable snapshot | Upgrade, migrate, verify compatibility, rollback | No full installer/data migration run | UNKNOWN |
-| E2E-018 | Windows service lifecycle | Disposable supported Windows VM | Install/start/stop/restart/uninstall and preserve data | Windows Agent source exists; service transport and live test open | BLOCKED |
-| E2E-019 | Release artifact integrity | Exact CI artifact, signature/provenance | Verify SHA, signature, SBOM and reproducible metadata | Artifact workflows exist; end-user install/signature audit not run | UNKNOWN |
+| E2E-018 | Windows service lifecycle | Disposable supported Windows VM | Install/start/stop/restart/uninstall and preserve data | Unified Windows Distribution #46262387275 and Owner Special Friend Complete #46262387375 passed hosted-runner install/service health/upgrade/uninstall/data-preservation component tests; live staging Agent enrollment, full main-service restart matrix and customer VM remain unrun | BLOCKED |
+| E2E-019 | Release artifact integrity | Exact CI artifact, signature/provenance | Verify SHA, signature, SBOM and reproducible metadata | Unified Windows Distribution #46262387275 generated and validated package manifest/SHA-256 and source provenance on synthetic merge SHA `4f56dd42ac9f07523303253410692a9598e9d8d3`; PR artifact is explicitly unsigned, so signature, SBOM and reproducible release evidence remain unverified | UNKNOWN |
 | E2E-020 | Full user journey | All above dependencies green | Fresh install → sign in → workspace → research → result → export → sign out | Not executed; upstream P0s open | BLOCKED |
 
 | E2E-021 | Package and Function Control inventory UI | API server, Chromium, synthetic authenticated session | Open `/packages`; search/filter packages; verify empty and API-error states; inspect bindings; call owner-scoped `jobs.list` and `audit.query` with a session; call `session.status` signed-in and signed-out; call public `provider.catalog`, `project.read` `health.read` and `project.read` without a session; verify non-OWNER receives 403 for `api.metadata.read` while OWNER receives 200; verify safe projections, Job ID validation, same-origin/no-store GET, redaction, non-JSON handling, and no controls for unbound functions | Chromium E2E PASS on SHA `a4566d3` (run #46249637037, job #141304689982): page load, search/status filter, empty/error states, authenticated jobs.list/audit.query/session.status, public provider.catalog/project.read/health.read without cookie, safe projections, preview 404, UNKNOWN-function lockout; DOM/API tests cover redaction and safety contracts | PASS |
@@ -84,3 +84,16 @@ Additional component evidence (code unchanged since the tested SHA as verified b
 - Windows Local Agent #46258723785 on `c0c0ae8b12a9b8fff2bf039fe1cbbc8b9bd26359`: source-safety and Windows publish/package PASS.
 
 The latest exact-head CI does not close external staging gates. E2E-021, E2E-024 and E2E-025 have isolated Chromium/API PASS evidence; the full user journey E2E-020 remains BLOCKED. Do not interpret this table as production certification.
+
+## PR #129 exact-head E2E verification — 2026-11-29
+
+- PR head: `d1a6a7272f51c6dd73540c5fc20782f98f56e0de`; main baseline: `47e7792fb58d85bb5e7cbaa4ac417289b7678165`; synthetic Windows merge candidate: `4f56dd42ac9f07523303253410692a9598e9d8d3`.
+- GitHub check-runs on the PR head: 103 total, 99 success, 4 skipped, 0 failure, 0 pending.
+- V3.5 Master Final Gate #46262387326, API/Auth #46262387366, User Control Center #46262387332, Cloud Local API Container #46262387367, Windows Local Agent #46262387229, Research OS Final Gate #46262387306 and Unified Final Gate #46262387197 all PASS.
+- Cloud Local API Container #46262387367: 53 HTTP tests / 5 skipped; 5 PostgreSQL integration tests; disposable Docker named-volume recreate PASS.
+- Unified Windows Distribution #46262387275 on synthetic merge candidate `4f56dd42ac9f07523303253410692a9598e9d8d3`: PASS; build/package/manifest, service/API health, desktop launch, install/uninstall and data-preservation journey passed. Artifact ID 15310873168. Candidate is unsigned.
+- Owner Special Friend Complete #46262387375 on the same merge candidate: PASS; clean install, provenance, in-place upgrade, uninstall/data preservation and Friend service lifecycle. Validation artifact ID 15311351576.
+- E2E-021, E2E-024 and E2E-025 have isolated Chromium/API PASS evidence. Windows installer component journeys pass on hosted runners.
+- E2E-001 signed artifact acceptance remains UNKNOWN; E2E-018 live staging Agent/customer VM matrix remains BLOCKED; E2E-019 signing/SBOM/reproducible provenance remains UNKNOWN; E2E-020 full user journey remains BLOCKED.
+- Hosted durable volume, approved legacy migration, live OAuth/two-tenant staging, live Ollama/Gemini fallback, deployed Windows Agent and production telemetry remain BLOCKED/UNKNOWN.
+- No production database/volume, paid infrastructure, live provider credentials, user data or protected Owner Friend data was changed.

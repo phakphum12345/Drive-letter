@@ -1,31 +1,31 @@
 # Research OS — Final Remaining Gap Register
 
-- Reviewed SHA: `0bb92a9937075b29067b0eb53502a5da9fa598b0`
+- Reviewed PR head: `d1a6a7272f51c6dd73540c5fc20782f98f56e0de`
 - Date: 2026-11-29
-- Overall status: **NOT_READY_FOR_PRODUCTION**
+- Overall status: **CODE_CI_READY_FOR_MERGE_REVIEW; NOT_READY_FOR_PRODUCTION**
 
-## P0 — release blockers
+## P0 — production release blockers
 
 | Gap | Current evidence | Required closure |
 |---|---|---|
-| Hosted durable database and volume | Disposable PostgreSQL integration and Docker named-volume restart pass | Owner-approved non-production hosted DB/volume; restart, reconnect, upload/download checksum, backup/restore and rollback |
+| Hosted durable database and volume | Disposable PostgreSQL integration and Docker named-volume recreation pass | Owner-approved non-production hosted DB/volume; restart, reconnect, upload/download checksum, backup/restore and rollback |
 | Legacy data migration | Generic idempotent adapter and dry-run contract | Inventory every legacy store, approve mapping/data owner, rehearse on disposable copy, reconcile counts/checksums and rollback |
 | Live identity and tenant isolation | Synthetic API/Chromium tests and source authorization checks | Approved OAuth test app and two independently provisioned staging principals; login/refresh/revoke and cross-tenant read/write/delete/export matrix |
-| Worker/Windows Agent deployment | Retry/dead-letter, lease fencing, Agent lease renewal and Windows package CI | Disposable staging API and Windows VM; enroll Agent, execute long job, partition/reconnect, restart, checkpoint resume and duplicate suppression |
-| Installer lifecycle | Windows publish/package CI | Disposable Windows VM; install/upgrade/rollback/uninstall; preserve user data; signature/provenance verification |
-| Production observability | Health summary only; no production telemetry backend | Structured correlated logs, metrics, traces, alert delivery and runbook test |
-| Full user journey | Isolated component/browser journeys | Complete fresh install → auth → workspace → research → provider → result/evidence/export → sign-out on approved staging |
+| Worker/Windows Agent deployment | Retry/dead-letter, lease fencing, Agent renewal and Windows installer component CI pass | Disposable staging API and Windows VM; enroll Agent, execute long job, partition/reconnect, restart, checkpoint resume and duplicate suppression |
+| Production observability | Health summary and bounded owner-only process counters; no production telemetry backend | Structured correlated logs, metrics, traces, alert delivery and runbook test |
+| Approved backup/restore target | Backup integrity, disposable PostgreSQL and Docker named-volume tests pass | Owner-approved disposable target, restore/reconcile/rollback rehearsal, encryption/key ownership and measured RPO/RTO |
+| Full user journey | Isolated browser/API and installer component journeys pass | Complete fresh install → auth → workspace → research → provider → result/evidence/export → sign-out on approved staging |
 
 ## P1 — important product/operational gaps
 
 - Live Ollama request, provider timeout and explicit-consent Gemini fallback using approved test credentials.
 - Cross-device durable conversation history and workspace/file CRUD/upload/edit/delete.
-- Package/function executor bindings for the remaining unbound functions; no mutation UI without canonical server executor, permission, validation, audit and idempotency contract.
+- Executor bindings for remaining unbound functions; no mutation UI without canonical server executor, permission, validation, audit and idempotency contract.
 - Plugin marketplace signed manifest, install/enable/disable, scoped permissions, secret handling, audit and rollback.
 - API key lifecycle, usage/cost ledger and credential recovery.
 - Unified evidence provenance, retention/TTL, tamper-evidence and correlation across stores.
 - Accessibility, localization, timezone and responsive-device audit.
-- Artifact signature, SBOM, provenance and reproducible build verification.
+- Signed artifact, SBOM, provenance and reproducible build verification.
 
 ## P2 — governance and product maturity
 

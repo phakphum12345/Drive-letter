@@ -1,53 +1,55 @@
 # Research OS — Final E2E Release Readiness Report
 
 - Repository: `phakphum12345/Drive-letter`
-- Reviewed branch: `e2e/full-system-implementation`
-- Exact reviewed head: `0bb92a9937075b29067b0eb53502a5da9fa598b0`
-- Main baseline: `47e7792fb58d85bb5e7cbaa4ac417289b7678165`
-- Review date: 2026-11-29
+- Branch: `e2e/full-system-implementation`
+- Exact PR head: `d1a6a7272f51c6dd73540c5fc20782f98f56e0de`
+- Windows PR merge-candidate: `4f56dd42ac9f07523303253410692a9598e9d8d3` (parents: `47e7792fb58d85bb5e7cbaa4ac417289b7678165` and `d1a6a7272f51c6dd73540c5fc20782f98f56e0de`)
+- PR: https://github.com/phakphum12345/Drive-letter/pull/129
+- Date: 2026-11-29
 
 ## Decision
 
-**CODE_CI_READY_FOR_REVIEW — NOT_READY_FOR_PRODUCTION**
+**CODE_CI_READY_FOR_MERGE_REVIEW — NOT_READY_FOR_PRODUCTION**
 
-The implementation branch has a green exact-head V3.5 final gate, API/Auth workflow, and User Control Center workflow. The package/function inspector also passes isolated Chromium E2E. Cloud API/PostgreSQL and Windows Agent build evidence exists on earlier component SHAs whose relevant backend/Agent source is unchanged at the current head.
+The consolidated implementation has passing exact-head repository CI and passing Windows installer component E2E on disposable GitHub-hosted runners. It is eligible for merge review only while every required PR check remains green. This is not a Full E2E PASS or production release approval.
 
-This is not a Full E2E PASS or production release approval. Critical acceptance journeys still require approved staging infrastructure, test identities, provider credentials, and a disposable Windows VM. Those prerequisites are not available in this repository-only run and must not be simulated or inferred.
+## Implemented scope
 
-## Implemented code scope
-
-- Versioned SHA-256 backup manifest, verification-first restore, dry-run default, traversal/symlink/overwrite rejection and atomic publish.
-- PostgreSQL connection pooling, schema versioning, readiness, transactional job/Agent lifecycle, owner-scoped HTTP dispatch and disposable PostgreSQL integration.
-- Session revocation hardening, tenant identity context, owner isolation tests, bounded OAuth pending-state handling.
-- Worker lease fencing, explicit preview/confirm expired-lease recovery, retry/backoff and terminal dead-letter behavior; auto-retry restricted to the verified idempotent repo.audit task.
+- Versioned SHA-256 backup manifest, verify-before-restore, dry-run default, traversal/symlink/overwrite rejection and atomic publish.
+- PostgreSQL pooling/schema readiness, transactional job/Agent lifecycle and disposable PostgreSQL integration.
+- Session revocation hardening, verified identity context, owner/tenant isolation tests and bounded OAuth pending-state handling.
+- Worker lease fencing, explicit preview/confirm expired-lease recovery, bounded retry/backoff and terminal dead-letter behavior; auto-retry restricted to verified idempotent repo.audit.
 - Windows Local Agent lease renewal and stale-work fencing.
-- Local-first Ollama and one-request explicit-consent Gemini fallback path; no silent cloud transfer.
-- Package/function inventory and Function Inspector with safe allowlisted reads, owner scoping, redaction, pagination, bounded output, Chromium UI tests and explicit lockout for unbound functions.
+- Local-first Ollama and explicit one-request-consent Gemini fallback; no silent cloud transfer.
+- Package/function inventory and Function Inspector with allowlisted reads, owner scope, redaction, pagination, bounded output, Chromium E2E and lockout for unbound functions.
 
-The inventory describes 18 packages and 75 declared functions. Thirteen functions across eight packages have verified executor bindings. The remaining functions are intentionally marked partial/unknown/blocked; no fake executor or UI-only simulation is presented as a working server action.
+Inventory: **18 packages, 76 declared functions, 14 verified executor bindings**. Remaining functions are partial/unknown/blocked; no UI-only or fake executor is treated as a working server action.
 
-## Exact-head CI
+## Exact PR-head CI
 
-| Workflow | Run | SHA | Result |
-|---|---:|---|---|
-| V3.5 Master Final Gate | #46259382385 | `0bb92a9937075b29067b0eb53502a5da9fa598b0` | PASS |
-| API/Auth | #46259382402 | `0bb92a9937075b29067b0eb53502a5da9fa598b0` | PASS |
-| User Control Center | #46259382468 | `0bb92a9937075b29067b0eb53502a5da9fa598b0` | PASS |
+103 check runs on `d1a6a7272f51c6dd73540c5fc20782f98f56e0de`: **99 success, 4 skipped, 0 failures, 0 pending** at audit time.
 
-API/Auth includes Python API/OTP contract tests, Owner Special Flutter analyze/tests, Windows launcher syntax and Package Control Chromium E2E. User Control Center includes Flutter tests plus Ubuntu, Windows and macOS checks.
+- V3.5 Master Final Gate #46262387326 — PASS (all nine jobs).
+- API/Auth #46262387366 — PASS (Python API/OTP, Owner Special Flutter analyze/tests, Windows launcher syntax, Chromium Function Inspector E2E).
+- User Control Center #46262387332 — PASS (Flutter plus Ubuntu/Windows/macOS).
+- Cloud Local API Container #46262387367 — PASS (53 HTTP tests / 5 skipped; 5 PostgreSQL integration tests; disposable named-volume recreation).
+- Windows Local Agent #46262387229 — PASS.
+- Research OS Final Gate #46262387306 and Unified Final Gate #46262387197 — PASS.
 
-Component evidence:
-- Cloud Local API Container #46259021605 on `fb3b7812be64b2e5e7ca7bfe7bb119af9095aff6`: 53 tests / 5 skipped; PostgreSQL integration and disposable Docker named-volume restart PASS. CloudLocalStore/HTTP and PostgreSQL integration source did not change after this tested SHA.
-- Windows Local Agent #46258723785 on `c0c0ae8b12a9b8fff2bf039fe1cbbc8b9bd26359`: source-safety and Windows publish/package PASS. Agent implementation source did not change after this tested SHA.
+## Windows installer component E2E
+
+- Unified Windows Distribution #46262387275 — PASS on merge candidate `4f56dd42ac9f07523303253410692a9598e9d8d3`: build, service packaging, bundled API import, manifest/hash validation, unsigned-candidate declaration, canonical ZIP/installer creation, install → service health → desktop launch → uninstall/data preservation. Artifact ID 15310873168.
+- Owner Special Friend Complete #46262387375 — PASS: desktop build, clean install, provenance, in-place upgrade, uninstall/data preservation, Friend service lifecycle and bundle validation. Validation artifact 15311351576; setup artifact 15310578492.
+
+These tests use disposable hosted Windows runners and CI mock providers. PR artifacts are explicitly unsigned candidates. They do not establish CA-backed signing, certificate-chain trust, customer VM qualification, long-running production service recovery or live Agent deployment.
 
 ## Journey status
 
-- PASS: E2E-021 Package/Function Control Chromium journey; E2E-024 integrated expired-lease preview/confirm/replay browser-to-disposable-API journey; E2E-025 Owner-only API metadata RBAC journey.
-- BLOCKED: E2E-003 durable workspace onboarding; E2E-006 credential-backed cloud provider; E2E-008 hosted PostgreSQL staging; E2E-009 hosted durable file volume; E2E-010 deployed Windows Agent; E2E-015 production telemetry/alerts; E2E-016 approved backup/restore target; E2E-018 disposable Windows service lifecycle; E2E-020 full user journey.
-- UNKNOWN: E2E-001, 002, 004, 005, 007, 011, 012, 013, 014, 017, 019, 022, 023. See `docs/E2E_TEST_CATALOG.md` for exact evidence and scope.
+- PASS: E2E-021 Package/Function Control Chromium; E2E-024 integrated expired-lease preview/confirm/replay browser-to-disposable-API; E2E-025 Owner-only API metadata RBAC.
+- Component PASS: Windows installer clean install/upgrade/uninstall and data-preservation journeys on hosted runners.
+- BLOCKED: hosted PostgreSQL/durable volume, approved legacy migration rehearsal, live OAuth/two-principal staging matrix, deployed Windows Agent enrollment/recovery, production telemetry/alerts, approved backup/restore target and full fresh-install-to-export journey.
+- UNKNOWN: live Ollama/Gemini fallback, live provider health, offline/online device reconciliation, independent security certification, signed release provenance/SBOM and journeys without execution evidence. See `docs/E2E_TEST_CATALOG.md`.
 
-## Merge and release rule
+## Merge and release boundary
 
-This branch may be reviewed as a code implementation only after the PR's required checks pass on its exact head. Merge must not be described as production readiness. Production release remains blocked until the P0 external gates above are executed in an approved non-production environment, evidence is recorded, and the security/durability/Windows audits are updated.
-
-No production database, hosted volume, paid infrastructure, production OAuth/provider credential, Owner Friend data, or user data was changed in this workstream.
+Merge PR #129 only after GitHub reports every required check successful on the current exact head and the merge operation accepts that head SHA. Merge must not be described as production readiness. Production release remains blocked until P0 external gates are executed in an approved non-production environment and the audits are updated. No production database/volume, paid infrastructure, production credentials, user data or protected Owner Friend data was changed.

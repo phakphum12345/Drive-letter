@@ -1,6 +1,6 @@
 # Research OS — Final Data Durability Report
 
-- Reviewed SHA: `0bb92a9937075b29067b0eb53502a5da9fa598b0`
+- Reviewed PR head: `d1a6a7272f51c6dd73540c5fc20782f98f56e0de`
 - Date: 2026-11-29
 - Decision: **LOCAL_AND_DISPOSABLE_TESTS_PASS; HOSTED_DURABILITY_NOT_QUALIFIED**
 
@@ -15,16 +15,15 @@
 - Conversation JSON corruption raises an error rather than silently returning an empty history; writes use temp file, flush/fsync and atomic replace.
 - A generic idempotent migration adapter exists, but production legacy-store mappings/rehearsal remain unapproved.
 
-## Evidence
+## Exact PR-head evidence
 
-- Cloud Local API Container #46259021605 on SHA `fb3b7812be64b2e5e7ca7bfe7bb119af9095aff6`: 53 HTTP tests / 5 skipped; disposable PostgreSQL integration PASS; named-volume recreation PASS.
-- V3.5 Final Gate #46259382385 on current SHA `0bb92a9937075b29067b0eb53502a5da9fa598b0`: PASS.
-- API/Auth #46259382402 on current SHA `0bb92a9937075b29067b0eb53502a5da9fa598b0`: PASS.
+- Cloud Local API Container #46262387367 on `d1a6a7272f51c6dd73540c5fc20782f98f56e0de`: build-and-smoke PASS (53 tests / 5 skipped); PostgreSQL integration PASS (5 tests); disposable Docker named-volume container recreation PASS (`DISPOSABLE_POSTGRES_NAMED_VOLUME_RECREATE=PASS`).
+- V3.5 Final Gate #46262387326 and API/Auth #46262387366 on `d1a6a7272f51c6dd73540c5fc20782f98f56e0de`: PASS.
 
 ## Not established
 
 - No Render/Azure hosted durable volume or database was provisioned or restarted.
-- No end-to-end artifact upload → service restart → download/checksum journey on hosted storage.
+- No end-to-end artifact upload → hosted service restart → download/checksum journey.
 - No approved production/legacy migration mapping or rollback rehearsal.
 - Generic backup does not encrypt OAuth/session/API secrets; those are excluded from the generic guarantee. Encryption/key ownership and secure secret backup are not established.
 - No measured RPO/RTO, retention/TTL enforcement audit, or disaster-recovery exercise.
@@ -32,4 +31,4 @@
 
 ## Conclusion
 
-Disposable PostgreSQL and backup integrity tests pass, but hosted durability and recovery objectives remain UNKNOWN/BLOCKED. Do not advertise durable production storage, measured RPO/RTO, or complete disaster recovery.
+Disposable PostgreSQL integration and named-volume recreation pass in CI, but hosted durability and recovery objectives remain UNKNOWN/BLOCKED. Do not advertise durable production storage, measured RPO/RTO, or complete disaster recovery.

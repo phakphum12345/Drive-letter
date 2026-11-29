@@ -1,33 +1,45 @@
 # Research OS — Final E2E Evidence Index
 
-- Repository: `phakphum12345/Drive-letter`
-- Reviewed SHA: `0bb92a9937075b29067b0eb53502a5da9fa598b0`
+- PR: https://github.com/phakphum12345/Drive-letter/pull/129
+- Exact PR head: `d1a6a7272f51c6dd73540c5fc20782f98f56e0de`
+- Windows PR merge-candidate: `4f56dd42ac9f07523303253410692a9598e9d8d3`
+- Main baseline: `47e7792fb58d85bb5e7cbaa4ac417289b7678165`
 - Date: 2026-11-29
 
-## Exact-head CI evidence
+## Exact PR-head CI evidence
 
-| Evidence | SHA | Result | Link |
-|---|---|---|---|
-| V3.5 Master Final Gate #46259382385 | `0bb92a9937075b29067b0eb53502a5da9fa598b0` | PASS | https://github.com/phakphum12345/Drive-letter/actions/runs/46259382385 |
-| API/Auth #46259382402 | `0bb92a9937075b29067b0eb53502a5da9fa598b0` | PASS | https://github.com/phakphum12345/Drive-letter/actions/runs/46259382402 |
-| User Control Center #46259382468 | `0bb92a9937075b29067b0eb53502a5da9fa598b0` | PASS | https://github.com/phakphum12345/Drive-letter/actions/runs/46259382468 |
+| Workflow | Run | Exact PR head | Result |
+|---|---:|---|---|
+| V3.5 Master Final Gate | #46262387326 | `d1a6a7272f51c6dd73540c5fc20782f98f56e0de` | PASS — all nine jobs |
+| API Spine and Authentication CI | #46262387366 | `d1a6a7272f51c6dd73540c5fc20782f98f56e0de` | PASS — Python API/OTP, Flutter, Windows launcher, Chromium |
+| User Control Center | #46262387332 | `d1a6a7272f51c6dd73540c5fc20782f98f56e0de` | PASS — Flutter, Ubuntu, Windows, macOS |
+| Cloud Local API Container | #46262387367 | `d1a6a7272f51c6dd73540c5fc20782f98f56e0de` | PASS — 53 HTTP tests / 5 skipped; 5 PostgreSQL integration tests; named-volume recreate |
+| Windows Local Agent | #46262387229 | `d1a6a7272f51c6dd73540c5fc20782f98f56e0de` | PASS — source safety and Windows publish/package |
+| Research OS Final Gate | #46262387306 | `d1a6a7272f51c6dd73540c5fc20782f98f56e0de` | PASS |
+| Unified Final Gate | #46262387197 | `d1a6a7272f51c6dd73540c5fc20782f98f56e0de` | PASS |
 
-## Component evidence
+GitHub returned 103 check runs: 99 success, 4 skipped, 0 failures and 0 pending.
 
-| Evidence | Tested SHA | Result | Link |
-|---|---|---|---|
-| Cloud Local API Container #46259021605 | `fb3b7812be64b2e5e7ca7bfe7bb119af9095aff6` | 53 tests / 5 skipped; PostgreSQL integration and disposable named-volume recreate PASS | https://github.com/phakphum12345/Drive-letter/actions/runs/46259021605 |
-| Windows Local Agent #46258723785 | `c0c0ae8b12a9b8fff2bf039fe1cbbc8b9bd26359` | Source-safety and Windows publish/package PASS | https://github.com/phakphum12345/Drive-letter/actions/runs/46258723785 |
-| API/Auth with 514 Python tests #46259021611 | `fb3b7812be64b2e5e7ca7bfe7bb119af9095aff6` | PASS; Chromium, Flutter and Windows launcher also passed | https://github.com/phakphum12345/Drive-letter/actions/runs/46259021611 |
+## Windows installer evidence
+
+Windows workflows test synthetic merge candidate `4f56dd42ac9f07523303253410692a9598e9d8d3` (parents: main `47e7792fb58d85bb5e7cbaa4ac417289b7678165` and PR head `d1a6a7272f51c6dd73540c5fc20782f98f56e0de`).
+
+| Workflow | Run | Result | Artifact |
+|---|---:|---|---|
+| Unified Windows Distribution | #46262387275 | PASS — package/manifest, service/API health, desktop launch, install/uninstall and data preservation | ID 15310873168 |
+| Owner Special Friend Complete | #46262387375 | PASS — desktop, clean install, upgrade, uninstall/data preservation and Friend service lifecycle | Validation ID 15311351576; setup ID 15310578492 |
+
+PR artifacts are explicitly unsigned candidates; this is not CA-backed signing or production installer certification.
 
 ## Browser and API journeys
 
-- E2E-021 Package Control UI: exact browser evidence on current head is included in API/Auth run #46259382402.
-- E2E-024 lease recovery: earlier exact integrated Chromium evidence on SHA `ad764b04417c0c26f742194ca6790d712e4d994f`, run #46251863947; current API/Auth Chromium suite also passed on `0bb92a9937075b29067b0eb53502a5da9fa598b0`.
-- E2E-025 Owner-only API metadata RBAC: integrated Chromium USER=403 / OWNER=200 and secret-safe projection on SHA `ad764b04417c0c26f742194ca6790d712e4d994f`; current API/Auth Chromium suite passed on `0bb92a9937075b29067b0eb53502a5da9fa598b0`.
+- E2E-021 Package/Function Control UI: Chromium PASS in API/Auth #46262387366.
+- E2E-024 lease recovery: integrated Chromium verifies owner-scoped preview, explicit confirmation, FAILED transition, cleared lease, audit event and stale/replay HTTP 409; historical integrated run #46251863947, with current API/Auth Chromium suite passing on `d1a6a7272f51c6dd73540c5fc20782f98f56e0de`.
+- E2E-025 Owner-only API metadata: synthetic USER=403, OWNER=200, secret-safe projection; current API/Auth #46262387366 PASS.
 
-## Evidence interpretation
+## Inventory and interpretation
 
-A workflow result applies to its exact tested SHA and test environment. Component evidence on earlier SHAs is carried forward only where the GitHub compare confirms the relevant implementation files are unchanged. Disposable Docker named-volume tests are not hosted-volume certification. Chromium with synthetic sessions is not live OAuth or deployed multi-tenant certification. Windows publish is not installer lifecycle qualification.
-
-No secret values, user records, production logs or Owner Friend data are included in this index.
+- 18 packages; 76 declared functions; 14 verified executor bindings.
+- Unbound functions remain partial/UNKNOWN/MISSING_EXECUTOR and are not presented as executable.
+- Disposable PostgreSQL named-volume recreation is not hosted-volume certification. Synthetic sessions are not live OAuth or deployed tenant certification. Unsigned installer E2E is not signed release qualification.
+- No production credentials, user records, production database, hosted durable volume or Owner Friend data were used.
