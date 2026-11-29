@@ -79,3 +79,10 @@ No production database, hosted volume, paid infrastructure, production OAuth/pro
 ## Merge and release rule
 
 PR #129 merge means the code implementation and its reviewed CI evidence are in `main`; it does not close the external P0 acceptance gates. A production-ready decision requires exact code/config revision, exact tested SHA, approved environment, reproducible evidence, responsible reviewer and residual-risk statement for every P0 gate.
+
+## Post-merge and audit-reconciliation verification
+
+- PR #129 merge commit `3faca55e0afd017c7970c576339d0af3b16ae977` was verified as `main`.
+- Post-merge main checks: 72 total; 58 success, 13 skipped, 1 optional canonical-installer-generation cancellation; 0 failures. The separate Unified Windows Distribution, Owner Special Build Identity, Friend Complete, Research OS Gate, Unified Final Gate and Research OS CI workflows passed.
+- Follow-up audit branch exact SHA `793602eb1314f90f8e88339c744d66a0c2326540` passed API/Auth run #46266153987: 519 Python API tests / 5 skipped, 10 package/readiness validator tests, Chromium E2E, Owner Special Flutter analyze/tests and Windows launcher syntax.
+- This follow-up evidence reconciles documentation and adds safe partial bindings; it does not close any external P0 production blocker.
