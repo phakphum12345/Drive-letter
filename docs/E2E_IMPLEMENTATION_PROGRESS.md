@@ -224,3 +224,17 @@ API/Auth run #46251863947 completed successfully on SHA `ad764b04417c0c26f742194
   - V3.5 Master Final Gate #46258005873 PASS on SHA aa5c9d6aa97fda06a308322116c0da3bc082705b.
 - E2E-012 remains UNKNOWN because no real Windows service or approved staging environment was subjected to API outage, process timeout, network partition/reconnect and recovery. E2E-010 remains BLOCKED pending live Agent enrollment and restart/recovery rehearsal.
 - Current working branch head: aa5c9d6aa97fda06a308322116c0da3bc082705b. main remains 47e7792fb58d85bb5e7cbaa4ac417289b7678165. No PR was opened.
+
+
+## Function Inspector job queue and dead-letter visibility — 2026-11-29
+
+- The owner-scoped jobs.list API now supports limit 1–100, offset 0–1,000,000, deterministic ordering, has_more, and an allowlisted status filter covering QUEUED, ASSIGNED, RUNNING, RETRY_WAIT, WAITING_FOR_LOCAL_AGENT, COMPLETED, FAILED and CANCELLED.
+- The Package & Function Control Inspector now offers the same status allowlist as a native selector. The read-only runner rejects any status outside the allowlist before fetch, uses same-origin GET and displays bounded/redacted output. FAILED records expose failure_code and dead_lettered_at; a non-null dead_lettered_at distinguishes dead-lettered jobs from manual expired-lease recovery failures.
+- Fixed the maximum-page probe so the store can return 101 rows internally when the public limit is 100; this preserves accurate has_more metadata at the maximum page size.
+- Exact-SHA evidence on code SHA fb3b7812be64b2e5e7ca7bfe7bb119af9095aff6:
+  - API/Auth run #46259021611: Python API/OTP 514 tests / 5 skipped; Package Control Chromium E2E PASS; Owner Special Flutter analyze/tests PASS; Windows launcher syntax PASS.
+  - Cloud Local API Container run #46259021605: 53 tests / 5 skipped; PostgreSQL integration, container smoke and disposable named-volume restart PASS.
+  - Windows Local Agent run #46258723785 on parent code SHA c0c0ae8b12a9b8fff2bf039fe1cbbc8b9bd26359: source-safety and Windows publish/package PASS.
+  - V3.5 Master Final Gate #46259021616 PASS on code SHA fb3b7812be64b2e5e7ca7bfe7bb119af9095aff6.
+- Automatic retries remain limited to the verified idempotent repo.audit task. A FAILED record with dead_lettered_at is terminal/dead-lettered; lease-expiry recovery is separate and never automatically retried.
+- Live staging Windows Agent, real provider timeout, hosted durable volume and production observability remain external acceptance gates; no Full E2E PASS is claimed.

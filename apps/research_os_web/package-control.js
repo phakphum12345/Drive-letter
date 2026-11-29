@@ -165,7 +165,7 @@
           ["","All jobs"],["QUEUED","Queued"],["ASSIGNED","Assigned"],
           ["RUNNING","Running"],["RETRY_WAIT","Retry wait"],
           ["WAITING_FOR_LOCAL_AGENT","Waiting for Local Agent"],
-          ["COMPLETED","Completed"],["FAILED","Failed / dead-letter"],["CANCELLED","Cancelled"]
+          ["COMPLETED","Completed"],["FAILED","Failed / terminal"],["CANCELLED","Cancelled"]
         ];
         for (const [value,label] of options) {
           const option = document.createElement("option");

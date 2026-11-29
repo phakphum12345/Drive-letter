@@ -47,12 +47,13 @@
         "evidence.read"
       ],
       "gaps": [
-        "search/filter/pagination verification",
-        "per-function inspector",
-        "action evidence drill-down"
+        "remaining package/function bindings",
+        "evidence drill-down and package-level execution evidence"
       ],
       "tests": [
-        "tools/research_os_api/test_web_control_center.py"
+        "tools/research_os_api/test_web_control_center.py",
+        "tools/research_os_api/test_cloud_local_http.py::test_jobs_list_supports_bounded_pagination_and_status_filter",
+        "tools/research_os_api/test_cloud_local_http.py::test_jobs_list_maximum_page_reports_has_more"
       ],
       "risk": "LOW",
       "function_bindings": [
@@ -60,17 +61,19 @@
           "function_id": "jobs.list",
           "status": "EXECUTABLE_VERIFIED",
           "method": "GET",
-          "route": "/api/v1/jobs?limit={1..100}",
+          "route": "/api/v1/jobs?limit={1..100}&offset={0..1000000}&status={optional allowlisted status}",
           "executor": "ResearchOSHandler.do_GET → CloudLocalHTTP.dispatch → CloudLocalHTTP._get → CloudLocalStore.list_jobs",
           "authorization": "Authenticated Research OS session; owner_id comes only from the verified session principal; cross-owner jobs are not returned",
-          "input_schema": "Optional integer query parameter limit; default 50; store clamps to 1..100",
-          "output_schema": "{jobs: Job[], count: integer}; newest jobs first",
+          "input_schema": "Optional integer limit (default 50, max 100), offset (default 0, max 1000000), and status from QUEUED, ASSIGNED, RUNNING, RETRY_WAIT, WAITING_FOR_LOCAL_AGENT, COMPLETED, FAILED, CANCELLED",
+          "output_schema": "{jobs: Job[], count: integer, limit: integer, offset: integer, has_more: boolean}; deterministic created_at/job_id ordering; FAILED records include failure_code and optional dead_lettered_at",
           "approval": "Read-only; authenticated user session required",
-          "timeout_retry": "Single bounded read; no mutation or automatic retry",
+          "timeout_retry": "Single bounded owner-scoped read; limit+1 probe determines has_more; no mutation or automatic retry",
           "audit": "No mutation audit required; API access is session-authenticated",
           "tests": [
             "tools/research_os_api/test_cloud_local_http.py::test_jobs_agents_and_evidence_reads_are_authenticated_and_owner_scoped",
-            "tools/research_os_api/test_cloud_local_http.py::test_job_owner_and_actor_are_derived_from_session"
+            "tools/research_os_api/test_cloud_local_http.py::test_job_owner_and_actor_are_derived_from_session",
+            "tools/research_os_api/test_cloud_local_http.py::test_jobs_list_supports_bounded_pagination_and_status_filter",
+            "tools/research_os_api/test_cloud_local_http.py::test_jobs_list_maximum_page_reports_has_more"
           ]
         },
         {
