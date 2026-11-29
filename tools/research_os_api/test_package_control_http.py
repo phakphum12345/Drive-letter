@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+import os
 import shutil
 import subprocess
 import sys
@@ -9,6 +10,7 @@ import unittest
 from http.server import ThreadingHTTPServer
 from pathlib import Path
 from urllib.request import urlopen
+from unittest.mock import patch
 
 API_ROOT = Path(__file__).resolve().parent
 if str(API_ROOT) not in sys.path:
@@ -43,6 +45,31 @@ class PackageControlHttpTests(unittest.TestCase):
         for package in payload["packages"]:
             self.assertNotIn("api_secret", package)
             self.assertNotIn("client_secret", package)
+
+    def test_provider_status_endpoint_reports_configured_fallback_without_secrets(self):
+        with patch.dict(os.environ, {}, clear=True):
+            with urlopen(self.base + "/v1/ai/connections", timeout=3) as response:
+                empty = json.loads(response.read().decode("utf-8"))
+        openai = next(item for item in empty["providers"] if item["provider"] == "openai")
+        self.assertFalse(openai["api_fallback_available"])
+        self.assertNotIn("api_key", str(empty))
+        self.assertNotIn("secret", str(empty).lower())
+
+        with patch.dict(
+            os.environ,
+            {
+                "RESEARCH_OS_GEMINI_API_KEY": "test-secret-never-returned",
+                "RESEARCH_OS_GEMINI_MODEL": "gemini-test",
+            },
+            clear=True,
+        ):
+            with urlopen(self.base + "/v1/ai/connections", timeout=3) as response:
+                configured = json.loads(response.read().decode("utf-8"))
+        gemini = next(item for item in configured["providers"] if item["provider"] == "gemini")
+        self.assertTrue(gemini["api_fallback_available"])
+        self.assertTrue(gemini["credential_configured"])
+        self.assertNotIn("test-secret-never-returned", json.dumps(configured))
+        self.assertFalse(gemini["secret_exposed"])
 
     def test_package_control_script_passes_node_syntax_check(self):
         node = shutil.which("node")
