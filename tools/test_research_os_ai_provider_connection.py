@@ -8,7 +8,7 @@ class AIProviderConnectionTests(unittest.TestCase):
    item=_configured("openai")
   self.assertEqual(item.state,"NOT_CONNECTED")
   self.assertFalse(item.secret_exposed)
-  self.assertTrue(item.api_fallback_available)
+  self.assertFalse(item.api_fallback_available)
 
  def test_gemini_connected_when_secret_and_model_exist(self):
   with patch.dict(os.environ,{"RESEARCH_OS_GEMINI_API_KEY":"secret","RESEARCH_OS_GEMINI_MODEL":"gemini-test"},clear=True):
