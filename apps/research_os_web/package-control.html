@@ -16,8 +16,8 @@
   <section class="intro">
     <p class="eyebrow">PLATFORM GOVERNANCE</p>
     <h1>Package & Function Control</h1>
-    <p>แผงตรวจสอบแพ็กเกจและความสามารถของแต่ละ Function จากทะเบียนระบบจริง หน้านี้เป็นการตรวจสอบแบบอ่านอย่างเดียว ไม่ได้สั่งรันหรือเปลี่ยนแปลงระบบ</p>
-    <div class="notice" role="status">READ-ONLY INVENTORY · EXECUTION DISABLED · สถานะที่ยังไม่มี Executor จะไม่แสดงเป็นพร้อมใช้งาน</div>
+    <p>แผงตรวจสอบแพ็กเกจและความสามารถของแต่ละ Function จากทะเบียนระบบจริง ทะเบียนเป็นแบบอ่านอย่างเดียว โดยมีเฉพาะการกู้ Worker Lease ที่หมดอายุซึ่งต้อง Preview และยืนยันแยกขั้นตอน ส่วน Function อื่นจะไม่เปิดคำสั่งจนกว่าจะมี Executor และสิทธิ์ที่ตรวจสอบได้</p>
+    <div class="notice" role="status">READ-ONLY INVENTORY · LIMITED PREVIEW + EXPLICIT CONFIRM · UNKNOWN FUNCTIONS HAVE NO EXECUTOR</div>
   </section>
   <section class="toolbar">
     <label for="search">ค้นหา Package หรือ Function</label>
