@@ -1,10 +1,12 @@
 # Research OS Full E2E Implementation Progress
 
 - Repository: `phakphum12345/Drive-letter`
-- Working branch: `e2e/full-system-implementation`
-- Publication mode: continuous implementation; no new PRs are created during this phase.
-- Main baseline: `47e7792fb58d85bb5e7cbaa4ac417289b7678165` (PR #127 merged).
-- Existing PR #128: open Draft on `e2e/pr-b-durable-storage`; this workstream does not update or merge it.
+- Merged implementation branch: `e2e/full-system-implementation` (PR #129).
+- Follow-up working branch: `e2e/post-merge-audit-reconciliation`.
+- Publication mode: continue implementation and audit reconciliation on a branch; do not open another PR until this follow-up scope and exact-SHA tests are complete.
+- Main baseline before PR #129: `47e7792fb58d85bb5e7cbaa4ac417289b7678165`.
+- Current main after PR #129 merge: `3faca55e0afd017c7970c576339d0af3b16ae977`.
+- PR #128 remains open Draft on `e2e/pr-b-durable-storage`; do not update or merge it separately because PR #129 already includes its durable-storage work.
 - Protected PRs #114 and #124 remain untouched.
 
 ## Completed in this workstream
@@ -252,3 +254,19 @@ API/Auth run #46251863947 completed successfully on SHA `ad764b04417c0c26f742194
 - Package inventory remains 18 packages / 75 declared functions; 13 functions have verified executor bindings. Unbound functions remain UNKNOWN/partial and are not presented as executable.
 - No PR has been opened in this implementation branch yet. Existing PR #128 is an ancestor of this branch and remains untouched; PR #124 and #114 remain untouched.
 - Current release decision: CODE_CI_READY_FOR_REVIEW; NOT_READY_FOR_PRODUCTION while critical external acceptance gates remain BLOCKED/UNKNOWN.
+
+
+## PR #129 merge and post-merge audit reconciliation — 2026-11-29
+
+- PR #129 `Complete Research OS E2E implementation and readiness audits` was merged successfully.
+- PR URL: https://github.com/phakphum12345/Drive-letter/pull/129
+- Reviewed implementation head: `d1a6a7272f51c6dd73540c5fc20782f98f56e0de`.
+- Merge commit: `3faca55e0afd017c7970c576339d0af3b16ae977`; GitHub verified this exact SHA as `main`.
+- Exact PR-head CI: 43 workflow runs completed successfully; 103 check runs contained 99 success and 4 conditional skips, with no failed or pending check at merge time.
+- The merged inventory was reconciled from the actual machine-readable file: 18 packages, 76 declared functions and 14 verified executor bindings across 8 packages. The other 62 functions remain unbound/partial/unknown/blocked.
+- Windows hosted-runner component E2E evidence includes clean install, service startup, app-to-service communication, in-place upgrade, uninstall and protected-data preservation. Rollback, certificate-chain/signature qualification and live staging service recovery remain open.
+- Updated `docs/FINAL_E2E_RELEASE_READINESS_REPORT.md`, `docs/FINAL_E2E_EVIDENCE_INDEX.md` and `docs/FINAL_REMAINING_GAP_REGISTER.md` so their counts, merge state and external release gates match the merged implementation evidence.
+- Added inventory-contract tests that verify every EXECUTABLE_VERIFIED binding has method, route, executor, authorization, input/output schema, approval, timeout/retry, audit and test references; tests also enforce machine-inventory counts in the readiness report and keep external P0 gaps explicit.
+- Updated API/Auth CI to run the package/function readiness validator and to trigger on this follow-up branch. Exact-SHA CI for the follow-up branch is pending until its next commit completes.
+- PR #128 remains open Draft but is already an ancestor of PR #129; do not merge duplicate storage changes. PR #124 and #114 remain untouched.
+- Release decision remains `CODE_CI_READY_FOR_REVIEW — NOT_READY_FOR_PRODUCTION`. The merge does not close hosted durability/RPO-RTO, live OAuth/two-tenant staging, deployed Windows Agent, complete installer rollback/signature, production telemetry or full user-journey gates.
