@@ -47,7 +47,7 @@ Function bindings are recorded per function in `function_bindings` only after th
 | Agent Runtime | Existing / partial | Partial | Durable cloud dispatch, lease recovery and Windows transport |
 | AI Providers and Routing | Existing / partial | Partial | `provider.catalog` is bound to public read-only `/v1/providers` and returns provider IDs/active selection only; provider selection, generation and consent-gated fallback remain unbound pending policy/executor evidence |
 | Plugin Marketplace | Missing | MISSING_EXECUTOR | Manifest, install lifecycle, scoped permissions, secret and audit stores |
-| API Management | Existing / partial | Partial | `api.metadata.read` is bound to Owner-only `/platform/v1/apis`; API key lifecycle, publish/disable and usage/cost ledger remain separate controlled gaps | Runtime usage ledger, durable persistence, credential recovery |
+| API Management | Existing / partial | Partial | `api.metadata.read` is bound to Owner-only `/platform/v1/apis`; API key lifecycle, publish/disable, usage/cost ledger, durable persistence and credential recovery remain separate controlled gaps |
 | Storage / Backup / Recovery | Backend only | Partial | PostgreSQL integration, durable volume, encryption policy, measured RPO/RTO |
 | Worker Queue / Dispatch | No user page | Partial | Explicit expired-lease failure/audit is tested; automatic retry is withheld until idempotency/checkpoint safety is proven; cross-runtime dispatch, DLQ and restart recovery remain open |
 | Local Runtime / Cloud Fallback | Partial | Partial | Local-first proof, explicit consent and no-duplicate recovery |
