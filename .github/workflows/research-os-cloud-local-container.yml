@@ -1,6 +1,24 @@
 name: Research OS Cloud Local API Container
 
 on:
+  push:
+    branches: [e2e/full-system-implementation]
+    paths:
+      - "deploy/cloud/**"
+      - ".dockerignore"
+      - "tools/research_os_api/cloud_local_*.py"
+      - "tools/research_os_api/*cloud_local*.py"
+      - "tools/research_os_api/contract-requirements.txt"
+      - "tools/research_os_api/cloud-local-requirements.txt"
+      - "tools/research_os_api/test_cloud_local_store_postgres.py"
+      - "tools/research_os_api/conversation_store.py"
+      - "tools/research_os_api/test_conversation_store_durability.py"
+      - "tools/research_os_api/durable_backup.py"
+      - "tools/research_os_api/test_durable_backup.py"
+      - "tools/research_os_api/legacy_migration.py"
+      - "tools/research_os_api/test_legacy_migration.py"
+      - "docs/E2E_STORAGE_INVENTORY.md"
+      - ".github/workflows/research-os-cloud-local-container.yml"
   pull_request:
     paths:
       - "deploy/cloud/**"
