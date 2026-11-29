@@ -7,6 +7,7 @@
     "evidence.read": (jobId) => jobId ? "/api/v1/jobs/" + encodeURIComponent(jobId) + "/evidence?limit=100" : null,
     "job.lease.recover.preview": (jobId) => jobId ? "/api/v1/jobs/" + encodeURIComponent(jobId) + "/lease/recover/preview" : null,
     "provider.catalog": () => "/v1/providers",
+    "provider.status": () => "/v1/ai/connections",
     "session.status": () => "/v1/auth/status",
     "audit.query": () => "/v1/control-center/audits?limit=50",
     "project.read": () => "/v1/projects",
@@ -205,7 +206,7 @@
       return;
     }
     const path = buildPath(jobId);
-    if (!path || (!/^\/api\/v1\/(jobs|agents)(\/|\?)/.test(path) && path !== "/v1/providers" && path !== "/v1/auth/status" && path !== "/v1/control-center/audits?limit=50" && path !== "/v1/projects" && path !== "/health" && path !== "/platform/v1/apis") || path.includes("..")) {
+    if (!path || (!/^\/api\/v1\/(jobs|agents)(\/|\?)/.test(path) && path !== "/v1/providers" && path !== "/v1/ai/connections" && path !== "/v1/auth/status" && path !== "/v1/control-center/audits?limit=50" && path !== "/v1/projects" && path !== "/health" && path !== "/platform/v1/apis") || path.includes("..")) {
       output.textContent = "คำขออยู่นอก allowlist";
       return;
     }
