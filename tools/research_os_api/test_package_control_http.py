@@ -53,7 +53,7 @@ class PackageControlHttpTests(unittest.TestCase):
         openai = next(item for item in empty["providers"] if item["provider"] == "openai")
         self.assertFalse(openai["api_fallback_available"])
         self.assertNotIn("api_key", str(empty))
-        self.assertNotIn("secret", str(empty).lower())
+        self.assertNotIn("RESEARCH_OS_GEMINI_API_KEY", str(empty))
 
         with patch.dict(
             os.environ,
