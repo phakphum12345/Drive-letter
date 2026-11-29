@@ -99,3 +99,15 @@ The latest exact-head CI does not close external staging gates. E2E-021, E2E-024
 - E2E-001 signed artifact acceptance remains UNKNOWN; E2E-018 live staging Agent/customer VM matrix remains BLOCKED; E2E-019 signing/SBOM/reproducible provenance remains UNKNOWN; E2E-020 full user journey remains BLOCKED.
 - Hosted durable volume, approved legacy migration, live OAuth/two-tenant staging, live Ollama/Gemini fallback, deployed Windows Agent and production telemetry remain BLOCKED/UNKNOWN.
 - No production database/volume, paid infrastructure, live provider credentials, user data or protected Owner Friend data was changed.
+
+
+## Workspace Inspector and access audit
+
+- E2E-026 covers owner-scoped GET-only Function Inspector execution, foreign/legacy 404 behavior, and privacy-preserving correlated access events. Exact-head CI evidence will be recorded after the implementation workflow completes.
+
+
+## E2E-026 — Workspace Function Inspector and access audit
+
+- Preconditions: two synthetic principals, disposable workspace index and browser DOM harness.
+- Expected: owner-scoped catalog/search through GET-only Inspector; foreign-owner and ownerless legacy workspace reads return the same 404; access events include correlation and pseudonymous references without query/content leakage.
+- Current state: source/API and browser harness are implemented on `feat/workspace-access-audit-inspector`; exact-head CI is pending.

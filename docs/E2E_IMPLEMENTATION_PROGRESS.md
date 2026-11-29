@@ -329,5 +329,13 @@ This current snapshot supersedes older chronological notes in this file that des
 - New workspace creation now requires a non-empty owner_id; ownerless records can enter only through backward-compatible legacy import, not the new creation path.
 - Exact final tested head: `30f78a2e9684e77bcd3f8340af1d0ce069059fb8`; workflow run [#46278321275](https://github.com/phakphum12345/Drive-letter/actions/runs/46278321275) PASS.
 - Evidence: Python compile PASS; 6 WorkspaceKnowledgeEngine tests PASS; 9 V2 HTTP tests PASS; 10 package/function inventory validator tests PASS; full Research OS API suite 520 tests / 5 skipped PASS.
-- The two workspace functions remain `PARTIAL` in the machine inventory because Function Inspector read-only runners, per-workspace access audit, approved legacy owner mapping and local entrypoint/UI acceptance are not complete.
+- Workspace list/search now have source-backed verified GET bindings, per-workspace correlated access events and read-only Function Inspector runners. External log retention/central collection, approved legacy owner mapping and local/durable staging acceptance remain open.
 - No production database, user data, Owner Friend data, Render setting, secret, paid infrastructure or running service was changed.
+
+
+## Workspace Function Inspector and access audit — implementation update
+
+- Owner-scoped V2 workspace listing and knowledge search are exposed through allowlisted same-origin GET-only Function Inspector runners. Workspace IDs and search length are validated client-side; the API also enforces a 256-character query limit and bounded kind filters.
+- The API emits correlated `workspace.access` events for catalog, per-workspace metadata and knowledge reads, including denied cross-owner/legacy reads. Events use pseudonymous owner/workspace references and omit search terms, workspace names and record content.
+- Inventory: 18 packages / 76 functions / 16 verified bindings / 1 partial binding / 59 unbound. Package remains PARTIAL for project CRUD, file lifecycle/retention, external log retention, approved legacy owner mapping and staging acceptance.
+- Exact branch SHA and CI evidence will be appended only after all exact-head workflow steps pass.
