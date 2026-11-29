@@ -1,8 +1,11 @@
 from __future__ import annotations
 
+import json
 import os
+import threading
 import unittest
 import uuid
+from concurrent.futures import ThreadPoolExecutor
 
 try:
     from .cloud_local_store import CloudLocalStore
@@ -63,6 +66,88 @@ class CloudLocalStorePostgresIntegrationTests(unittest.TestCase):
         self.assertTrue(was_replay)
         self.assertEqual("job-1", replayed["job_id"])
         self.assertEqual(1, len(self.store.list_jobs(self.owner)))
+
+    def test_postgres_concurrent_agent_claims_are_fenced_and_expired_recovery_is_atomic(self):
+        job_id = "job-" + uuid.uuid4().hex
+        payload = job(self.owner, job_id, "idem-" + uuid.uuid4().hex)
+        self.store.create_job(payload)
+
+        capabilities = [{"name": "filesystem.read", "version": "1"}]
+        agents = []
+        for index in range(2):
+            grant = self.store.create_enrollment_grant(self.owner)
+            agent, _token = self.store.enroll_agent(
+                grant,
+                owner_id=self.owner,
+                device_id=f"pg-agent-{uuid.uuid4().hex}",
+                protocol_versions=["1.0"],
+                capabilities=capabilities,
+                os_name="linux",
+                os_version="ci",
+                agent_version="1.0.0",
+            )
+            agents.append(agent)
+
+        barrier = threading.Barrier(2)
+
+        def claim(agent):
+            barrier.wait(timeout=5)
+            return self.store.claim_local_job(self.owner, agent["agent_id"], lease_seconds=60)
+
+        with ThreadPoolExecutor(max_workers=2) as pool:
+            claims = list(pool.map(claim, agents))
+
+        winners = [claim for claim in claims if claim is not None]
+        self.assertEqual(1, len(winners), "PostgreSQL SKIP LOCKED must assign a job to one Agent only")
+        assigned = winners[0]
+        winner_id = str(assigned["assigned_worker_id"])
+        loser_id = next(agent["agent_id"] for agent in agents if agent["agent_id"] != winner_id)
+        lease_token = str(assigned["lease_token"])
+        self.assertTrue(lease_token)
+
+        self.assertIsNone(
+            self.store.transition_job(
+                self.owner, loser_id, job_id, lease_token, "RUNNING"
+            ),
+            "a different Agent cannot use the winner's lease",
+        )
+        running = self.store.transition_job(
+            self.owner, winner_id, job_id, lease_token, "RUNNING"
+        )
+        self.assertEqual("RUNNING", running["status"])
+
+        # Expire the persisted lease directly so the integration test stays fast and deterministic.
+        with self.store._transaction() as db:
+            self.store._execute(
+                db,
+                "UPDATE cloud_local_jobs SET lease_expires_at=? WHERE owner_id=? AND job_id=?",
+                ("2000-01-01T00:00:00Z", self.owner, job_id),
+            )
+        preview = self.store.preview_expired_lease_recovery(self.owner, job_id)
+        self.assertTrue(preview["eligible"])
+        recovered = self.store.recover_expired_lease(
+            self.owner, job_id, preview["lease_fingerprint"]
+        )
+        self.assertEqual("FAILED", recovered["status"])
+        self.assertIsNone(recovered["lease_id"])
+        self.assertFalse(recovered["automatic_retry"])
+        self.assertIsNone(
+            self.store.recover_expired_lease(
+                self.owner, job_id, preview["lease_fingerprint"]
+            ),
+            "the same expired lease cannot be recovered twice",
+        )
+
+        with self.store._reader() as db:
+            audits = self.store._execute(
+                db,
+                "SELECT payload FROM cloud_local_recovery_audit WHERE owner_id=? AND job_id=?",
+                (self.owner, job_id),
+            ).fetchall()
+        self.assertEqual(1, len(audits))
+        audit = json.loads(audits[0]["payload"])
+        self.assertEqual("MANUAL_REVIEW_REQUIRED", audit["decision"])
+        self.assertFalse(audit["automatic_retry"])
 
     def test_postgres_transaction_rolls_back_on_exception(self):
         marker = "rollback-" + uuid.uuid4().hex
