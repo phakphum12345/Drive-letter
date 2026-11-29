@@ -21,7 +21,7 @@
     "audit.query": () => "/v1/control-center/audits?limit=50",
     "project.read": () => "/v1/projects",
     "workspace.list": () => "/v2/workspaces",
-    "knowledge.search": (workspaceId, query) => workspaceId
+    "knowledge.search": (_jobId, _status, workspaceId, query) => workspaceId
       ? "/v2/workspaces/" + encodeURIComponent(workspaceId) + "/knowledge?q=" + encodeURIComponent(query || "") + "&page_size=25"
       : null,
     "health.read": () => "/health",
