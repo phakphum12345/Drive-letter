@@ -41,7 +41,7 @@ Function bindings are recorded per function in `function_bindings` only after th
 | Web Control Center | Existing / partial | Partial | Package/Function Inspector and search/filter exist; jobs.list, agents.list and evidence.read are bound to owner-scoped APIs with bounded pagination; provider.catalog is a secret-safe public read; `session.status` is a signed-cookie status read that returns the current user summary only; expired-lease recovery has preview-confirm controls; other mutation controls and evidence drill-down remain open |
 | Native Control Center | Existing / partial | Partial | Remove ambiguity between navigation/simulation and runtime execution |
 | Identity and Sessions | Existing / partial | Partial | `session.status` is bound to signed-cookie `/v1/auth/status`; live OAuth, refresh/revocation and tenant authorization remain open |
-| Projects and Files | Existing / partial | Partial | `project.read` is bound to the public Project Registry catalog; project/workspace/file CRUD and user-owned file operations remain open | Authoritative CRUD/upload/edit/delete and owner isolation |
+| Projects and Files | Existing / partial | Partial | `project.read` is bound to the public Project Registry catalog; authoritative CRUD/upload/edit/delete and user-owned file isolation remain open |
 | Research Chat | Existing / partial | Partial | Provider/model/agent routing and durable cross-device history |
 | Workflow and Orchestration | Existing / partial | Partial | Full owner/non-owner lifecycle, recovery and per-step authorization |
 | Agent Runtime | Existing / partial | Partial | Durable cloud dispatch, lease recovery and Windows transport |
