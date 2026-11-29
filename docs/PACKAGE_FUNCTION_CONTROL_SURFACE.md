@@ -38,7 +38,7 @@ Function bindings are recorded per function in `function_bindings` only after th
 
 ## Package inventory
 
-The machine register currently covers **18 packages and 76 declared functions**. Fourteen functions across eight packages have verified executor bindings; the remaining 62 stay visible but unbound/partial/blocked until their authoritative route, permission, audit and exact-SHA evidence are complete.
+The machine register currently covers **18 packages and 76 declared functions**. Fourteen functions across eight packages have verified executor bindings; 3 source-backed PARTIAL contracts document workspace owner-scope and API-key cross-store atomicity gaps; 59 functions have no verified executor binding. All 62 non-verified functions remain disabled/UNKNOWN or PARTIAL until their authoritative route, permission, audit and exact-SHA evidence are complete.
 
 | Package | Current page state | Function state | Priority gaps |
 |---|---|---|---|
