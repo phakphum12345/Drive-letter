@@ -278,7 +278,7 @@ function waitForServer(processHandle) {
         "    ('2000-01-01T00:00:00Z', owner, job_id))",
         "store.close()",
         "print(job_id)"
-      ].join("\\n")
+      ].join("\n")
     ], {cwd:apiRoot, env, encoding:"utf8"}).trim();
     assert.equal(realJobId,"browser-real-recovery-job");
 
