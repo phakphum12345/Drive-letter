@@ -39,6 +39,11 @@ class CloudLocalStoreTests(unittest.TestCase):
             os_name="Windows", os_version="11", agent_version="1.0.0",
         )
 
+    def test_sqlite_schema_is_versioned_and_readiness_is_available(self):
+        self.assertEqual(self.store.schema_version(), 1)
+        self.assertTrue(self.store.check_ready())
+        self.store.close()
+
     def test_job_idempotency_and_owner_scope(self):
         first, replay = self.store.create_job(sample_job())
         second, replayed = self.store.create_job(sample_job(job_id="job-duplicate"))
