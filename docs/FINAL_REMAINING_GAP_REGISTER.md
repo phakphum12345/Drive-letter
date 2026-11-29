@@ -81,5 +81,13 @@ A gap closes only with an exact code/config revision, exact tested SHA, environm
 - V2 workspace listing and knowledge search derive owner scope from the verified session principal; cross-owner and ownerless legacy access is denied with the same 404 response.
 - Workspace index schema v2 remains backward-compatible with schema-v1 reads/imports. No legacy workspace ownership was inferred, migrated or rewritten; ownerless legacy data stays hidden until the data owner approves a mapping.
 - New workspace creation requires a non-empty owner_id; legacy ownerless workspaces remain hidden and are not automatically assigned. Record IDs are scoped by workspace and survive restart without cross-workspace overwrite.
-- Remaining PARTIAL items: Function Inspector read-only runners, per-workspace access audit, approved legacy owner mapping, and local runtime/UI acceptance. The live two-principal OAuth staging matrix remains a separate P0 external gate.
+- Workspace list/search now have verified allowlisted read-only Function Inspector runners. V2 emits correlated `workspace.access` events for allowed/denied reads using HMAC-derived pseudonymous owner/workspace references; query text, workspace names and record content are not logged. External log retention/central collection remains UNKNOWN.
+- Remaining workspace gaps: approved legacy owner mapping and durable/local runtime acceptance. The live two-principal OAuth staging matrix remains a separate P0 external gate.
 - This does not close E2E-003 or the full user journey. Durable staging create/reload and cross-device acceptance are still BLOCKED; overall status remains **NOT_READY_FOR_PRODUCTION**.
+
+
+### Workspace Inspector/access-audit CI evidence — 2026-11-29
+
+- Implementation code SHA: `75fa59ec58e1085301c10733e2a25486893c61e2`; workflow [#46286965879](https://github.com/phakphum12345/Drive-letter/actions/runs/46286965879) PASS.
+- Source/API/browser tests: 6 workspace-engine, 10 V2 HTTP, 10 inventory validator, JavaScript syntax and DOM harness PASS; full API suite 521 tests / 5 skipped PASS.
+- HMAC-derived owner/workspace references protect audit pseudonyms. Runtime log retention/central collection and legacy owner mapping remain UNKNOWN; durable staging acceptance remains BLOCKED.

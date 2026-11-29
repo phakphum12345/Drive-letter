@@ -98,7 +98,7 @@ class PackageFunctionControlSurfaceTests(unittest.TestCase):
             report,
             rf"{binding_count} functions? across \d+ packages? have verified executor bindings",
         )
-        self.assertRegex(report, rf"{partial_count} source-backed partial bindings")
+        self.assertRegex(report, rf"{partial_count} source-backed partial bindings?")
         self.assertRegex(report, rf"{unbound_count} functions have no verified executor binding")
         self.assertIn("NOT_READY_FOR_PRODUCTION", report)
         self.assertNotIn("FULL_E2E_PASS", report)
@@ -116,18 +116,22 @@ class PackageFunctionControlSurfaceTests(unittest.TestCase):
             self.assertIn(required, gaps)
 
 
-    def test_workspace_routes_are_owner_scoped_but_inspector_runner_remains_disabled(self):
+    def test_workspace_routes_have_verified_owner_scope_audit_and_read_only_inspector(self):
         package = next(item for item in self.matrix["packages"] if item["id"] == "projects.files")
         bindings = {item["function_id"]: item for item in package.get("function_bindings", [])}
         for function_id in ("workspace.list", "knowledge.search"):
             binding = bindings[function_id]
-            self.assertEqual(binding["status"], "PARTIAL")
+            self.assertEqual(binding["status"], "EXECUTABLE_VERIFIED")
             self.assertIn("verified principal.user_id", binding["authorization"].lower())
-            self.assertIn("Function Inspector runner", binding["gap"])
+            self.assertIn("workspace.access", binding["audit"])
+            self.assertTrue(binding["tests"])
         ui = (ROOT / "apps" / "research_os_web" / "package-control.js").read_text(encoding="utf-8")
-        self.assertNotIn('"workspace.list":', ui)
-        self.assertNotIn('"knowledge.search":', ui)
-        self.assertIn("workspace owner scope is now enforced", package["gaps"][0].lower())
+        self.assertIn('"workspace.list":', ui)
+        self.assertIn('"knowledge.search":', ui)
+        self.assertIn('path === "/v2/workspaces"', ui)
+        self.assertIn("Workspace ID for knowledge search", ui)
+        self.assertIn("Knowledge search query", ui)
+        self.assertTrue(any("Runtime log retention" in gap for gap in package["gaps"]))
 
     def test_api_key_lifecycle_remains_partial_until_cross_store_atomicity(self):
         package = next(item for item in self.matrix["packages"] if item["id"] == "api.management")

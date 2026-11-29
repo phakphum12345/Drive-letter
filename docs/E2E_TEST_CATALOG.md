@@ -99,3 +99,12 @@ The latest exact-head CI does not close external staging gates. E2E-021, E2E-024
 - E2E-001 signed artifact acceptance remains UNKNOWN; E2E-018 live staging Agent/customer VM matrix remains BLOCKED; E2E-019 signing/SBOM/reproducible provenance remains UNKNOWN; E2E-020 full user journey remains BLOCKED.
 - Hosted durable volume, approved legacy migration, live OAuth/two-tenant staging, live Ollama/Gemini fallback, deployed Windows Agent and production telemetry remain BLOCKED/UNKNOWN.
 - No production database/volume, paid infrastructure, live provider credentials, user data or protected Owner Friend data was changed.
+
+
+## E2E-026 — Workspace Function Inspector and access audit
+
+- Preconditions: two synthetic principals, disposable workspace index and browser DOM harness.
+- Expected: owner-scoped catalog/search through GET-only Inspector; foreign-owner and ownerless legacy workspace reads return the same 404; access events include correlation and HMAC-derived pseudonymous references without query/content leakage.
+- Exact implementation code SHA: `75fa59ec58e1085301c10733e2a25486893c61e2`; workflow [#46286965879](https://github.com/phakphum12345/Drive-letter/actions/runs/46286965879) PASS.
+- Results: 6 workspace-engine tests, 10 V2 HTTP tests, 10 inventory-validator tests, Node syntax and browser DOM harness PASS; full Research OS API suite 521 tests / 5 skipped PASS.
+- Status: PASS for source/API/browser CI scope only. Hosted staging, runtime log retention/central collection and approved legacy owner mapping remain BLOCKED/UNKNOWN; this is not full user-journey acceptance.

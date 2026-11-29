@@ -156,6 +156,43 @@ const packagePayload = {
       audit: "structured request event",
       tests: ["test_metrics_endpoint_requires_owner_and_exposes_redacted_process_metrics"]
     }]
+  }, {
+    id: "projects.files",
+    name: "Projects and Files",
+    surface: "cross_platform",
+    page_status: "EXISTING_PARTIAL",
+    function_status: "PARTIAL",
+    authority: "Workspace and Project APIs",
+    functions: ["workspace.list","knowledge.search"],
+    gaps: [],
+    tests: [],
+    function_bindings: [{
+      function_id: "workspace.list",
+      status: "EXECUTABLE_VERIFIED",
+      method: "GET",
+      route: "/v2/workspaces",
+      executor: "owner-scoped workspace list",
+      authorization: "verified session owner scope",
+      input_schema: "none",
+      output_schema: "workspace catalog",
+      approval: "read only",
+      timeout_retry: "single bounded request",
+      audit: "correlated workspace access event",
+      tests: ["test_workspace_access_audit_is_correlated_pseudonymous_and_content_free"]
+    }, {
+      function_id: "knowledge.search",
+      status: "EXECUTABLE_VERIFIED",
+      method: "GET",
+      route: "/v2/workspaces/{workspace_id}/knowledge",
+      executor: "owner-scoped knowledge search",
+      authorization: "verified session owner scope",
+      input_schema: "workspace id and bounded query",
+      output_schema: "knowledge page",
+      approval: "read only",
+      timeout_retry: "bounded page",
+      audit: "correlated workspace access event",
+      tests: ["test_workspace_access_audit_is_correlated_pseudonymous_and_content_free"]
+    }]
   }]
 };
 let apiMode = "success";
@@ -163,6 +200,12 @@ async function fetchMock(url, options = {}) {
   calls.push({url, options});
   if (url === "/v1/control-center/packages") {
     return {ok:true,status:200,json:async()=>packagePayload};
+  }
+  if (url === "/v2/workspaces") {
+    return {ok:true,status:200,headers:{get:()=>"application/json"},json:async()=>({workspaces:[{workspace_id:"ws-one",name:"Workspace One"}],count:1})};
+  }
+  if (url.startsWith("/v2/workspaces/") && url.includes("/knowledge?")) {
+    return {ok:true,status:200,headers:{get:()=>"application/json"},json:async()=>({workspace_id:"ws-one",items:[{record_id:"record-1",title:"Evidence",content:"safe result"}],page:{page_size:25,returned:1,next_cursor:null}})};
   }
   if (apiMode === "html") {
     return {ok:false,status:401,headers:{get:()=>"text/html"},json:async()=>({})};
@@ -372,6 +415,59 @@ const tick = () => new Promise(resolve => setImmediate(resolve));
   assert.equal(calls.at(-1).options.method, "GET");
   assert.equal(calls.at(-1).options.credentials, "same-origin");
   assert.match(metricsOutput.textContent, /HTTP 200/);
+
+  const backToProjects = walk(roots.inspector, el => el.tagName === "BUTTON" && el.textContent.includes("กลับไปยัง Package"))[0];
+  backToProjects.click();
+  const projectsCard = walk(roots.packageList, el => el.className === "package-card")
+    .find(el => el.children.some(child => child.className === "package-id" && child.textContent === "projects.files"));
+  assert.ok(projectsCard, "Projects and Files package rendered");
+  projectsCard.click();
+  const workspaceRow = walk(roots.inspector, el => el.className === "function-row")
+    .find(el => el.children[0] && el.children[0].textContent === "workspace.list");
+  assert.ok(workspaceRow, "workspace.list function rendered");
+  workspaceRow.click();
+  const workspaceRun = walk(roots.inspector, el => el.tagName === "BUTTON" && el.textContent === "Run read-only request")[0];
+  assert.ok(workspaceRun, "workspace catalog read-only runner rendered");
+  workspaceRun.click();
+  await tick();
+  await tick();
+  assert.equal(calls.at(-1).url, "/v2/workspaces");
+  assert.equal(calls.at(-1).options.method, "GET");
+
+  const backForSearch = walk(roots.inspector, el => el.tagName === "BUTTON" && el.textContent.includes("กลับไปยัง Package"))[0];
+  backForSearch.click();
+  const searchRow = walk(roots.inspector, el => el.className === "function-row")
+    .find(el => el.children[0] && el.children[0].textContent === "knowledge.search");
+  assert.ok(searchRow, "knowledge.search function rendered");
+  searchRow.click();
+  const workspaceIdInput = walk(roots.inspector, el => el.tagName === "INPUT")
+    .find(el => el.attributes["aria-label"] === "Workspace ID for knowledge search");
+  const knowledgeQueryInput = walk(roots.inspector, el => el.tagName === "INPUT")
+    .find(el => el.attributes["aria-label"] === "Knowledge search query");
+  const knowledgeRun = walk(roots.inspector, el => el.tagName === "BUTTON" && el.textContent === "Run read-only request")[0];
+  const knowledgeOutput = walk(roots.inspector, el => el.className === "function-result")[0];
+  assert.ok(workspaceIdInput && knowledgeQueryInput && knowledgeRun && knowledgeOutput);
+  workspaceIdInput.value = "../foreign";
+  knowledgeQueryInput.value = "sensitive";
+  const beforeBadWorkspace = calls.length;
+  knowledgeRun.click();
+  assert.equal(calls.length, beforeBadWorkspace, "invalid workspace id must not reach fetch");
+  assert.match(knowledgeOutput.textContent, /Workspace ID/);
+  workspaceIdInput.value = "ws-one";
+  knowledgeQueryInput.value = "architecture evidence";
+  knowledgeRun.click();
+  await tick();
+  await tick();
+  assert.equal(calls.at(-1).url, "/v2/workspaces/ws-one/knowledge?q=architecture%20evidence&page_size=25");
+  assert.equal(calls.at(-1).options.method, "GET");
+  assert.equal(calls.at(-1).options.credentials, "same-origin");
+  assert.equal(calls.at(-1).options.cache, "no-store");
+  assert.match(knowledgeOutput.textContent, /HTTP 200/);
+  knowledgeQueryInput.value = "x".repeat(257);
+  const beforeLongQuery = calls.length;
+  knowledgeRun.click();
+  assert.equal(calls.length, beforeLongQuery, "oversized query must not reach fetch");
+  assert.match(knowledgeOutput.textContent, /256/);
   process.stdout.write("Package Control Function Runner DOM harness: PASS\n");
 })().catch(error => {
   process.stderr.write(String(error.stack || error) + "\n");

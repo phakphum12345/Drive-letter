@@ -9,6 +9,9 @@ business logic remain single-source.
 from __future__ import annotations
 
 import base64
+import hashlib
+import hmac
+import json
 import os
 import sys
 from http import HTTPStatus
@@ -19,7 +22,7 @@ from urllib.parse import parse_qs, unquote, urlsplit, urlunsplit
 
 import agent_server
 from agent_server import AgentResearchOSHandler
-from v2_observability import readiness_snapshot
+from v2_observability import readiness_snapshot, structured_event
 
 _CURATOR_DIR = Path(__file__).resolve().parents[1] / "research_curator"
 if str(_CURATOR_DIR) not in sys.path:
@@ -170,9 +173,57 @@ class V2ResearchOSHandler(AgentResearchOSHandler):
         data_dir = os.environ.get("RESEARCH_OS_DATA_DIR") or str(Path.home() / "ResearchOSData")
         return WorkspaceKnowledgeEngine(data_dir)
 
+    def _audit_workspace_access(
+        self,
+        owner_id: str,
+        workspace_id: str | None,
+        operation: str,
+        outcome: str,
+        *,
+        result_count: int | None = None,
+    ) -> None:
+        """Emit a correlated, content-free audit event for an owner-scoped read.
+
+        Identity and workspace references are pseudonymized; search text,
+        workspace names, record content and credentials are never logged.
+        """
+        audit_key = (os.environ.get("RESEARCH_OS_SESSION_SECRET") or "").strip()
+        if not audit_key:
+            raise RuntimeError("RESEARCH_OS_SESSION_SECRET is required for workspace audit")
+        key = audit_key.encode("utf-8")
+        owner_ref = hmac.new(key, owner_id.encode("utf-8"), hashlib.sha256).hexdigest()[:16]
+        workspace_ref = (
+            hmac.new(key, workspace_id.encode("utf-8"), hashlib.sha256).hexdigest()[:16]
+            if workspace_id else None
+        )
+        detail: dict[str, Any] = {
+            "owner_ref": owner_ref,
+            "workspace_ref": workspace_ref,
+            "operation": operation,
+            "outcome": outcome,
+        }
+        if result_count is not None:
+            detail["result_count"] = max(0, int(result_count))
+        event = structured_event(
+            "workspace.access",
+            correlation=self._correlation_id(),
+            detail=detail,
+        )
+        sys.stderr.write(json.dumps(event, ensure_ascii=False, separators=(",", ":")) + "\n")
+        sys.stderr.flush()
+
     def _send_v2_workspaces(self, owner_id: str) -> None:
         try:
             workspaces = self._workspace_engine().list_workspaces(owner_id=owner_id)
+            self._audit_workspace_access(
+                owner_id, None, "workspace.list", "allowed",
+                result_count=len(workspaces),
+            )
+            for workspace in workspaces:
+                self._audit_workspace_access(
+                    owner_id, str(workspace["workspace_id"]),
+                    "workspace.metadata.read", "allowed",
+                )
             self._send(
                 HTTPStatus.OK,
                 {"workspaces": workspaces, "count": len(workspaces)},
@@ -206,6 +257,10 @@ class V2ResearchOSHandler(AgentResearchOSHandler):
             kinds_raw = self._first(query, "kinds") or ""
             kinds = [item.strip() for item in kinds_raw.split(",") if item.strip()]
             engine = self._workspace_engine()
+            if len(text_query) > 256:
+                raise ValueError("q must be at most 256 characters")
+            if len(kinds) > 20 or any(len(item) > 64 for item in kinds):
+                raise ValueError("kinds must contain at most 20 values of at most 64 characters")
             records = engine.search(
                 workspace_id,
                 text_query,
@@ -214,6 +269,10 @@ class V2ResearchOSHandler(AgentResearchOSHandler):
                 owner_id=owner_id,
             )
             items = records[offset : offset + page_size]
+            self._audit_workspace_access(
+                owner_id, workspace_id, "knowledge.search", "allowed",
+                result_count=len(items),
+            )
             next_offset = offset + len(items)
             next_cursor = self._encode_cursor(next_offset) if next_offset < len(records) else None
             self._send(
@@ -233,6 +292,17 @@ class V2ResearchOSHandler(AgentResearchOSHandler):
             message = str(exc)
             status = HTTPStatus.NOT_FOUND if message.startswith("unknown workspace:") else HTTPStatus.BAD_REQUEST
             code = "workspace_not_found" if status == HTTPStatus.NOT_FOUND else "invalid_workspace_query"
+            if status == HTTPStatus.NOT_FOUND:
+                try:
+                    self._audit_workspace_access(
+                        owner_id, workspace_id, "knowledge.search", "denied",
+                    )
+                except (OSError, RuntimeError):
+                    self._send(
+                        HTTPStatus.SERVICE_UNAVAILABLE,
+                        {"error": "workspace_audit_unavailable", "detail": "Access audit event could not be emitted."},
+                    )
+                    return
             self._send(status, {"error": code, "detail": message})
         except (OSError, RuntimeError) as exc:
             self._send(

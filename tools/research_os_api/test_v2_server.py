@@ -3,12 +3,16 @@ from __future__ import annotations
 import json
 import os
 import tempfile
+import io
 import threading
 import unittest
 import urllib.error
 import urllib.request
 from http.server import ThreadingHTTPServer
 from pathlib import Path
+from contextlib import redirect_stderr
+import hashlib
+import hmac
 
 import agent_server
 from agent_orchestrator import AgentOrchestrator
@@ -297,6 +301,61 @@ class V2CompatibilityTests(unittest.TestCase):
         self.assertEqual((status_v1, status_v2), (401, 401))
         self.assertEqual(payload_v1["error"], "authentication_required")
         self.assertEqual(payload_v2["error"]["code"], "authentication_required")
+
+    def test_workspace_access_audit_is_correlated_pseudonymous_and_content_free(self) -> None:
+        engine = WorkspaceKnowledgeEngine(self.temp.name)
+        engine.create_workspace("Private workspace name", workspace_id="private-ws", owner_id="v2-test-owner")
+        engine.create_workspace("Foreign workspace name", workspace_id="foreign-ws", owner_id="v2-other-owner")
+        engine.upsert_record(
+            "private-ws",
+            kind="document",
+            title="Private title",
+            content="sensitive record body",
+            provenance=Provenance(source_type="document", source_id="private-source"),
+        )
+
+        stream = io.StringIO()
+        with redirect_stderr(stream):
+            status, _ = self.request("/v2/workspaces")
+            self.assertEqual(status, 200)
+            status, _ = self.request(
+                "/v2/workspaces/private-ws/knowledge?q=private%20search%20phrase"
+            )
+            self.assertEqual(status, 200)
+            status, denied = self.request(
+                "/v2/workspaces/foreign-ws/knowledge?q=private%20search%20phrase"
+            )
+            self.assertEqual(status, 404)
+            self.assertEqual(denied["error"]["code"], "workspace_not_found")
+
+        lines = [line for line in stream.getvalue().splitlines() if line.startswith("{")]
+        events = [json.loads(line) for line in lines]
+        access = [item for item in events if item.get("event_type") == "workspace.access"]
+        self.assertGreaterEqual(len(access), 4)
+        details = [item["detail"] for item in access]
+        self.assertTrue(any(item["operation"] == "workspace.list" for item in details))
+        self.assertTrue(any(
+            item["operation"] == "knowledge.search" and item["outcome"] == "allowed"
+            for item in details
+        ))
+        self.assertTrue(any(
+            item["operation"] == "knowledge.search" and item["outcome"] == "denied"
+            for item in details
+        ))
+        audit_key = b"test-only-v2-server-session-secret"
+        owner_ref = hmac.new(audit_key, b"v2-test-owner", hashlib.sha256).hexdigest()[:16]
+        workspace_ref = hmac.new(audit_key, b"private-ws", hashlib.sha256).hexdigest()[:16]
+        self.assertTrue(any(item.get("owner_ref") == owner_ref for item in details))
+        self.assertTrue(any(item.get("workspace_ref") == workspace_ref for item in details))
+        for event in access:
+            self.assertTrue(event.get("correlation_id"))
+        output = stream.getvalue()
+        for forbidden in (
+            "v2-test-owner", "private-ws", "foreign-ws",
+            "Private workspace name", "Foreign workspace name",
+            "Private title", "sensitive record body", "private search phrase",
+        ):
+            self.assertNotIn(forbidden, output)
 
 
 if __name__ == "__main__":

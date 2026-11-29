@@ -8,6 +8,9 @@ on:
       - "tools/research_curator/test_workspace_engine.py"
       - "tools/research_os_api/v2_server.py"
       - "tools/research_os_api/test_v2_server.py"
+      - "apps/research_os_web/package-control.js"
+      - "tools/research_os_api/test_package_control_browser.js"
+      - "tools/research_os_api/test_package_control_http.py"
       - ".github/workflows/research-os-workspace-owner-isolation.yml"
       - "current/PACKAGE_FUNCTION_CONTROL_SURFACE.json"
       - "tools/test_package_function_control_surface.py"
@@ -23,6 +26,9 @@ on:
       - "tools/research_curator/test_workspace_engine.py"
       - "tools/research_os_api/v2_server.py"
       - "tools/research_os_api/test_v2_server.py"
+      - "apps/research_os_web/package-control.js"
+      - "tools/research_os_api/test_package_control_browser.js"
+      - "tools/research_os_api/test_package_control_http.py"
       - ".github/workflows/research-os-workspace-owner-isolation.yml"
       - "current/PACKAGE_FUNCTION_CONTROL_SURFACE.json"
       - "tools/test_package_function_control_surface.py"
@@ -63,6 +69,10 @@ jobs:
         run: python -m unittest discover -s tools/research_os_api -p "test_v2_server.py" -v
       - name: Validate package/function control inventory
         run: python tools/test_package_function_control_surface.py
+      - name: Validate Function Inspector JavaScript and browser harness
+        run: |
+          node --check apps/research_os_web/package-control.js
+          node tools/research_os_api/test_package_control_browser.js apps/research_os_web/package-control.js
       - name: Run complete Research OS API regression suite
         env:
           PYTHONPATH: tools/research_os_api:tools/research_curator:.
