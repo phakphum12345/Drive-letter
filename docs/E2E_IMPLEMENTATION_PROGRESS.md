@@ -33,7 +33,7 @@
 22. Added tenant identity-context tests proving client-supplied owner/profile/session/role headers are ignored, distinct principals receive distinct stable profile IDs, server-owned Friend owner scope is respected, and invalid user/session/owner scope components fail closed.
 23. Updated E2E-021 to include Function Runner, secret-redaction, lease preview, and explicit confirmation acceptance criteria; full browser execution remains UNKNOWN until the new Chromium CI job completes successfully.
 24. Added E2E-022 and E2E-023 for tenant identity-context isolation and OAuth pending-state expiry/capacity behavior.
-25. Added a real Chromium/Playwright browser journey that starts an isolated local API, signs in with a synthetic session, exercises package filtering, reads owner-scoped jobs, verifies lease preview errors, completes a mocked preview-confirm interaction, and ensures unbound functions expose no controls.
+25. Added a real Chromium/Playwright browser journey that starts an isolated local API, signs in with a synthetic session, exercises package search/status filters, empty/error states, reads owner-scoped jobs, verifies lease preview errors, completes a mocked preview-confirm interaction, and ensures unbound functions expose no controls.
 26. Added a dedicated pinned-Playwright CI job to the API/Auth workflow; Chromium E2E passed on SHA `3dd7600` (run #46248008850, job #141299497740). The first attempt exposed Playwright 1.56.1 incompatibility with ubuntu-latest resolving to Ubuntu 26.04; pinned to Ubuntu 24.04. A subsequent browser run exposed an ambiguous function-row locator; changed to an exact Function ID locator and reran successfully.
 27. Updated the roadmap to record the no-new-PR implementation mode.
 
