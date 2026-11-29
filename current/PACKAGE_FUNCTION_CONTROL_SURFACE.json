@@ -197,7 +197,26 @@
       "tests": [
         "tools/research_os_api"
       ],
-      "risk": "HIGH"
+      "risk": "HIGH",
+      "function_bindings": [
+        {
+          "function_id": "project.read",
+          "status": "EXECUTABLE_VERIFIED",
+          "method": "GET",
+          "route": "/v1/projects",
+          "executor": "ResearchOSHandler.do_GET → _project_registry_snapshot",
+          "authorization": "Existing public read-only project registry route; returns project catalog metadata only, not user workspace files or credentials",
+          "input_schema": "No body",
+          "output_schema": "ProjectRegistry snapshot with project metadata and count",
+          "approval": "Read-only catalog inspection; no project or file mutation",
+          "timeout_retry": "Single same-origin GET; no retry",
+          "audit": "No mutation audit required for public catalog read",
+          "tests": [
+            "tools/research_os_api/test_package_control_playwright.js",
+            "tools/research_os_api/test_package_control_http.py"
+          ]
+        }
+      ]
     },
     {
       "id": "research.chat",
