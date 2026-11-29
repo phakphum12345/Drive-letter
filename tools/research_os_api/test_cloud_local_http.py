@@ -85,6 +85,44 @@ class CloudLocalHTTPTests(unittest.TestCase):
         status, _ = self.request("GET", f"/api/v1/jobs/{job['job_id']}/checkpoints", {"X-Test-User": "user-b"})
         self.assertEqual(404, status)
 
+    def test_jobs_agents_and_evidence_reads_are_authenticated_and_owner_scoped(self):
+        first = self.create_local_job(idempotency_key="list-owner-a-00000001")
+        second_headers = {"X-Test-User": "user-b"}
+        second_body = {
+            "execution_mode": "LOCAL", "data_classification": "LOCAL_ONLY",
+            "task_type": "repo.audit", "required_capabilities": ["repository.inspect"],
+            "idempotency_key": "list-owner-b-00000001", "source_sha": "b" * 40,
+        }
+        status, second = self.request("POST", "/api/v1/jobs", second_headers, second_body)
+        self.assertEqual(201, status, second)
+
+        status, listed = self.request("GET", "/api/v1/jobs?limit=20", self.user_headers)
+        self.assertEqual(200, status, listed)
+        self.assertEqual([first["job_id"]], [job["job_id"] for job in listed["jobs"]])
+        status, foreign = self.request("GET", "/api/v1/jobs", second_headers)
+        self.assertEqual(200, status, foreign)
+        self.assertEqual([second["job"]["job_id"]], [job["job_id"] for job in foreign["jobs"]])
+
+        status, agents = self.request("GET", "/api/v1/agents", self.user_headers)
+        self.assertEqual(200, status, agents)
+        self.assertEqual([], agents["agents"])
+
+        status, evidence = self.request(
+            "GET", f"/api/v1/jobs/{first['job_id']}/evidence", self.user_headers
+        )
+        self.assertEqual(200, status, evidence)
+        self.assertEqual([], evidence["evidence"])
+        status, hidden = self.request(
+            "GET", f"/api/v1/jobs/{first['job_id']}/evidence", second_headers
+        )
+        self.assertEqual(404, status)
+        self.assertEqual("job_not_found", hidden["error"])
+
+        for path in ("/api/v1/jobs", "/api/v1/agents",
+                     f"/api/v1/jobs/{first['job_id']}/evidence"):
+            status, denied = self.request("GET", path, {})
+            self.assertEqual(401, status, (path, denied))
+
     def test_local_only_job_is_rejected_for_cloud_or_auto(self):
         for mode in ("CLOUD", "AUTO"):
             status, result = self.request(
