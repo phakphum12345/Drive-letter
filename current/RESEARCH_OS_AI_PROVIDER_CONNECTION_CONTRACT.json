@@ -8,7 +8,7 @@
     {"id":"openai","label":"OpenAI / GPT","adapter":"openai-compatible","credential_env":["RESEARCH_OS_OPENAI_API_KEY","RESEARCH_OS_OPENAI_ENDPOINT","RESEARCH_OS_OPENAI_MODEL"]},
     {"id":"gemini","label":"Google Gemini","adapter":"gemini","credential_env":["RESEARCH_OS_GEMINI_API_KEY","RESEARCH_OS_GEMINI_MODEL"]}
   ],
-  "states":["NOT_CONNECTED","CONNECTING","CONNECTED","DEGRADED","API_FALLBACK","UNAVAILABLE","HOLD"],
+  "states":["NOT_CONNECTED","CONNECTING","CONFIGURED","CONNECTED","DEGRADED","API_FALLBACK","UNAVAILABLE","HOLD"],
   "operations":["STATUS","CONNECT","DISCONNECT","HEALTH_CHECK"],
   "routing":{"primary":"PLATFORM_CONNECTOR","secondary":"PLATFORM_API_FALLBACK","flutter_direct_provider_calls":false},
   "credential_boundary":{"client_receives_secret":false,"server_side_secret_only":true,"evidence_stores_secret":false},
