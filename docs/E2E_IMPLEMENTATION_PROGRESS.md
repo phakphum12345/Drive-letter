@@ -147,3 +147,25 @@ API/Auth run #46251863947 completed successfully on SHA `ad764b04417c0c26f742194
 - User Control Center run #46254548456 completed successfully on exact SHA `d3e3694718f7fb3727065524f477cc7121617e88`: Ubuntu, Windows and macOS validation passed; Flutter analyze and the full Flutter user-surface test suite passed, including provider settings refresh/configuration assertions.
 - V3.5 Master Final Gate run #46254548423 passed on the same exact SHA.
 - Full signed-in staging UI journey and live provider health check remain unexecuted. Local-to-cloud explicit-consent fallback remains UNKNOWN; no live Gemini credentials were used.
+
+
+## Explicit-consent Local-to-Cloud fallback implementation — 2026-11-29
+
+- Implemented on branch e2e/full-system-implementation; no new pull request was opened.
+- FriendRequest.allow_cloud_fallback defaults to false. The authenticated API accepts only the literal boolean true, forwards it through the loopback Owner Friend boundary, and the orchestrator passes it to ProviderRouter.
+- The primary provider remains Ollama in Local Mode. A Gemini secondary is registered only when RESEARCH_OS_CLOUD_FALLBACK_ENABLED=true, Local/Ollama is selected, and a Gemini credential is present. Its endpoint is fixed to Google's HTTPS generativelanguage.googleapis.com API.
+- The router never uses any secondary provider without per-request consent. Even with consent, it only permits the Gemini provider; it does not cascade to another configured OpenAI-compatible provider.
+- Owner Special Flutter shows a disclosure that the prompt and attached context may be sent to Gemini and may incur charges. Consent is consumed by the next request and reset immediately; default remains Local Mode.
+- Automated tests cover provider registration policy, no cloud call without consent, Gemini-only fallback, the authenticated API JSON payload default/opt-in values, and the Flutter confirmation/one-request reset behavior.
+- Exact-SHA evidence on 8fe472e4a92f6db6a72806fc34f294b5d9a734eb:
+  - API/Auth workflow #46256427373: PASS. Python API/OTP job #141325967735: 508 tests, 4 skipped. Package Control Chromium job #141325967917: PASS. Windows launcher syntax job #141325967915: PASS. Owner Special Flutter job #141325967990: analyze PASS and all tests PASS, including the new HTTP and widget tests.
+  - V3.5 Master Final Gate #46256427448: PASS; all nine jobs completed successfully.
+  - The User Control Center workflow #46255958797 also completed successfully on SHA 5ac2ddc457a0baeb31bf2243de8cee8976c9676d across Ubuntu, Windows, macOS and Flutter user surfaces.
+- E2E-007 remains UNKNOWN, not PASS: no approved staging environment with both a failing live Ollama instance and credential-backed Gemini was used. No live Gemini request or production data transfer was performed.
+
+## Current implementation branch state
+
+- Working branch: e2e/full-system-implementation
+- Last fully verified implementation SHA: 8fe472e4a92f6db6a72806fc34f294b5d9a734eb
+- main remains separate; no new PR was created. PR #124 and PR #128 remain untouched.
+- The full E2E release claim remains blocked by staging-only durability, live provider, deployed worker/Windows Agent, installer lifecycle and production observability evidence. CI PASS is not a substitute for those external acceptance gates.
