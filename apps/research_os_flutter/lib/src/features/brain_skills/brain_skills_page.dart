@@ -181,7 +181,13 @@ class _BrainContent extends StatelessWidget {
                                 ? 'Sign in required'
                                 : 'Runtime metadata unavailable',
                       ),
-                      subtitle: Text(snapshot.architectureError!),
+                      subtitle: Text(
+                        snapshot.architectureStatusCode == 403
+                            ? 'This runtime catalog is available to the Owner account only.'
+                            : snapshot.architectureStatusCode == 401
+                                ? 'Sign in with an authorized Research OS account to view this catalog.'
+                                : 'The runtime catalog could not be loaded. Try again later.',
+                      ),
                     )
                   : catalog.isEmpty
                       ? const ListTile(
