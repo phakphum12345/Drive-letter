@@ -15,7 +15,7 @@
 | ID | Journey | Preconditions | Action / expected result | Current actual result | Status |
 |---|---|---|---|---|---|
 | E2E-001 | Install and first run | Supported Windows test VM; signed artifact; disposable profile | Install, launch, health ready, no data overwritten | Not executed in this assessment | UNKNOWN |
-| E2E-002 | Authentication/session | Staging API, test OAuth app and test identity | Sign in, obtain session, refresh/status, sign out and revoke | Source endpoints/tests exist; live identity flow not run | UNKNOWN |
+| E2E-002 | Authentication/session | Staging API, test OAuth app and test identity | Sign in, obtain session, refresh/status, sign out and revoke | Source tests cover per-session and revoke-all behavior, tampered/corrupt marker fail-closed handling; live OAuth/session refresh journey not run | UNKNOWN |
 | E2E-003 | Workspace onboarding | Authenticated test user and durable store | Create workspace, reload, verify owner isolation | Live persistence not verified | BLOCKED |
 | E2E-004 | Research create/execute/result | Test workspace and configured provider | Submit task, track state, retrieve result and evidence | No live journey executed | UNKNOWN |
 | E2E-005 | Local Ollama | Isolated Windows/Linux host with Ollama/model | Health, generate, timeout and recovery | Provider config documented; live model call not run | UNKNOWN |
@@ -27,7 +27,7 @@
 | E2E-011 | Control Center UI | Running staging API and browser | Login, status, workspace, error/empty/loading states | HTML/Flutter surfaces exist; browser journey not run | UNKNOWN |
 | E2E-012 | Error/retry/timeout | Fault-injection staging environment | Provider/API failure, bounded retry, safe terminal state | Unit tests exist; integrated failure run not performed | UNKNOWN |
 | E2E-013 | Offline/online recovery | Disposable local host | Disconnect/reconnect and reconcile without duplicate writes | No integrated device/network run | UNKNOWN |
-| E2E-014 | Security boundaries | Two test users, roles and seeded data | Cross-owner reads/writes denied; revoked token rejected | Source-level tests/contracts exist; live cross-tenant test not run | UNKNOWN |
+| E2E-014 | Security boundaries | Two test users, roles and seeded data | Cross-owner reads/writes denied; revoked token rejected | Source-level API tests assert a second principal receives 404 for another user's job, evidence and checkpoints; live staging tenant matrix not run | UNKNOWN |
 | E2E-015 | Logs/metrics/diagnostics | Staging telemetry target | Correlation across API/worker/provider; alert fires | Production metrics/tracing/alert backend documented as gap | BLOCKED |
 | E2E-016 | Backup/restore | Approved disposable DB and volume | Backup, restore to clean target, verify counts/checksums | No restore evidence inspected | BLOCKED |
 | E2E-017 | Upgrade/migration/rollback | Prior release and disposable snapshot | Upgrade, migrate, verify compatibility, rollback | No full installer/data migration run | UNKNOWN |
