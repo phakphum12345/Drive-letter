@@ -196,3 +196,17 @@ API/Auth run #46251863947 completed successfully on SHA `ad764b04417c0c26f742194
   - V3.5 Master Final Gate #46257205767 PASS on SHA d60edc1aa738d03d64994a028552c8a897faa081.
 - The Windows service has not yet been installed and exercised against a disposable staging API through real enrollment, long-running job renewal, network partition/reconnect, service restart, and checkpoint recovery. E2E-010 remains BLOCKED; CI build success is not a deployed Agent E2E claim.
 - Current working branch head at this evidence update: d60edc1aa738d03d64994a028552c8a897faa081. No PR was opened.
+
+
+## API/Auth and final branch verification after Agent lease work
+
+- API/Auth workflow #46257143981 completed with conclusion SUCCESS on code SHA 25d994e8b603d27d5dbe537f159e2e84a6943beb.
+- Python API/OTP job #141328239942: 508 tests, 4 skipped, 0 failures.
+- Package Control Chromium E2E job #141328239883: PASS.
+- Windows dynamic endpoint launcher syntax job #141328239637: PASS.
+- Owner Special Flutter analyze/tests job #141328240036: PASS.
+- Windows Local Agent workflow #46257143930 on the same code SHA: source-safety PASS and Windows publish/package build PASS.
+- Cloud Local API Container run #46257205772 on SHA d60edc1aa738d03d64994a028552c8a897faa081: PostgreSQL integration, container smoke, and named-volume recreate PASS.
+- V3.5 Master Final Gate #46257323182 completed successfully on documentation-updated branch SHA 45088072756141ddd5cc31e6e4cd8d0464080da3.
+- Current main SHA remains 47e7792fb58d85bb5e7cbaa4ac417289b7678165. Working branch head is 45088072756141ddd5cc31e6e4cd8d0464080da3. No new PR was opened; PR #124 and #128 remain separate and untouched.
+- E2E-010 remains BLOCKED pending deployed Windows Agent enrollment, long-running task, network partition/reconnect, service restart, and recovery rehearsal. CI build and source contract tests do not prove a live Windows service journey.
