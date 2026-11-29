@@ -1,0 +1,162 @@
+"use strict";
+const assert = require("node:assert/strict");
+const {spawn, execFileSync} = require("node:child_process");
+const fs = require("node:fs");
+const os = require("node:os");
+const path = require("node:path");
+const {chromium} = require("playwright");
+
+const repoRoot = path.resolve(__dirname, "../..");
+const apiRoot = path.join(repoRoot, "tools", "research_os_api");
+const tempRoot = fs.mkdtempSync(path.join(os.tmpdir(), "research-os-package-browser-"));
+const secret = "isolated-browser-e2e-session-secret-not-for-production";
+const env = {
+  ...process.env,
+  RESEARCH_OS_SESSION_SECRET: secret,
+  RESEARCH_OS_DATA_DIR: path.join(tempRoot, "data"),
+  RESEARCH_OS_V3_DATA_DIR: path.join(tempRoot, "v3-data"),
+  RESEARCH_OS_PROVIDER: "mock",
+  RESEARCH_OS_API_HOST: "127.0.0.1",
+  PYTHONPATH: apiRoot + path.delimiter + repoRoot
+};
+
+let server;
+let browser;
+let serverStderr = "";
+function waitForServer(processHandle) {
+  return new Promise((resolve, reject) => {
+    let output = "";
+    const timeout = setTimeout(() => reject(new Error("Research OS API did not start within 30 seconds\n" + output + serverStderr)), 30000);
+    processHandle.stdout.on("data", chunk => {
+      output += chunk.toString();
+      const match = output.match(/Research OS listening on http:\/\/127\.0\.0\.1:(\d+)/);
+      if (match) {
+        clearTimeout(timeout);
+        resolve("http://127.0.0.1:" + match[1]);
+      }
+    });
+    processHandle.stderr.on("data", chunk => { serverStderr += chunk.toString(); });
+    processHandle.on("exit", code => {
+      clearTimeout(timeout);
+      reject(new Error("Research OS API exited before readiness: " + code + "\n" + output + serverStderr));
+    });
+  });
+}
+
+(async () => {
+  try {
+    server = spawn("python", [
+      path.join(apiRoot, "server.py"),
+      "--host", "127.0.0.1",
+      "--port", "0"
+    ], {cwd:repoRoot, env, stdio:["ignore","pipe","pipe"]});
+    const baseUrl = await waitForServer(server);
+    const token = execFileSync("python", [
+      "-c",
+      "from auth_session import issue_session; print(issue_session({'user_id':'browser-user','email':'browser@example.test','role':'USER'}))"
+    ], {cwd:apiRoot, env, encoding:"utf8"}).trim();
+    assert.ok(token.includes("."), "test session token issued");
+
+    browser = await chromium.launch({headless:true});
+    const context = await browser.newContext();
+    await context.addCookies([{
+      name:"research_os_session",
+      value:token,
+      url:baseUrl,
+      httpOnly:true,
+      secure:false,
+      sameSite:"Lax"
+    }]);
+    const page = await context.newPage();
+    const pageErrors = [];
+    page.on("pageerror", error => pageErrors.push(error.message));
+
+    await page.goto(baseUrl + "/packages", {waitUntil:"networkidle"});
+    await page.waitForFunction(() => document.querySelectorAll(".package-card").length > 0);
+    assert.match(await page.locator("h1").innerText(), /Package & Function Control/);
+
+    await page.locator("#search").fill("web.control_center");
+    await page.locator(".package-card").filter({hasText:"Web Control Center"}).click();
+    await page.locator(".function-row").filter({hasText:"jobs.list"}).click();
+    await page.getByRole("button", {name:"Run read-only request"}).click();
+    await page.waitForFunction(() => {
+      const output = document.querySelector(".function-result");
+      return output && output.textContent.includes("HTTP 200");
+    });
+    assert.match(await page.locator(".function-result").innerText(), /jobs/);
+
+    await page.locator("#search").fill("worker.queue");
+    await page.locator(".package-card").filter({hasText:"Worker Queue and Dispatch"}).click();
+    await page.locator(".function-row").filter({hasText:"job.lease.recover.preview"}).click();
+    await page.getByLabel("Job ID for lease recovery preview").fill("missing-job");
+    await page.getByRole("button", {name:"Run read-only request"}).click();
+    await page.waitForFunction(() => document.querySelector(".function-result")?.textContent.includes("HTTP 404"));
+    assert.match(await page.locator(".function-result").innerText(), /HTTP 404/);
+
+    await page.getByRole("button", {name:/กลับไปยัง Package/}).click();
+    await page.locator(".function-row").filter({hasText:"job.lease.recover"}).click();
+    await page.getByLabel("Job ID for lease recovery").fill("browser-job");
+    const fingerprint = "f".repeat(64);
+    let postCount = 0;
+    await page.route("**/api/v1/jobs/browser-job/lease/recover/preview", async route => {
+      await route.fulfill({
+        status:200,
+        contentType:"application/json",
+        body:JSON.stringify({preview:{
+          job_id:"browser-job",
+          eligible:true,
+          current_status:"RUNNING",
+          lease_expires_at:"2026-11-29T00:00:00Z",
+          lease_fingerprint:fingerprint,
+          proposed_status:"FAILED",
+          recovery_state:"MANUAL_REVIEW_REQUIRED",
+          automatic_retry:false
+        }})
+      });
+    });
+    await page.route("**/api/v1/jobs/browser-job/lease/recover", async route => {
+      postCount += 1;
+      assert.equal(route.request().method(),"POST");
+      const body = route.request().postDataJSON();
+      assert.deepEqual(body,{confirm:true,lease_fingerprint:fingerprint});
+      await route.fulfill({
+        status:200,
+        contentType:"application/json",
+        body:JSON.stringify({
+          job:{job_id:"browser-job",status:"FAILED"},
+          recovery_audit_appended:true,
+          automatic_retry:false,
+          recovery_state:"MANUAL_REVIEW_REQUIRED"
+        })
+      });
+    });
+    await page.getByRole("button", {name:"Preview recovery"}).click();
+    const confirmButton = page.getByRole("button", {name:"Confirm recovery — mark FAILED"});
+    await confirmButton.waitFor({state:"visible"});
+    await page.waitForFunction(() => {
+      const button = [...document.querySelectorAll("button")].find(item => item.textContent.includes("Confirm recovery"));
+      return button && !button.disabled;
+    });
+    page.once("dialog", dialog => dialog.accept());
+    await confirmButton.click();
+    await page.waitForFunction(() => document.querySelector(".function-result")?.textContent.includes("ยืนยันสำเร็จ"));
+    assert.equal(postCount,1,"one explicit POST only");
+    assert.match(await page.locator(".function-result").innerText(),/ยืนยันสำเร็จ/);
+    assert.equal(await confirmButton.isDisabled(),true);
+
+    await page.getByRole("button", {name:/กลับไปยัง Package/}).click();
+    await page.locator(".function-row").filter({hasText:"queue.enqueue"}).click();
+    assert.equal(await page.getByRole("button", {name:"Run read-only request"}).count(),0);
+    assert.equal(await page.getByRole("button", {name:"Preview recovery"}).count(),0);
+    assert.match(await page.locator(".inspector").innerText(),/UNKNOWN/);
+    assert.deepEqual(pageErrors,[]);
+    process.stdout.write("Package Control Playwright browser E2E: PASS\n");
+  } finally {
+    if (browser) await browser.close();
+    if (server && server.exitCode === null) server.kill("SIGTERM");
+    fs.rmSync(tempRoot,{recursive:true,force:true});
+  }
+})().catch(error => {
+  process.stderr.write(String(error.stack || error) + "\n");
+  process.exitCode = 1;
+});
