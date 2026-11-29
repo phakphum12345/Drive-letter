@@ -122,3 +122,17 @@ API/Auth run #46251863947 completed successfully on SHA `ad764b04417c0c26f742194
 - Owner Special Flutter analyze and tests job #141311728262 completed successfully; Python API/OTP (502 tests, 2 skipped), Chromium E2E and Windows launcher syntax jobs were also successful.
 - The exact code SHA `ad764b04417c0c26f742194ca6790d712e4d994f` therefore has green API/Auth, Cloud Local API Container and V3.5 Master Final Gate workflows.
 - Documentation-only evidence updates have since advanced the branch head to `946b565b851293fac0d2cafa875aa74e91e736a7`; V3.5 Master Final Gate #46252053559 also passed on that exact current branch head.
+
+
+## PostgreSQL HTTP dispatch, provider status and exact-SHA evidence
+
+- Cloud Local API Container run #46253090761 on code SHA `16e7570532fe11d01c5062995e7036eb5759fa41` completed successfully:
+  - `build-and-smoke`: PASS.
+  - `postgres-integration`: PASS, 4 tests.
+  - The new PostgreSQL integration exercises concurrent Agent claims (`FOR UPDATE SKIP LOCKED`), single-winner lease fencing, expired-lease recovery/audit, and the `CloudLocalHTTP.dispatch` lifecycle from Job creation through Agent enrollment/claim/transition and owner-scoped Preview/Confirm.
+- Fixed PostgreSQL reader connection hygiene: SELECT transactions are rolled back before pooled connections are returned; pool open behavior is explicit.
+- API/Auth run #46253090742 on SHA `16e7570532fe11d01c5062995e7036eb5759fa41` passed Python API/OTP (505 tests, 4 skipped), Chromium and Windows launcher; Flutter analyze/tests passed. The run was cancelled before final completion by the subsequent source update; do not treat it as a complete workflow.
+- API/Auth run #46253441314 on SHA `71e90f0a03d3700cf3b88d2b7469a68c261cb8e6`: Python API/OTP passed (506 tests, 4 skipped); Flutter analyze/tests passed; Windows launcher syntax passed. Package Control Chromium was still installing at the last poll.
+- V3.5 Master Final Gate run #46253441268 completed successfully on SHA `71e90f0a03d3700cf3b88d2b7469a68c261cb8e6`.
+- Added read-only `provider.status` to Function Inspector and secret-safe provider readiness tests. The machine inventory covers 18 packages / 75 functions, with 13 verified bindings across 8 packages; all other functions remain unbound until evidence is complete.
+- Local provider failure is now explicitly tested to fail closed without silent Gemini/Mock fallback. This does not implement the requested explicit-consent cloud fallback prompt; E2E-007 remains UNKNOWN.
