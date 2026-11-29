@@ -68,6 +68,7 @@ class PackageControlHttpTests(unittest.TestCase):
         gemini = next(item for item in configured["providers"] if item["provider"] == "gemini")
         self.assertTrue(gemini["api_fallback_available"])
         self.assertTrue(gemini["credential_configured"])
+        self.assertEqual("CONFIGURED", gemini["state"])
         self.assertNotIn("test-secret-never-returned", json.dumps(configured))
         self.assertFalse(gemini["secret_exposed"])
 
