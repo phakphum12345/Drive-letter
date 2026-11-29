@@ -102,6 +102,15 @@ function waitForServer(processHandle) {
     assert.match(signedInStatus,/connected/);
     assert.doesNotMatch(signedInStatus,/research_os_session|session_token/i);
 
+    await page.locator("#search").fill("evidence.audit");
+    await page.locator(".package-card").filter({hasText:"Evidence and Audit"}).click();
+    await page.locator('.function-row:has(code:text-is("audit.query"))').click();
+    await page.getByRole("button", {name:"Run read-only request"}).click();
+    await page.waitForFunction(() => document.querySelector(".function-result")?.textContent.includes("HTTP 200"));
+    const auditResult = await page.locator(".function-result").innerText();
+    assert.match(auditResult,/audits/);
+    assert.match(auditResult,/persisted/);
+
     const publicContext = await browser.newContext();
     const publicPage = await publicContext.newPage();
     publicPage.on("pageerror", error => pageErrors.push(error.message));
