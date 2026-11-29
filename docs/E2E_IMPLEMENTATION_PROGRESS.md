@@ -113,4 +113,12 @@ No production database or volume provisioning, no paid infrastructure, no produc
 
 The tenant mutation matrix test is included in the 45-test Cloud Local API Container suite. It proves synthetic foreign-user and anonymous access behavior for evidence resolution/recovery, checkpoint resume, job cancellation and Agent revocation, and checks the original owner's state remains unchanged. This is local/disposable test evidence, not a deployed multi-tenant staging certification.
 
-At the last observation, the Owner Special Flutter analyze/test job #141311728262 in API/Auth run #46251863947 was still in progress. The API/Auth workflow is not marked fully green until that job completes.
+API/Auth run #46251863947 completed successfully on SHA `ad764b04417c0c26f742194ca6790d712e4d994f`; Owner Special Flutter analyze and tests job #141311728262 also passed. The complete API/Auth workflow is green for this exact SHA.
+
+
+## API/Auth workflow closure — exact SHA
+
+- API/Auth run #46251863947 completed with conclusion `success` on `ad764b04417c0c26f742194ca6790d712e4d994f`.
+- Owner Special Flutter analyze and tests job #141311728262 completed successfully; Python API/OTP (502 tests, 2 skipped), Chromium E2E and Windows launcher syntax jobs were also successful.
+- The exact code SHA `ad764b04417c0c26f742194ca6790d712e4d994f` therefore has green API/Auth, Cloud Local API Container and V3.5 Master Final Gate workflows.
+- Documentation-only evidence updates have since advanced the branch head to `946b565b851293fac0d2cafa875aa74e91e736a7`; V3.5 Master Final Gate #46252053559 also passed on that exact current branch head.
