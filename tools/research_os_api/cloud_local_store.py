@@ -43,6 +43,7 @@ class CloudLocalStore:
         if configured.startswith(("postgres://", "postgresql://")):
             try:
                 from psycopg_pool import ConnectionPool
+                from psycopg.rows import dict_row
             except ImportError as exc:
                 raise RuntimeError("PostgreSQL storage requires psycopg[binary,pool]") from exc
             self.backend, self.database_url, self.sqlite_path = "postgres", configured, None
@@ -50,7 +51,7 @@ class CloudLocalStore:
             timeout = max(1.0, min(float(os.getenv("RESEARCH_OS_DB_POOL_TIMEOUT", "10")), 60.0))
             self._pg_pool = ConnectionPool(
                 conninfo=configured, min_size=1, max_size=max_size,
-                timeout=timeout, kwargs={"autocommit": False},
+                timeout=timeout, kwargs={"autocommit": False, "row_factory": dict_row},
             )
         else:
             if sqlite_path is None and (os.getenv("RENDER", "").strip().lower() == "true" or os.getenv("RESEARCH_OS_RUNTIME_MODE", "").strip().lower() == "cloud"):
