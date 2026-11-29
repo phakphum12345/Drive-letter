@@ -45,6 +45,7 @@
 | API/Auth Python job #141303095966 within run #46249137005 | `96f0516aefa890ff057b5a959c1e92d6f8e2b1b2` | PASS — 501 Python API/OTP tests, 2 skipped |
 | Package Control Chromium E2E #141303096126 within run #46249137005 | `96f0516aefa890ff057b5a959c1e92d6f8e2b1b2` | PASS — page/search/status/empty/error states; authenticated jobs.list, audit.query and session.status; public provider.catalog without cookie; safe provider projection; preview errors; UNKNOWN-function lockout |
 | Windows launcher syntax job #141303095927 within run #46249137005 | `96f0516aefa890ff057b5a959c1e92d6f8e2b1b2` | PASS |
+| Owner Special Flutter analyze/tests job #141303095688 within run #46249137005 | `96f0516aefa890ff057b5a959c1e92d6f8e2b1b2` | PASS |
 | Cloud Local API Container #46248349723 | `cd72769f56a1a086ce37c4de8fc1842e76aab15c` | PASS — container build/smoke 44 tests, 2 skipped; disposable PostgreSQL integration 2 tests |
 | User Control Center #46247192878 | `d259ca2557dfdc5b3cefc78de70750192e0fe09b` | PASS — Flutter User Control Center plus Ubuntu, Windows and macOS jobs |
 
