@@ -94,7 +94,7 @@ function waitForServer(processHandle) {
     assert.match(await page.locator(".function-result").innerText(), /HTTP 404/);
 
     await page.getByRole("button", {name:/กลับไปยัง Package/}).click();
-    await page.locator(".function-row").filter({hasText:"job.lease.recover"}).click();
+    await page.locator('.function-row:has(code:text-is("job.lease.recover"))').click();
     await page.getByLabel("Job ID for lease recovery").fill("browser-job");
     const fingerprint = "f".repeat(64);
     let postCount = 0;
