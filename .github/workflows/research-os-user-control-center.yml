@@ -10,6 +10,7 @@ on:
       - "tools/test_package_function_control_surface.py"
       - "tools/research_os_api/package_control_inventory.py"
       - "tools/research_os_api/test_package_control_inventory.py"
+      - "tools/research_os_api/test_package_control_http.py"
       - "tools/research_os_api/server.py"
       - "apps/research_os_web/package-control.*"
       - "apps/research_os_web/index.html"
