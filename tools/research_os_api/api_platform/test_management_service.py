@@ -83,5 +83,79 @@ class ManagementServiceTests(unittest.TestCase):
         self.assertEqual(audit[0]["actor"], "owner")
 
 
+    def test_http_api_key_lifecycle_is_owner_only_and_secrets_are_one_time(self):
+        self.service.create("organizations", {"organization_id": "org-1", "name": "Research"})
+        self.service.create("projects", {"project_id": "proj-1", "organization_id": "org-1", "name": "Platform"})
+        self.service.create("applications", {"application_id": "app-1", "project_id": "proj-1", "name": "Console"})
+        self.service.create("scopes", {"scope_id": "scope:read", "name": "scope:read"})
+        self.service.create("plans", {"plan_id": "plan-1", "project_id": "proj-1", "name": "default"})
+        self.service.create("entitlements", {"entitlement_id": "ent-1", "plan_id": "plan-1", "scope_ids": ["scope:read"]})
+
+        http = ManagementHTTP(
+            self.service,
+            lambda headers: (
+                {"user_id": "owner-1", "role": headers.get("X-Test-Role", "OWNER")}
+                if headers.get("X-Test-Auth") else None
+            ),
+        )
+        collection = "/platform/v1/applications/app-1/keys"
+        owner_headers = {"X-Test-Auth": "1", "X-Test-Role": "OWNER"}
+        user_headers = {"X-Test-Auth": "1", "X-Test-Role": "USER"}
+
+        status, denied = http.dispatch("GET", collection, user_headers)
+        self.assertEqual(status, 403)
+        self.assertEqual(denied["error"], "owner_required")
+
+        status, created = http.dispatch(
+            "POST",
+            collection,
+            owner_headers,
+            {
+                "principal_id": "principal-1",
+                "entitlement_id": "ent-1",
+                "scopes": ["scope:read"],
+            },
+        )
+        self.assertEqual(status, 201)
+        first_secret = created["raw_secret"]
+        first_key_id = created["key_id"]
+        self.assertTrue(first_secret.startswith("ro_live_"))
+
+        status, listing = http.dispatch("GET", collection, owner_headers)
+        self.assertEqual(status, 200)
+        self.assertEqual(listing["count"], 1)
+        self.assertEqual(listing["items"][0]["key_id"], first_key_id)
+        self.assertNotIn(first_secret, json.dumps(listing))
+
+        status, detail = http.dispatch("GET", collection + "/" + first_key_id, owner_headers)
+        self.assertEqual(status, 200)
+        self.assertEqual(detail["key_id"], first_key_id)
+        self.assertNotIn("raw_secret", detail)
+
+        status, rotated = http.dispatch(
+            "POST",
+            collection + "/" + first_key_id + "/rotate",
+            owner_headers,
+            {"scopes": ["scope:read"], "entitlement_id": "ent-1"},
+        )
+        self.assertEqual(status, 200)
+        second_secret = rotated["raw_secret"]
+        second_key_id = rotated["key_id"]
+        self.assertNotEqual(first_secret, second_secret)
+        self.assertIsNone(self.service.key_manager.verify(first_secret))
+        self.assertIsNotNone(self.service.key_manager.verify(second_secret))
+
+        status, revoked = http.dispatch(
+            "POST",
+            collection + "/" + second_key_id + "/revoke",
+            owner_headers,
+            {},
+        )
+        self.assertEqual(status, 200)
+        self.assertIsNotNone(revoked["revoked_at"])
+        self.assertIsNone(self.service.key_manager.verify(second_secret))
+
+
+
 if __name__ == "__main__":
     unittest.main()
