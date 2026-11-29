@@ -55,7 +55,7 @@ class GovernedWorkflowRuntimeTests(unittest.TestCase):
             released = []
             reconciled = []
 
-            runtime.lineage.update(
+            runtime.update_resource(
                 "file-1",
                 expected_version=initial.version,
                 expected_sha256=initial.content_sha256,
