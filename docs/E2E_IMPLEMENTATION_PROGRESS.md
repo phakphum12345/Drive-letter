@@ -42,13 +42,13 @@
 | Workflow run | Tested SHA | Observed result |
 |---|---|---|
 | V3.5 Master Final Gate #46248411800 | `ebdb14c96fd9baf79de4b11080aab2dfbde985ba` | PASS — architecture, security boundary, production-readiness evidence, code generation, external tools, source integrity, API/contracts, E2E and release validation |
-| API/Auth Python job #141300788668 within run #46248411869 | `ebdb14c96fd9baf79de4b11080aab2dfbde985ba` | PASS — 501 Python API/OTP tests, 2 skipped; includes identity-context and concurrent OAuth state tests |
-| Package Control Chromium E2E #141300788640 within run #46248411869 | `ebdb14c96fd9baf79de4b11080aab2dfbde985ba` | PASS — Chromium page load, search/status filter, empty/error states, authenticated jobs.list, preview route, mocked explicit confirmation and UNKNOWN-function lockout |
-| Windows launcher syntax job #141300788585 within run #46248411869 | `ebdb14c96fd9baf79de4b11080aab2dfbde985ba` | PASS |
+| API/Auth Python job #141301775282 within run #46248726700 | `32432f98b70b8599fbbd698c2cbc07d581c4f75c` | PASS — 501 Python API/OTP tests, 2 skipped; includes identity-context, OAuth concurrency and lease recovery tests |
+| Package Control Chromium E2E #141301775255 within run #46248726700 | `32432f98b70b8599fbbd698c2cbc07d581c4f75c` | PASS — page load, search/status filter, empty/error states, authenticated jobs.list and provider.catalog, secret-safe provider projection, lease preview error and UNKNOWN-function lockout |
+| Windows launcher syntax job #141301775279 within run #46248726700 | `32432f98b70b8599fbbd698c2cbc07d581c4f75c` | PASS |
 | Cloud Local API Container #46248349723 | `cd72769f56a1a086ce37c4de8fc1842e76aab15c` | PASS — container build/smoke 44 tests, 2 skipped; disposable PostgreSQL integration 2 tests |
 | User Control Center #46247192878 | `d259ca2557dfdc5b3cefc78de70750192e0fe09b` | PASS — Flutter User Control Center plus Ubuntu, Windows and macOS jobs |
 
-The API/Auth workflow #46248411869 was still running the separate Owner Special Flutter analyze/test job at last observation. Python, browser and Windows launcher jobs are individually complete and green; do not claim the overall API/Auth workflow is green until the remaining Flutter job completes.
+The API/Auth workflow #46248726700 was still running the separate Owner Special Flutter analyze/test job at last observation. Python, browser and Windows launcher jobs are individually complete and green; do not claim the overall API/Auth workflow is green until the remaining Flutter job completes.
 
 The Chromium browser test uses a synthetic local session and isolated API. The successful recovery confirmation POST is intercepted by the browser test to verify UI sequencing and payload; the real backend preview/confirm, atomic audit and stale/replay behavior are separately exercised by the Python API tests. E2E-024 remains UNKNOWN until a single browser-to-real-backend mutation journey is executed.
 
