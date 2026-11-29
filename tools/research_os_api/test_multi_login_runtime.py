@@ -1,5 +1,6 @@
 import os
 import unittest
+from concurrent.futures import ThreadPoolExecutor
 from unittest.mock import patch
 
 import multi_login_runtime
@@ -82,6 +83,24 @@ class MultiLoginRuntimeTests(unittest.TestCase):
                         multi_login_runtime.begin_runtime_login(
                             "google", "http://127.0.0.1:8787/v1/auth/google/callback"
                         )
+
+    def test_concurrent_login_state_creation_is_unique_and_bounded(self):
+        with patch.object(multi_login_runtime, "_PENDING", {}):
+            with patch.object(multi_login_runtime, "MAX_PENDING_LOGINS", 64):
+                with patch.dict(os.environ, {
+                    "RESEARCH_OS_GOOGLE_CLIENT_ID": "client",
+                    "RESEARCH_OS_GOOGLE_CLIENT_SECRET": "secret",
+                }, clear=False):
+                    def begin(_):
+                        return multi_login_runtime.begin_runtime_login(
+                            "google", "http://127.0.0.1:8787/v1/auth/google/callback"
+                        )[0]
+
+                    with ThreadPoolExecutor(max_workers=16) as executor:
+                        states = list(executor.map(begin, range(50)))
+                    self.assertEqual(50, len(set(states)))
+                    self.assertEqual(50, len(multi_login_runtime._PENDING))
+                    self.assertLessEqual(len(multi_login_runtime._PENDING), 64)
 
     def test_github_email_selection_prefers_verified_primary(self):
         payload = [
