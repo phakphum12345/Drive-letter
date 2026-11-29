@@ -299,6 +299,12 @@ class CloudLocalHTTPTests(unittest.TestCase):
             self.assertEqual("ASSIGNED", preview["current_status"])
             self.assertEqual("FAILED", preview["proposed_status"])
             self.assertFalse(preview["automatic_retry"])
+            self.assertEqual("ASSIGNED", self.store.get_job("user-a", job["job_id"])["status"])
+            foreign_preview_status, foreign_preview = self.request(
+                "GET", f"/api/v1/jobs/{job['job_id']}/lease/recover/preview", {"X-Test-User": "user-b"}
+            )
+            self.assertEqual(404, foreign_preview_status)
+            self.assertEqual("job_not_found", foreign_preview["error"])
             fingerprint = preview["lease_fingerprint"]
             self.assertEqual(64, len(fingerprint))
 
