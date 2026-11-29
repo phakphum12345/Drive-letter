@@ -94,6 +94,30 @@ const packagePayload = {
       audit: "atomic recovery audit",
       tests: ["test_lease_recovery"]
     }]
+  }, {
+    id: "providers.ai",
+    name: "AI Providers",
+    surface: "api",
+    page_status: "EXISTING_PARTIAL",
+    function_status: "PARTIAL",
+    authority: "Research OS API",
+    functions: ["provider.status"],
+    gaps: [],
+    tests: [],
+    function_bindings: [{
+      function_id: "provider.status",
+      status: "EXECUTABLE_VERIFIED",
+      method: "GET",
+      route: "/v1/ai/connections",
+      executor: "test provider status executor",
+      authorization: "read-only configuration status",
+      input_schema: "none",
+      output_schema: "secret-safe provider readiness",
+      approval: "read only",
+      timeout_retry: "bounded",
+      audit: "read only",
+      tests: ["test_provider_status"]
+    }]
   }]
 };
 let apiMode = "success";
@@ -104,6 +128,13 @@ async function fetchMock(url, options = {}) {
   }
   if (apiMode === "html") {
     return {ok:false,status:401,headers:{get:()=>"text/html"},json:async()=>({})};
+  }
+  if (url === "/v1/ai/connections") {
+    return {
+      ok:true,status:200,
+      headers:{get:()=>"application/json; charset=utf-8"},
+      json:async()=>({providers:[{provider:"gemini",state:"NOT_CONNECTED",api_fallback_available:false,secret_exposed:false}]})
+    };
   }
   if (url.includes("/lease/recover/preview")) {
     return {
@@ -236,6 +267,27 @@ const tick = () => new Promise(resolve => setImmediate(resolve));
   assert.ok(walk(roots.inspector, el => el.className === "contract-state").some(el => el.textContent === "UNKNOWN"));
   assert.equal(walk(roots.inspector, el => el.tagName === "BUTTON" && (el.textContent === "Run read-only request" || el.textContent === "Preview recovery")).length, 0,
     "unknown function must not receive an execution control");
+
+  const backToPackages = walk(roots.inspector, el => el.tagName === "BUTTON" && el.textContent.includes("กลับไปยัง Package"))[0];
+  backToPackages.click();
+  const providerCard = walk(roots.packageList, el => el.className === "package-card")[1];
+  assert.ok(providerCard, "AI Providers package card rendered");
+  providerCard.click();
+  const providerRow = walk(roots.inspector, el => el.className === "function-row")
+    .find(el => el.children[0] && el.children[0].textContent === "provider.status");
+  assert.ok(providerRow, "provider status function rendered");
+  providerRow.click();
+  const providerRun = walk(roots.inspector, el => el.tagName === "BUTTON" && el.textContent === "Run read-only request")[0];
+  const providerOutput = walk(roots.inspector, el => el.className === "function-result")[0];
+  assert.ok(providerRun && providerOutput, "provider status read-only executor rendered");
+  providerRun.click();
+  await tick();
+  await tick();
+  assert.equal(calls.at(-1).url, "/v1/ai/connections");
+  assert.equal(calls.at(-1).options.method, "GET");
+  assert.equal(calls.at(-1).options.credentials, "same-origin");
+  assert.match(providerOutput.textContent, /api_fallback_available/);
+  assert.match(providerOutput.textContent, /false/);
   process.stdout.write("Package Control Function Runner DOM harness: PASS\n");
 })().catch(error => {
   process.stderr.write(String(error.stack || error) + "\n");
