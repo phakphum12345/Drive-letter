@@ -13,21 +13,22 @@
 2. Added machine-readable `current/PACKAGE_FUNCTION_CONTROL_SURFACE.json` and human-readable `docs/PACKAGE_FUNCTION_CONTROL_SURFACE.md`.
 3. Added package inventory contract tests and a read-only loader that projects only allowlisted fields; malformed or duplicate package records fail closed.
 4. Added public, read-only API endpoint `GET /v1/control-center/packages`; response explicitly sets `authority=read_only_inventory` and `execution_enabled=false`.
-5. Added `/packages` web page with package search, status filter, package detail and Function Inspector. It exposes no execute or mutation controls and clearly labels the page as read-only.
+5. Added `/packages` web page with package search, status filter, package detail and a clickable Function Inspector. Function-level executor, authorization, input/output schema, approval, timeout/retry/idempotency and audit fields are explicitly `NOT_REGISTERED` / `NOT_VERIFIED` until source evidence is bound. It exposes no execute or mutation controls and clearly labels the page as read-only.
 6. Added the Package & Function Control navigation link.
-7. Hardened session revocation markers: atomic temp-file write + fsync + replace, strict session ID validation, and fail-closed behavior when revoke-all marker content is corrupt.
-8. Added tests for per-session revocation, revoke-all, corrupt marker handling, path-component rejection and atomic marker cleanup.
-9. Updated the E2E test catalog with E2E-021 for the Package/Function Control inventory page.
-10. Updated the roadmap to record the no-new-PR implementation mode.
+7. Added loopback HTTP integration tests for `/packages`, its JavaScript asset and the read-only inventory endpoint; added inventory allowlist/duplicate/schema tests.
+8. Hardened session revocation markers: atomic temp-file write + fsync + replace, strict session ID validation, and fail-closed behavior when revoke-all marker content is corrupt.
+9. Added tests for per-session revocation, revoke-all, corrupt marker handling, path-component rejection and atomic marker cleanup.
+10. Updated the E2E test catalog with E2E-021 for the Package/Function Control inventory page.
+11. Updated the roadmap to record the no-new-PR implementation mode.
 
 ## Exact CI evidence observed
 
 | Workflow run | Tested SHA | Observed result |
 |---|---|---|
 | API Spine and Authentication CI #46243422846 | `03c75edd202009e49ef00d469641b2b4efacca8d` | Python API/OTP contract job PASS; Windows launcher syntax PASS; Owner Special Flutter still running at last poll |
-| User Control Center CI #46243504417 | `82aaa8c36ed53b5ca8ec5b417c55abded26887a1` | Web/API contract jobs PASS on Ubuntu, Windows and macOS; Flutter suite still running at last poll |
+| User Control Center CI #46243735261 | `1fab2f7774fef1da89970b84236107662be635ea` | Web/API contract jobs PASS on Ubuntu, Windows and macOS; Flutter user-surface suite PASS |
 
-These runs test intermediate commits, not the current branch head. They are not a full E2E release pass. A fresh exact-head run is required after the current implementation increment is complete.
+API/OTP discovery on run #46243757579 completed successfully: 481 tests ran, 2 skipped, 0 failures; the Windows launcher syntax job passed. The Owner Special Flutter job was still running at last poll. The newest Function Inspector change is at SHA `7c2a6d714a1c55f2d3af70f83fd9cde81c17fc49`; fresh API and Control Center workflows are queued for that SHA. These are source/contract checks, not a full staging E2E release pass.
 
 ## Remaining phases
 
