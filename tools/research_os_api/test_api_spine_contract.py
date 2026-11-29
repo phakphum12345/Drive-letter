@@ -26,13 +26,24 @@ class APISpineContractTests(unittest.TestCase):
     def test_windows_service_passes_the_installed_friend_service_endpoint(self):
         service_host = self.read("tools/research_os_service/Program.cs")
         service_installer = self.read("scripts/research-os-service.ps1")
-        api = self.read("tools/research_os_api/server.py")
+        api = self.read("tools/research_os_api/render_server.py")
         owner_installer = self.read("installer/research-os.iss")
         self.assertIn('Environment.GetEnvironmentVariable("RESEARCH_OS_FRIEND_URL") ?? "http://127.0.0.1:8790"', service_host)
         self.assertIn('RESEARCH_OS_FRIEND_URL=http://127.0.0.1:8790', service_installer)
         self.assertIn('os.getenv("RESEARCH_OS_FRIEND_URL", "http://127.0.0.1:8790")', api)
         self.assertIn("-Port 8790", owner_installer)
         self.assertNotIn("http://127.0.0.1:0", api)
+
+
+    def test_windows_service_uses_v2_gateway_and_bootstraps_python_import_paths(self):
+        service_host = self.read("tools/research_os_service/Program.cs")
+        self.assertIn('Path.Combine(apiDir, "render_server.py")', service_host)
+        self.assertIn('Path.Combine(packagedRoot, "tools", "research_os_api", "render_server.py")', service_host)
+        self.assertIn('Path.Combine(configuredRoot, "tools", "research_os_api", "render_server.py")', service_host)
+        self.assertIn('startInfo.Environment["RESEARCH_OS_REPO_ROOT"] = repoRoot;', service_host)
+        self.assertIn('startInfo.Environment["PYTHONPATH"]', service_host)
+        self.assertIn('Path.Combine(repoRoot, "owner_special")', service_host)
+        self.assertNotIn('Path.Combine(apiDir, "server.py")', service_host)
 
     def test_friend_routes_are_gateway_proxied(self):
         server = self.read("tools/research_os_api/server.py")

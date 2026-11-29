@@ -135,7 +135,7 @@ class PhaseEUnifiedWindowsDistributionTests(unittest.TestCase):
             'RunOnceId: "ResearchOSServiceUninstall"',
             installer,
         )
-    def test_windows_service_uses_canonical_api_entrypoint(self) -> None:
+    def test_windows_service_uses_canonical_v2_api_gateway_entrypoint(self) -> None:
         source = (
             validator.ROOT
             / "tools"
@@ -143,8 +143,10 @@ class PhaseEUnifiedWindowsDistributionTests(unittest.TestCase):
             / "Program.cs"
         ).read_text(encoding="utf-8")
 
-        self.assertIn("server.py", source)
-        self.assertNotIn("render_server.py", source)
+        self.assertIn("render_server.py", source)
+        self.assertNotIn("server.py", source)
+        self.assertIn('startInfo.Environment["PYTHONPATH"]', source)
+        self.assertIn('startInfo.Environment["RESEARCH_OS_REPO_ROOT"]', source)
 
     def test_installer_e2e_runs_for_relevant_pull_requests(self) -> None:
         workflow = validator._read_phase_e_workflow(validator.ROOT)
@@ -156,7 +158,7 @@ class PhaseEUnifiedWindowsDistributionTests(unittest.TestCase):
         workflow = validator._read_phase_e_workflow(validator.ROOT)
         self.assertIn("Bundled API import smoke test", workflow)
         self.assertIn("BUNDLED_API_IMPORT=PASS", workflow)
-        self.assertIn("import server; print('BUNDLED_API_IMPORT=PASS')", workflow)
+        self.assertIn("import render_server; print('BUNDLED_API_IMPORT=PASS')", workflow)
 
     def test_windows_installer_e2e_uses_explicit_mock_provider_without_changing_defaults(self) -> None:
         workflow = validator._read_phase_e_workflow(validator.ROOT)

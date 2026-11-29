@@ -40,8 +40,8 @@ REQUIRED_PACKAGE_PATHS = {
 }
 
 SERVICE_SOURCE = ROOT / "tools" / "research_os_service" / "Program.cs"
-SERVICE_ENTRYPOINT = "server.py"
-FORBIDDEN_SERVICE_ENTRYPOINT = "render_server.py"
+SERVICE_ENTRYPOINT = "render_server.py"
+FORBIDDEN_SERVICE_ENTRYPOINT = "server.py"
 
 
 def _read_phase_e_workflow(root: Path) -> str:
@@ -69,9 +69,9 @@ def validate(root: Path = ROOT) -> tuple[str, ...]:
 
     service_source = SERVICE_SOURCE.read_text(encoding="utf-8")
     if SERVICE_ENTRYPOINT not in service_source:
-        errors.append("Windows service must use canonical server.py entrypoint")
+        errors.append("Windows service must use canonical render_server.py V2 gateway entrypoint")
     if FORBIDDEN_SERVICE_ENTRYPOINT in service_source:
-        errors.append("Windows service must not use render_server.py entrypoint")
+        errors.append("Windows service must not launch the legacy server.py entrypoint")
 
     if set(contract["required_components"]) != REQUIRED_COMPONENTS:
         errors.append("phase E required component set drifted")
