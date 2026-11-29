@@ -25,10 +25,21 @@ def sample_job(owner="user-a", job_id="job-1", key="idempotency-key-0001"):
 
 class CloudLocalStoreTests(unittest.TestCase):
     def setUp(self):
+        import os
+        from unittest.mock import patch
+
         self.temp = tempfile.TemporaryDirectory()
+        self.env = patch.dict(os.environ, {
+            "RESEARCH_OS_RUNTIME_MODE": "local",
+            "RESEARCH_OS_DATABASE_URL": "",
+            "RENDER": "",
+        }, clear=False)
+        self.env.start()
         self.store = CloudLocalStore(sqlite_path=Path(self.temp.name) / "runtime.sqlite3")
 
     def tearDown(self):
+        self.store.close()
+        self.env.stop()
         self.temp.cleanup()
 
     def enroll(self):
