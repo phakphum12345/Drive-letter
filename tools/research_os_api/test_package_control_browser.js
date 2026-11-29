@@ -134,7 +134,7 @@ const packagePayload = {
     }]
   }, {
     id: "observability",
-    name: "Observability",
+    name: "Logs, Metrics and Diagnostics",
     surface: "api",
     page_status: "EXISTING_PARTIAL",
     function_status: "PARTIAL",
