@@ -23,7 +23,7 @@ class IdentityContextTests(unittest.TestCase):
             context = identity_context.resolve_identity_context(headers)
         self.assertEqual("google:subject-a", context.user_id)
         self.assertEqual("google:subject-a", context.owner_id)
-        self.assertEqual("USER", context.role)
+        self.assertEqual("user", context.role)
         self.assertEqual("session_A-123", context.session_id)
         self.assertTrue(context.profile_id.startswith("user-"))
         self.assertEqual(
