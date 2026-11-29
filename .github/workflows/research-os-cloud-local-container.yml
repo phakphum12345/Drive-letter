@@ -96,7 +96,7 @@ jobs:
 
           ready=false
           for attempt in $(seq 1 45); do
-            if docker exec research-os-pg-volume-e2e pg_isready -U postgres -d research_os_volume_test; then
+            if docker exec research-os-pg-volume-e2e psql -Atq -U postgres -d research_os_volume_test -c 'SELECT 1' >/dev/null 2>&1; then
               ready=true
               break
             fi
@@ -122,7 +122,7 @@ jobs:
 
           ready=false
           for attempt in $(seq 1 45); do
-            if docker exec research-os-pg-volume-e2e pg_isready -U postgres -d research_os_volume_test; then
+            if docker exec research-os-pg-volume-e2e psql -Atq -U postgres -d research_os_volume_test -c 'SELECT 1' >/dev/null 2>&1; then
               ready=true
               break
             fi
