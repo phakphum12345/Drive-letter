@@ -30,6 +30,10 @@ services:
         value: "false"
       - key: RESEARCH_OS_LOGIN_GITHUB_ENABLED
         value: "false"
+      # Configure with a durable PostgreSQL provider before enabling Cloud + Local jobs.
+      # Keep the connection string in Render Environment only; never commit credentials.
+      - key: RESEARCH_OS_DATABASE_URL
+        sync: false
       - key: GEMINI_API_KEY
         sync: false
       - key: RESEARCH_OS_GEMINI_API_KEY
