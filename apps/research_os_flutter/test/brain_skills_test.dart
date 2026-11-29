@@ -14,7 +14,7 @@ class _BrainTestClient extends ResearchOSApiClient {
   @override
   Future<Map<String, dynamic>> getFriendArchitecture() async {
     if (deniedStatusCode != 200) {
-      throw const ResearchOSApiException(
+      throw ResearchOSApiException(
         'Research OS API error $deniedStatusCode: ${deniedStatusCode == 403 ? 'owner_required' : 'authentication_required'}',
         statusCode: deniedStatusCode,
       );
