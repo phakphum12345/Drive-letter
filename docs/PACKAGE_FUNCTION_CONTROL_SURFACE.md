@@ -1,7 +1,9 @@
 # Package and Function Control Surface — Research OS
 
 - Repository: `phakphum12345/Drive-letter`
-- Implementation branch: `e2e/full-system-implementation` (merged via PR #129)\n- Current main merge SHA: `3faca55e0afd017c7970c576339d0af3b16ae977`\n- Follow-up audit branch: `e2e/post-merge-audit-reconciliation`
+- Implementation branch: `e2e/full-system-implementation` (merged via PR #129)
+- Current main merge SHA: `3faca55e0afd017c7970c576339d0af3b16ae977`
+- Follow-up audit branch: `e2e/post-merge-audit-reconciliation`
 - Status: **IMPLEMENTATION_IN_PROGRESS**
 - This is a source-backed baseline inventory, not a claim that every package is complete.
 - Canonical rule: a control surface is executable only when its canonical server/runtime executor, authorization, validated input/output, audit evidence, and exact-SHA tests are present.
