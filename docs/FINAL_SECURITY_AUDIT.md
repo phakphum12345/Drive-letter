@@ -16,7 +16,10 @@
 - Owner-only API metadata read is tested as USER=403 and OWNER=200; returned metadata excludes key/secret values.
 - Local-to-cloud fallback defaults off, requires per-request consent, and permits only a configured Gemini secondary after local provider failure. User disclosure explains that prompt/context may leave the device and may incur charges.
 
-## Test evidence\n\nPR #129 was merged as `3faca55e0afd017c7970c576339d0af3b16ae977`. Its exact reviewed head had 43 successful workflow runs and 103 check runs (99 success, 4 conditional skips). This is repository CI evidence, not an independent penetration test or live staging security certification.\n
+## Test evidence
+
+PR #129 was merged as `3faca55e0afd017c7970c576339d0af3b16ae977`. Its exact reviewed head had 43 successful workflow runs and 103 check runs (99 success, 4 conditional skips). This is repository CI evidence, not an independent penetration test or live staging security certification.
+
 
 - Exact-head API/Auth #46262387366: PASS, including Python API/OTP, Owner Special Flutter, Windows launcher syntax and Chromium Package Control E2E.
 - Exact-head V3.5 Final Gate #46262387326: PASS.
