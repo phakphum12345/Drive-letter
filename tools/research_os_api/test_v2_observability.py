@@ -8,8 +8,13 @@ from pathlib import Path
 from unittest.mock import patch
 
 from v2_observability import (
+    correlation_id,
     diagnostics_bundle,
+    normalize_route,
     readiness_snapshot,
+    record_request,
+    request_metrics_snapshot,
+    reset_request_metrics,
     redact,
     structured_event,
     write_diagnostics_bundle,
@@ -42,6 +47,28 @@ class V2ObservabilityTests(unittest.TestCase):
         self.assertEqual(event["run_id"], "run-1")
         self.assertEqual(event["task_id"], "task-1")
         self.assertEqual(event["detail"]["status"], "ok")
+
+
+    def test_correlation_id_rejects_unsafe_values(self) -> None:
+        self.assertEqual(correlation_id("trace-123.safe"), "trace-123.safe")
+        generated = correlation_id("invalid correlation id")
+        self.assertRegex(generated, r"^[0-9a-f]{32}$")
+
+    def test_request_metrics_normalize_routes_and_bound_cardinality(self) -> None:
+        reset_request_metrics()
+        record_request("GET", "/api/v1/jobs/job-secret-123/evidence?token=do-not-log", 200, 12.5)
+        record_request("POST", "/api/v1/jobs/job-secret-456/transition", 409, 7.5)
+        record_request("GET", "/v1/auth/session/secret-id", 401, 5)
+        metrics = request_metrics_snapshot()
+        self.assertEqual(metrics["requests_total"], 3)
+        self.assertEqual(metrics["responses_by_status"], {"200": 1, "401": 1, "409": 1})
+        self.assertEqual(metrics["requests_by_route"]["GET /api/v1/jobs/:job_id"], 1)
+        self.assertEqual(metrics["requests_by_route"]["POST /api/v1/jobs/:job_id"], 1)
+        self.assertEqual(metrics["requests_by_route"]["GET /v1/auth/*"], 1)
+        self.assertNotIn("job-secret", json.dumps(metrics))
+        self.assertNotIn("do-not-log", json.dumps(metrics))
+        self.assertEqual(metrics["duration_ms"]["average"], 8.333)
+
 
     def test_readiness_and_bundle_are_secret_safe(self) -> None:
         with tempfile.TemporaryDirectory() as tmp, patch.dict(

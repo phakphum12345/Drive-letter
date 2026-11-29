@@ -5,8 +5,11 @@ from __future__ import annotations
 
 import json
 import os
+import re
+import threading
 import time
 import uuid
+from collections import Counter
 from pathlib import Path
 from typing import Any
 
@@ -17,9 +20,89 @@ from provider_readiness import inspect_all
 _SECRET_MARKERS = ("key", "token", "secret", "password", "authorization", "credential")
 
 
+_SAFE_CORRELATION_ID = re.compile(r"^[A-Za-z0-9._-]{1,64}$")
+
+
 def correlation_id(value: str | None = None) -> str:
     candidate = (value or "").strip()
-    return candidate or str(uuid.uuid4())
+    return candidate if _SAFE_CORRELATION_ID.fullmatch(candidate) else uuid.uuid4().hex
+
+
+def normalize_route(path: str) -> str:
+    """Normalize request paths to bounded-cardinality route labels."""
+    route = str(path or "/").split("?", 1)[0]
+    if route.startswith("/api/v1/jobs/"):
+        return "/api/v1/jobs/:job_id"
+    if route.startswith("/api/v1/agents/"):
+        return "/api/v1/agents/:agent_id"
+    if route.startswith("/api/v1/"):
+        return "/api/v1/*"
+    if route.startswith("/v1/auth/"):
+        return "/v1/auth/*"
+    if route.startswith("/v1/"):
+        return "/v1/*"
+    if route.startswith("/owner/"):
+        return "/owner/*"
+    if route in {"/", "/index.html", "/packages", "/health"}:
+        return route
+    return "/other"
+
+
+class RequestMetrics:
+    """Thread-safe, process-local HTTP counters with bounded route cardinality."""
+
+    def __init__(self) -> None:
+        self._lock = threading.Lock()
+        self.reset()
+
+    def reset(self) -> None:
+        with self._lock:
+            self._requests_total = 0
+            self._status_counts: Counter[str] = Counter()
+            self._route_counts: Counter[str] = Counter()
+            self._duration_total_ms = 0.0
+            self._duration_max_ms = 0.0
+
+    def observe(self, method: str, path: str, status: int, duration_ms: float) -> None:
+        route_key = f"{str(method or 'UNKNOWN').upper()} {normalize_route(path)}"
+        status_key = str(int(status))
+        duration = max(0.0, float(duration_ms))
+        with self._lock:
+            self._requests_total += 1
+            self._status_counts[status_key] += 1
+            self._route_counts[route_key] += 1
+            self._duration_total_ms += duration
+            self._duration_max_ms = max(self._duration_max_ms, duration)
+
+    def snapshot(self) -> dict[str, Any]:
+        with self._lock:
+            total = self._requests_total
+            duration_total = self._duration_total_ms
+            return {
+                "requests_total": total,
+                "responses_by_status": dict(sorted(self._status_counts.items())),
+                "requests_by_route": dict(sorted(self._route_counts.items())),
+                "duration_ms": {
+                    "total": round(duration_total, 3),
+                    "average": round(duration_total / total, 3) if total else 0.0,
+                    "max": round(self._duration_max_ms, 3),
+                },
+            }
+
+
+_REQUEST_METRICS = RequestMetrics()
+
+
+def record_request(method: str, path: str, status: int, duration_ms: float) -> None:
+    _REQUEST_METRICS.observe(method, path, status, duration_ms)
+
+
+def request_metrics_snapshot() -> dict[str, Any]:
+    return _REQUEST_METRICS.snapshot()
+
+
+def reset_request_metrics() -> None:
+    _REQUEST_METRICS.reset()
 
 
 def redact(value: Any) -> Any:
@@ -127,6 +210,10 @@ def write_diagnostics_bundle(
 
 __all__ = [
     "correlation_id",
+    "normalize_route",
+    "record_request",
+    "request_metrics_snapshot",
+    "reset_request_metrics",
     "diagnostics_bundle",
     "readiness_snapshot",
     "redact",

@@ -10,6 +10,7 @@ import json
 import mimetypes
 import os
 import sys
+import time
 import urllib.error
 import urllib.request
 from http import HTTPStatus
@@ -42,6 +43,7 @@ from memory import build_context, search_memory
 from multi_login import MultiLoginError, begin_login
 from multi_login_runtime import MultiLoginRuntimeError, begin_runtime_login, complete_runtime_login
 from oauth_handoff import consume_handoff, create_handoff, handoff_root
+from v2_observability import correlation_id as safe_correlation_id, normalize_route, record_request, request_metrics_snapshot, structured_event
 from qr_pairing import QRPairingError, cancel_pairing, create_pairing, get_status, claim_pairing_approval, release_pairing_approval, complete_pairing
 _PROJECT_ROOT = Path(__file__).resolve().parents[2]
 # The API supports both repository-root module execution and direct execution
@@ -80,6 +82,8 @@ ARTIFACT_DIR = ROOT / "research" / "artifacts"
 WEB_DIR = _resolve_web_dir(ROOT)
 STATIC_ROUTES = {"/": "index.html", "/index.html": "index.html", "/app.css": "app.css", "/app.js": "app.js", "/packages": "package-control.html", "/package-control.js": "package-control.js", "/package-control.css": "package-control.css"}
 DEFAULT_GITHUB_REPOSITORY = "phakphoum38-stack/ENTERPRISE_API_ARCHITECTURE_LOGIC_TH"
+
+_PROCESS_STARTED_AT = time.monotonic()
 
 _MANAGEMENT_SERVICE: ManagementService | None = None
 _CLOUD_LOCAL_HTTP: Any = None
@@ -239,6 +243,62 @@ def _project_registry_snapshot() -> dict[str, Any]:
 
 class ResearchOSHandler(BaseHTTPRequestHandler):
     server_version = "ResearchOSAPI/0.8"
+
+    def handle_one_request(self) -> None:
+        self._request_started_at = time.monotonic()
+        self._request_metrics_recorded = False
+        super().handle_one_request()
+
+    def _correlation_id(self) -> str:
+        if not hasattr(self, "_correlation_id_value"):
+            headers = getattr(self, "headers", None)
+            supplied = headers.get("X-Correlation-ID") if headers is not None else None
+            self._correlation_id_value = safe_correlation_id(supplied)
+        return self._correlation_id_value
+
+    def send_response(self, code: int, message: str | None = None) -> None:
+        super().send_response(code, message)
+        self.send_header("X-Correlation-ID", self._correlation_id())
+
+    def log_request(self, code: str | int = "-", size: str | int = "-") -> None:
+        if getattr(self, "_request_metrics_recorded", False):
+            return
+        try:
+            status = int(code)
+        except (TypeError, ValueError):
+            status = 0
+        started = getattr(self, "_request_started_at", time.monotonic())
+        duration_ms = max(0.0, (time.monotonic() - started) * 1000.0)
+        raw_path = urlsplit(getattr(self, "path", "/")).path
+        route = normalize_route(raw_path)
+        method = str(getattr(self, "command", "UNKNOWN") or "UNKNOWN").upper()
+        record_request(method, raw_path, status, duration_ms)
+        correlation = self._correlation_id()
+        event = structured_event(
+            "http.request",
+            correlation=correlation,
+            detail={
+                "method": method,
+                "route": route,
+                "status": status,
+                "duration_ms": round(duration_ms, 3),
+            },
+        )
+        event["request_id"] = correlation
+        sys.stderr.write(json.dumps(event, ensure_ascii=False, separators=(",", ":")) + "\n")
+        sys.stderr.flush()
+        self._request_metrics_recorded = True
+
+    def log_message(self, format: str, *args: Any) -> None:
+        correlation = self._correlation_id()
+        event = structured_event(
+            "http.server.message",
+            correlation=correlation,
+            detail={"message": "suppressed_unstructured_server_log"},
+        )
+        event["request_id"] = correlation
+        sys.stderr.write(json.dumps(event, ensure_ascii=False, separators=(",", ":")) + "\n")
+        sys.stderr.flush()
 
     def _send(self, status: int, payload: Any, cookie: str | None = None) -> None:
         body = _json_bytes(payload)
@@ -510,6 +570,19 @@ class ResearchOSHandler(BaseHTTPRequestHandler):
                 except Exception:
                     pass
                 self._send(HTTPStatus.OK, {"status": "ok", "service": "research-os-api", "version": "0.8.0", "ui": WEB_DIR.is_dir(), "memory": True, "memory_commit": sync_configured(), "github": True, "cloud_sync": sync_configured(), "google_workspace": True, "google_workspace_connected": google_workspace_connected})
+                return
+            if path == "/v1/observability/metrics":
+                identity = self._resolve_friend_identity(owner_only=True)
+                if identity is None:
+                    return
+                self._send(
+                    HTTPStatus.OK,
+                    {
+                        "service": "research-os-api",
+                        "uptime_seconds": round(time.monotonic() - _PROCESS_STARTED_AT, 3),
+                        "metrics": request_metrics_snapshot(),
+                    },
+                )
                 return
             if path == "/v1/projects":
                 self._send(HTTPStatus.OK, _project_registry_snapshot())
