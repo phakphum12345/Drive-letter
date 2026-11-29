@@ -15,9 +15,15 @@ class ManagementServiceTests(unittest.TestCase):
 
     def setUp(self):
         self.temp = tempfile.TemporaryDirectory()
+        self.original_key_store = os.environ.get("RESEARCH_OS_API_KEY_STORE")
+        os.environ["RESEARCH_OS_API_KEY_STORE"] = str(Path(self.temp.name) / "api_keys.json")
         self.service = ManagementService(JsonManagementStore(Path(self.temp.name) / "management.json"))
 
     def tearDown(self):
+        if self.original_key_store is None:
+            os.environ.pop("RESEARCH_OS_API_KEY_STORE", None)
+        else:
+            os.environ["RESEARCH_OS_API_KEY_STORE"] = self.original_key_store
         self.temp.cleanup()
 
     def test_full_metadata_hierarchy_is_durable(self):
