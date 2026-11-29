@@ -51,9 +51,11 @@
 **Acceptance:** operational failures are detectable and traceable; release artifact is verified against exact source SHA.
 **Tests:** E2E-015, E2E-019, E2E-020.
 
-## Continuous implementation mode (current instruction)
+## Consolidated implementation and review mode
 
-Implementation is being carried on the long-lived branch `e2e/full-system-implementation` without creating additional pull requests. The PR-A merge remains on `main`; existing PR #128 is left open and untouched. Do not open PR-C through PR-G until the user explicitly asks to review/publish the completed implementation. Work may be committed in dependency order on this branch, with exact-SHA CI and audit evidence recorded after each coherent increment. This changes publication timing only; it does not relax test, security, data-owner, staging, or release gates.
+The dependency-ordered implementation has been consolidated on `e2e/full-system-implementation` and published for review in PR #129: https://github.com/phakphum12345/Drive-letter/pull/129. Do not open duplicate PRs for the same change set. PR #129 includes the durable-storage work represented by PR #128 as an ancestor; do not merge duplicate storage changes separately. PR #124 and PR #114 remain untouched.
+
+The current code is CI-ready for merge review only when every required check passes on the exact current PR head. This does not waive security, data-owner, staging, signature, or production release gates. Merge does not equal production certification.
 
 ## PR slicing plan
 1. PR-A: staging E2E harness and evidence contract (no production config).
