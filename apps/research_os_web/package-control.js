@@ -115,7 +115,9 @@
       panel.append(run,output);
     }
     panel.append(node("p","muted",binding
-      ? "Executor binding is source-backed and tested, but this inspector remains read-only; no remote execution button is exposed."
+      ? (binding.method === "GET" && Object.prototype.hasOwnProperty.call(READ_ONLY_EXECUTORS,functionId)
+          ? "การเรียกนี้เป็น GET แบบอ่านอย่างเดียว ใช้ Session ปัจจุบัน และไม่เปลี่ยนแปลงข้อมูล"
+          : "Executor binding มีหลักฐานจาก source และ tests แต่ไม่มีปุ่ม mutation ใน Inspector นี้")
       : "สถานะ UNKNOWN หมายถึงยังไม่มีหลักฐานระดับ Function ที่ผูก Executor, สิทธิ์, schema และ evidence ครบถ้วน ไม่ได้แปลว่า API ต้นทางไม่มีอยู่"));
     const back = node("button","back-package","← กลับไปยัง Package");
     back.type = "button";
