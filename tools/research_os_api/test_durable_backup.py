@@ -6,7 +6,10 @@ import unittest
 import zipfile
 from pathlib import Path
 
-from durable_backup import BackupError, build_backup, restore_backup, verify_backup
+try:
+    from .durable_backup import BackupError, build_backup, restore_backup, verify_backup
+except ImportError:
+    from durable_backup import BackupError, build_backup, restore_backup, verify_backup
 
 
 class DurableBackupTests(unittest.TestCase):
