@@ -32,13 +32,13 @@ Each function must declare:
 
 A button is not an executor. Navigation, local simulation toggles, static cards, browser localStorage and read-only API observations must not be labelled as production execution.
 
-Function bindings are recorded per function in `function_bindings` only after the route, executor, authorization scope, input/output contract, retry behavior, audit destination and source tests are identified. Unbound functions remain `UNKNOWN` in the inspector. Verified bindings currently include `web.control_center/jobs.list` (bounded 1–100 and owner-scoped) and `worker.queue/job.lease.recover` (explicitly user-initiated, atomically audits an expired lease as `FAILED`, and deliberately does not auto-retry). `web.control_center/agents.list` and `web.control_center/evidence.read` are marked `PARTIAL` because pagination/retention controls remain incomplete.
+Function bindings are recorded per function in `function_bindings` only after the route, executor, authorization scope, input/output contract, retry behavior, audit destination and source tests are identified. Unbound functions remain `UNKNOWN` in the inspector. Verified bindings currently include `web.control_center/jobs.list` (bounded 1–100 and owner-scoped) and `worker.queue/job.lease.recover` (explicitly user-initiated, atomically audits an expired lease as `FAILED`, and deliberately does not auto-retry). `web.control_center/agents.list` and `web.control_center/evidence.read` now have bounded `limit/offset` pagination, deterministic ordering and `has_more` metadata; retention policy remains a separate gap.
 
 ## Package inventory
 
 | Package | Current page state | Function state | Priority gaps |
 |---|---|---|---|
-| Web Control Center | Existing / partial | Partial | Package/Function Inspector and search/filter exist; jobs.list is verified, agents.list and evidence.read are owner-scoped but need pagination/retention controls; evidence drill-down UI remains open |
+| Web Control Center | Existing / partial | Partial | Package/Function Inspector and search/filter exist; jobs.list, agents.list and evidence.read are bound to owner-scoped APIs with bounded pagination; evidence drill-down UI remains open |
 | Native Control Center | Existing / partial | Partial | Remove ambiguity between navigation/simulation and runtime execution |
 | Identity and Sessions | Existing / partial | Partial | Live OAuth, refresh/revocation, tenant authorization |
 | Projects and Files | Existing / partial | Partial | Authoritative CRUD/upload/edit/delete and owner isolation |
@@ -57,7 +57,7 @@ Function bindings are recorded per function in `function_bindings` only after th
 | GitHub Integration | Read-only | OBSERVE_ONLY | Keep read/write authority separate |
 | Owner Friend Runtime | Separate protected surface | BLOCKED_EXTERNAL | Separate approved backup/recovery; never merge its data plane into user tenants |
 
-The complete machine-readable register is `current/PACKAGE_FUNCTION_CONTROL_SURFACE.json`.
+The read-only inventory API validates all package, binding and control-contract values, projects only allowlisted fields (including safety policy), rejects malformed types and never enables execution. The complete machine-readable register is `current/PACKAGE_FUNCTION_CONTROL_SURFACE.json`.
 
 ## Status semantics
 
