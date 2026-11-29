@@ -49,8 +49,19 @@ class V2ResearchOSHandler(AgentResearchOSHandler):
                 and parsed.path.endswith("/knowledge")
             )
         )
-        if protected_read and not self._require_principal():
-            return
+        principal = None
+        owner_id = ""
+        if protected_read:
+            principal = self._require_principal()
+            if not principal:
+                return
+            owner_id = str(principal.get("user_id") or "").strip()
+            if not owner_id:
+                self._send(
+                    HTTPStatus.UNAUTHORIZED,
+                    {"error": "invalid_session_identity", "detail": "Verified session identity is incomplete."},
+                )
+                return
 
         if parsed.path == "/v2/health/readiness":
             payload = readiness_snapshot()
@@ -69,12 +80,12 @@ class V2ResearchOSHandler(AgentResearchOSHandler):
             return
 
         if parsed.path == "/v2/workspaces":
-            self._send_v2_workspaces()
+            self._send_v2_workspaces(owner_id)
             return
 
         if parsed.path.startswith("/v2/workspaces/") and parsed.path.endswith("/knowledge"):
             workspace_id = unquote(parsed.path[len("/v2/workspaces/") : -len("/knowledge")]).strip("/")
-            self._send_v2_workspace_knowledge(workspace_id, parsed.query)
+            self._send_v2_workspace_knowledge(workspace_id, parsed.query, owner_id=owner_id)
             return
 
         self._rewrite_v2_path()
@@ -159,9 +170,9 @@ class V2ResearchOSHandler(AgentResearchOSHandler):
         data_dir = os.environ.get("RESEARCH_OS_DATA_DIR") or str(Path.home() / "ResearchOSData")
         return WorkspaceKnowledgeEngine(data_dir)
 
-    def _send_v2_workspaces(self) -> None:
+    def _send_v2_workspaces(self, owner_id: str) -> None:
         try:
-            workspaces = self._workspace_engine().list_workspaces()
+            workspaces = self._workspace_engine().list_workspaces(owner_id=owner_id)
             self._send(
                 HTTPStatus.OK,
                 {"workspaces": workspaces, "count": len(workspaces)},
@@ -172,7 +183,13 @@ class V2ResearchOSHandler(AgentResearchOSHandler):
                 {"error": "workspace_index_unavailable", "detail": str(exc)},
             )
 
-    def _send_v2_workspace_knowledge(self, workspace_id: str, raw_query: str) -> None:
+    def _send_v2_workspace_knowledge(
+        self,
+        workspace_id: str,
+        raw_query: str,
+        *,
+        owner_id: str,
+    ) -> None:
         if not workspace_id:
             self._send(
                 HTTPStatus.BAD_REQUEST,
@@ -194,6 +211,7 @@ class V2ResearchOSHandler(AgentResearchOSHandler):
                 text_query,
                 kinds=kinds,
                 limit=200,
+                owner_id=owner_id,
             )
             items = records[offset : offset + page_size]
             next_offset = offset + len(items)

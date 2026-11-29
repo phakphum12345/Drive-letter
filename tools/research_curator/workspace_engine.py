@@ -20,7 +20,7 @@ from typing import Any, Iterable
 from knowledge_ops import load_all
 
 
-_SCHEMA_VERSION = 1
+_SCHEMA_VERSION = 2
 
 
 def _normalize(value: str) -> str:
@@ -57,6 +57,7 @@ class KnowledgeRecord:
 class Workspace:
     workspace_id: str
     name: str
+    owner_id: str | None = None
     created_at: float = field(default_factory=time.time)
     updated_at: float = field(default_factory=time.time)
 
@@ -69,26 +70,47 @@ class WorkspaceKnowledgeEngine:
         self.root.mkdir(parents=True, exist_ok=True)
         self.path = self.root / "workspace-index.json"
         self._workspaces: dict[str, Workspace] = {}
-        self._records: dict[str, KnowledgeRecord] = {}
+        # Record identity is scoped to its workspace. Identical record IDs in
+        # different workspaces must never overwrite one another.
+        self._records: dict[tuple[str, str], KnowledgeRecord] = {}
         self._load()
 
-    def create_workspace(self, name: str, *, workspace_id: str | None = None) -> dict[str, Any]:
+    def create_workspace(
+        self,
+        name: str,
+        *,
+        workspace_id: str | None = None,
+        owner_id: str | None = None,
+    ) -> dict[str, Any]:
         normalized = name.strip()
         if not normalized:
             raise ValueError("workspace name is required")
         identifier = (workspace_id or str(uuid.uuid4())).strip()
+        if not identifier:
+            raise ValueError("workspace_id is required")
         if identifier in self._workspaces:
             raise ValueError(f"workspace already exists: {identifier}")
-        workspace = Workspace(identifier, normalized)
+        normalized_owner = str(owner_id or "").strip()
+        if not normalized_owner:
+            raise ValueError("owner_id is required")
+        workspace = Workspace(
+            workspace_id=identifier,
+            name=normalized,
+            owner_id=normalized_owner,
+        )
         self._workspaces[identifier] = workspace
         self._persist()
         return asdict(workspace)
 
-    def list_workspaces(self) -> list[dict[str, Any]]:
-        return [asdict(item) for item in sorted(self._workspaces.values(), key=lambda x: x.created_at)]
+    def list_workspaces(self, *, owner_id: str | None = None) -> list[dict[str, Any]]:
+        items = self._workspaces.values()
+        if owner_id is not None:
+            normalized_owner = str(owner_id).strip()
+            items = (item for item in items if item.owner_id == normalized_owner)
+        return [asdict(item) for item in sorted(items, key=lambda x: x.created_at)]
 
-    def get_workspace(self, workspace_id: str) -> dict[str, Any]:
-        return asdict(self._require_workspace(workspace_id))
+    def get_workspace(self, workspace_id: str, *, owner_id: str | None = None) -> dict[str, Any]:
+        return asdict(self._require_workspace(workspace_id, owner_id=owner_id))
 
     def upsert_record(
         self,
@@ -118,9 +140,10 @@ class WorkspaceKnowledgeEngine:
             tags=sorted({item.strip() for item in tags if item.strip()}),
             updated_at=now,
         )
-        previous = self._records.get(identifier)
-        changed = previous is None or previous.content_hash != record.content_hash or previous.workspace_id != workspace_id
-        self._records[identifier] = record
+        record_key = (workspace_id, identifier)
+        previous = self._records.get(record_key)
+        changed = previous is None or previous.content_hash != record.content_hash
+        self._records[record_key] = record
         workspace.updated_at = now
         if changed:
             self._persist()
@@ -131,7 +154,7 @@ class WorkspaceKnowledgeEngine:
         added = updated = unchanged = 0
         for artifact in load_all(Path(artifact_dir)):
             content = artifact.path.read_text(encoding="utf-8")
-            existing = self._records.get(f"research_artifact:{artifact.artifact_id}")
+            existing = self._records.get((workspace_id, f"research_artifact:{artifact.artifact_id}"))
             result = self.upsert_record(
                 workspace_id,
                 kind="research_artifact",
@@ -160,8 +183,9 @@ class WorkspaceKnowledgeEngine:
         *,
         kinds: Iterable[str] = (),
         limit: int = 50,
+        owner_id: str | None = None,
     ) -> list[dict[str, Any]]:
-        self._require_workspace(workspace_id)
+        self._require_workspace(workspace_id, owner_id=owner_id)
         if limit < 1 or limit > 200:
             raise ValueError("limit must be between 1 and 200")
         terms = [term for term in _normalize(query).split() if term]
@@ -221,17 +245,23 @@ class WorkspaceKnowledgeEngine:
 
     def import_workspace(self, source: str | Path, *, replace: bool = False) -> dict[str, Any]:
         payload = json.loads(Path(source).read_text(encoding="utf-8"))
-        if payload.get("schema_version") != _SCHEMA_VERSION:
+        schema_version = payload.get("schema_version")
+        if schema_version not in {1, _SCHEMA_VERSION}:
             raise ValueError("unsupported workspace schema")
         raw_workspace = payload.get("workspace") or {}
         workspace_id = str(raw_workspace.get("workspace_id") or "").strip()
         if not workspace_id:
             raise ValueError("workspace_id is required in import")
-        if workspace_id in self._workspaces and not replace:
+        imported_owner_id = str(raw_workspace.get("owner_id") or "").strip() or None
+        existing_workspace = self._workspaces.get(workspace_id)
+        if existing_workspace is not None and existing_workspace.owner_id != imported_owner_id:
+            raise ValueError("workspace owner mismatch")
+        if existing_workspace is not None and not replace:
             raise ValueError(f"workspace already exists: {workspace_id}")
         self._workspaces[workspace_id] = Workspace(
             workspace_id=workspace_id,
             name=str(raw_workspace.get("name") or workspace_id),
+            owner_id=imported_owner_id,
             created_at=float(raw_workspace.get("created_at") or time.time()),
             updated_at=float(raw_workspace.get("updated_at") or time.time()),
         )
@@ -258,11 +288,20 @@ class WorkspaceKnowledgeEngine:
         self._persist()
         return {"workspace_id": workspace_id, "records_imported": imported}
 
-    def _require_workspace(self, workspace_id: str) -> Workspace:
+    def _require_workspace(
+        self,
+        workspace_id: str,
+        *,
+        owner_id: str | None = None,
+    ) -> Workspace:
         try:
-            return self._workspaces[workspace_id]
+            workspace = self._workspaces[workspace_id]
         except KeyError as exc:
             raise ValueError(f"unknown workspace: {workspace_id}") from exc
+        if owner_id is not None and workspace.owner_id != str(owner_id).strip():
+            # Do not disclose whether another principal owns this workspace.
+            raise ValueError(f"unknown workspace: {workspace_id}")
+        return workspace
 
     @staticmethod
     def _record_payload(record: KnowledgeRecord) -> dict[str, Any]:
@@ -274,7 +313,8 @@ class WorkspaceKnowledgeEngine:
         if not self.path.exists():
             return
         payload = json.loads(self.path.read_text(encoding="utf-8"))
-        if payload.get("schema_version") != _SCHEMA_VERSION:
+        schema_version = payload.get("schema_version")
+        if schema_version not in {1, _SCHEMA_VERSION}:
             raise RuntimeError("unsupported workspace index schema")
         for raw in payload.get("workspaces", []):
             item = Workspace(**raw)
@@ -282,7 +322,7 @@ class WorkspaceKnowledgeEngine:
         for raw in payload.get("records", []):
             provenance = Provenance(**raw.pop("provenance"))
             item = KnowledgeRecord(provenance=provenance, **raw)
-            self._records[item.record_id] = item
+            self._records[(item.workspace_id, item.record_id)] = item
 
     def _persist(self) -> None:
         payload = {

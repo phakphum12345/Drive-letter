@@ -74,3 +74,12 @@ A gap closes only with an exact code/config revision, exact tested SHA, environm
 - Never infer live service health from source tests or GitHub-hosted runners.
 - No production credentials, user data, Owner Friend data, paid resources, Render secrets, deployment settings or service restarts were changed by this audit.
 - Skipped checks are recorded as skipped, not silently counted as successful; each workflow's skip policy remains authoritative.
+
+## Workspace owner isolation — source implementation verified, runtime/UI gates remain open (2026-11-29)
+
+- Exact final tested head: `30f78a2e9684e77bcd3f8340af1d0ce069059fb8`; workflow run [#46278321275](https://github.com/phakphum12345/Drive-letter/actions/runs/46278321275) PASS.
+- V2 workspace listing and knowledge search derive owner scope from the verified session principal; cross-owner and ownerless legacy access is denied with the same 404 response.
+- Workspace index schema v2 remains backward-compatible with schema-v1 reads/imports. No legacy workspace ownership was inferred, migrated or rewritten; ownerless legacy data stays hidden until the data owner approves a mapping.
+- New workspace creation requires a non-empty owner_id; legacy ownerless workspaces remain hidden and are not automatically assigned. Record IDs are scoped by workspace and survive restart without cross-workspace overwrite.
+- Remaining PARTIAL items: Function Inspector read-only runners, per-workspace access audit, approved legacy owner mapping, and local runtime/UI acceptance. The live two-principal OAuth staging matrix remains a separate P0 external gate.
+- This does not close E2E-003 or the full user journey. Durable staging create/reload and cross-device acceptance are still BLOCKED; overall status remains **NOT_READY_FOR_PRODUCTION**.

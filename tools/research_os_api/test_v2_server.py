@@ -25,6 +25,7 @@ class V2CompatibilityTests(unittest.TestCase):
         os.environ["RESEARCH_OS_DATA_DIR"] = self.temp.name
         os.environ["RESEARCH_OS_SESSION_SECRET"] = "test-only-v2-server-session-secret"
         self.session = issue_session({"sub": "v2-test-owner", "email": "v2-owner@example.test", "role": "owner"})
+        self.other_session = issue_session({"sub": "v2-other-owner", "email": "other-owner@example.test", "role": "owner"})
         agent_server.ORCHESTRATOR = AgentOrchestrator(
             storage_path=Path(self.temp.name) / "agents" / "orchestrations.json"
         )
@@ -48,11 +49,19 @@ class V2CompatibilityTests(unittest.TestCase):
             os.environ["RESEARCH_OS_SESSION_SECRET"] = self.original_secret
         self.temp.cleanup()
 
-    def request(self, path: str, *, method: str = "GET", body=None, authenticated: bool = True):
+    def request(
+        self,
+        path: str,
+        *,
+        method: str = "GET",
+        body=None,
+        authenticated: bool = True,
+        session: str | None = None,
+    ):
         data = None if body is None else json.dumps(body).encode("utf-8")
         headers = {"Content-Type": "application/json"}
         if authenticated:
-            headers["X-Research-OS-Session"] = self.session
+            headers["X-Research-OS-Session"] = session or self.session
         request = urllib.request.Request(
             self.base + path,
             data=data,
@@ -147,7 +156,7 @@ class V2CompatibilityTests(unittest.TestCase):
 
     def test_v2_workspace_catalog_and_knowledge_search_use_existing_index(self) -> None:
         engine = WorkspaceKnowledgeEngine(self.temp.name)
-        engine.create_workspace("Research", workspace_id="research")
+        engine.create_workspace("Research", workspace_id="research", owner_id="v2-test-owner")
         for index in range(2):
             engine.upsert_record(
                 "research",
@@ -188,10 +197,69 @@ class V2CompatibilityTests(unittest.TestCase):
         self.assertEqual(status, 404)
         self.assertEqual(missing["error"]["code"], "workspace_not_found")
 
+    def test_v2_workspace_reads_are_owner_scoped_and_legacy_data_fails_closed(self) -> None:
+        engine = WorkspaceKnowledgeEngine(self.temp.name)
+        engine.create_workspace("Mine", workspace_id="mine", owner_id="v2-test-owner")
+        engine.create_workspace("Other", workspace_id="other", owner_id="v2-other-owner")
+        legacy_export = Path(self.temp.name) / "legacy-workspace-v1.json"
+        legacy_export.write_text(
+            json.dumps({
+                "schema_version": 1,
+                "workspace": {"workspace_id": "legacy-unowned", "name": "Legacy"},
+                "records": [],
+            }),
+            encoding="utf-8",
+        )
+        engine.import_workspace(legacy_export)
+        for workspace_id, content in (
+            ("mine", "owner one private knowledge"),
+            ("other", "owner two private knowledge"),
+        ):
+            engine.upsert_record(
+                workspace_id,
+                kind="document",
+                title=workspace_id,
+                content=content,
+                provenance=Provenance(source_type="document", source_id="shared-source"),
+                record_id="shared-record-id",
+            )
+
+        status, mine = self.request("/v2/workspaces")
+        self.assertEqual(status, 200)
+        self.assertEqual([item["workspace_id"] for item in mine["workspaces"]], ["mine"])
+
+        status, other = self.request("/v2/workspaces", session=self.other_session)
+        self.assertEqual(status, 200)
+        self.assertEqual([item["workspace_id"] for item in other["workspaces"]], ["other"])
+
+        status, mine_knowledge = self.request("/v2/workspaces/mine/knowledge?q=private")
+        self.assertEqual(status, 200)
+        self.assertEqual(mine_knowledge["items"][0]["content"], "owner one private knowledge")
+
+        status, forbidden = self.request("/v2/workspaces/other/knowledge?q=private")
+        self.assertEqual(status, 404)
+        self.assertEqual(forbidden["error"]["code"], "workspace_not_found")
+
+        status, other_knowledge = self.request(
+            "/v2/workspaces/other/knowledge?q=private",
+            session=self.other_session,
+        )
+        self.assertEqual(status, 200)
+        self.assertEqual(other_knowledge["items"][0]["content"], "owner two private knowledge")
+
+        for session in (self.session, self.other_session):
+            status, hidden_legacy = self.request(
+                "/v2/workspaces/legacy-unowned/knowledge?q=legacy",
+                session=session,
+            )
+            self.assertEqual(status, 404)
+            self.assertEqual(hidden_legacy["error"]["code"], "workspace_not_found")
+
+
     def test_v2_workspace_and_orchestration_reads_require_authenticated_session(self) -> None:
         self.create_run(99)
         engine = WorkspaceKnowledgeEngine(self.temp.name)
-        engine.create_workspace("Private research", workspace_id="private-research")
+        engine.create_workspace("Private research", workspace_id="private-research", owner_id="v2-test-owner")
 
         protected_paths = (
             "/v2/orchestrations",
