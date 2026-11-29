@@ -227,7 +227,8 @@ class CloudLocalStore:
         offset: int = 0,
         status: str | None = None,
     ) -> list[dict[str, Any]]:
-        bounded_limit = max(1, min(int(limit), 100))
+        # API asks for limit+1 (up to 101) to compute has_more safely.
+        bounded_limit = max(1, min(int(limit), 101))
         bounded_offset = max(0, min(int(offset), 1_000_000))
         normalized_status = status.strip().upper() if isinstance(status, str) and status.strip() else None
         allowed_statuses = {

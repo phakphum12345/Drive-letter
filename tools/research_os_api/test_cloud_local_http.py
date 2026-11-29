@@ -162,6 +162,17 @@ class CloudLocalHTTPTests(unittest.TestCase):
         self.assertEqual(400, status, invalid)
 
 
+
+    def test_jobs_list_maximum_page_reports_has_more(self):
+        for index in range(101):
+            self.create_local_job(idempotency_key=f"jobs-max-page-{index:08d}")
+        status, page = self.request("GET", "/api/v1/jobs?limit=100&offset=0", self.user_headers)
+        self.assertEqual(200, status, page)
+        self.assertEqual(100, page["count"])
+        self.assertEqual(100, page["limit"])
+        self.assertTrue(page["has_more"])
+        self.assertEqual(100, len({job["job_id"] for job in page["jobs"]}))
+
     def test_agent_and_evidence_reads_support_bounded_owner_scoped_pagination(self):
         self.enroll_agent(device_id="device-page-1")
         self.enroll_agent(device_id="device-page-2")
