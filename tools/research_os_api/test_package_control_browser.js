@@ -355,7 +355,7 @@ const tick = () => new Promise(resolve => setImmediate(resolve));
   const backFromProvider = walk(roots.inspector, el => el.tagName === "BUTTON" && el.textContent.includes("กลับไปยัง Package"))[0];
   backFromProvider.click();
   const observabilityCard = walk(roots.packageList, el => el.className === "package-card")
-    .find(el => el.textContent.includes("Observability"));
+    .find(el => el.textContent.includes("Logs, Metrics and Diagnostics"));
   assert.ok(observabilityCard, "Observability package card rendered");
   observabilityCard.click();
   const metricsRow = walk(roots.inspector, el => el.className === "function-row")
