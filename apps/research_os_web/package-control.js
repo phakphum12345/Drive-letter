@@ -1,6 +1,6 @@
 (() => {
   const $ = (id) => document.getElementById(id);
-  const state = { packages: [], selected: null };
+  const state = { packages: [], selected: null, selectedFunction: null };
   const labels = {
     EXECUTABLE_VERIFIED: "ตรวจสอบ Executor แล้ว",
     PARTIAL: "ทำงานได้บางส่วน",
@@ -49,10 +49,44 @@
       $("packageList").append(button);
     }
   }
-  function renderInspector(item) {
+  function renderFunctionInspector(item, functionId) {
+    state.selectedFunction = functionId;
     const panel = $("inspector");
     panel.replaceChildren();
     panel.append(node("p","eyebrow","FUNCTION INSPECTOR"));
+    panel.append(node("h2","",functionId));
+    panel.append(node("code","package-id",item.id));
+    panel.append(node("p","muted","Package: "+item.name));
+    panel.append(node("div","readonly","NOT EXECUTABLE — ยังไม่เปิดคำสั่ง Execute หรือ mutation"));
+    const fields = [
+      ["Executor binding","NOT_REGISTERED"],
+      ["Authorization / tenant scope","NOT_VERIFIED"],
+      ["Input schema / validation","NOT_REGISTERED"],
+      ["Output schema","NOT_REGISTERED"],
+      ["Human approval / confirmation","NOT_VERIFIED"],
+      ["Timeout / retry / idempotency","NOT_REGISTERED"],
+      ["Audit / evidence binding","NOT_BOUND"]
+    ];
+    panel.append(node("h3","","Function contract"));
+    for (const [label,value] of fields) {
+      const row = node("div","function-contract-row");
+      row.append(node("span","",label),node("code","contract-state",value));
+      panel.append(row);
+    }
+    panel.append(node("p","muted","สถานะ UNKNOWN หมายถึงยังไม่มีหลักฐานระดับ Function ที่ผูก Executor, สิทธิ์, schema และ evidence ครบถ้วน ไม่ได้แปลว่า API ต้นทางไม่มีอยู่"));
+    const back = node("button","back-package","← กลับไปยัง Package");
+    back.type = "button";
+    back.addEventListener("click",() => {
+      state.selectedFunction = null;
+      renderInspector(item);
+    });
+    panel.append(back);
+  }
+  function renderInspector(item) {
+    state.selectedFunction = null;
+    const panel = $("inspector");
+    panel.replaceChildren();
+    panel.append(node("p","eyebrow","PACKAGE INSPECTOR"));
     panel.append(node("h2","",item.name));
     panel.append(node("code","package-id",item.id));
     panel.append(node("p","", "สถานะ: "+(labels[item.function_status] || item.function_status)));
@@ -62,8 +96,10 @@
     const functions = item.functions || [];
     if (!functions.length) panel.append(node("p","muted","ยังไม่มี Function ที่ยืนยันได้"));
     for (const fn of functions) {
-      const row = node("div","function-row");
-      row.append(node("code","",fn),node("span","small-status",item.function_status));
+      const row = node("button","function-row");
+      row.type = "button";
+      row.append(node("code","",fn),node("span","small-status","UNKNOWN · inspect"));
+      row.addEventListener("click",() => renderFunctionInspector(item,fn));
       panel.append(row);
     }
     panel.append(node("h3","","Open gaps"));
