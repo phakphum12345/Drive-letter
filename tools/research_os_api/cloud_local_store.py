@@ -399,7 +399,37 @@ class CloudLocalStore:
                 return payload
         return None
 
-    def recover_expired_lease(self, owner_id: str, job_id: str) -> dict[str, Any] | None:
+    def preview_expired_lease_recovery(self, owner_id: str, job_id: str) -> dict[str, Any] | None:
+        """Read-only preview for a single expired lease; exposes only a fingerprint."""
+        stamp = _stamp(_now())
+        with self._transaction() as db:
+            row = self._execute(db, """SELECT lease_id,lease_expires_at,status
+                FROM cloud_local_jobs WHERE owner_id=? AND job_id=?""", (owner_id, job_id)).fetchone()
+            if not row:
+                return None
+            eligible = (
+                row["status"] in {"ASSIGNED", "RUNNING", "CHECKPOINTING"}
+                and bool(row["lease_id"])
+                and bool(row["lease_expires_at"])
+                and row["lease_expires_at"] <= stamp
+            )
+            return {
+                "job_id": job_id,
+                "eligible": eligible,
+                "current_status": str(row["status"]),
+                "lease_expires_at": row["lease_expires_at"],
+                "lease_fingerprint": _digest(str(row["lease_id"])) if eligible else None,
+                "proposed_status": "FAILED" if eligible else None,
+                "recovery_state": "MANUAL_REVIEW_REQUIRED" if eligible else "NOT_ELIGIBLE",
+                "automatic_retry": False,
+            }
+
+    def recover_expired_lease(
+        self,
+        owner_id: str,
+        job_id: str,
+        expected_lease_fingerprint: str,
+    ) -> dict[str, Any] | None:
         """Explicitly fail and audit an expired lease; never auto-replay side effects."""
         now = _now()
         stamp = _stamp(now)
@@ -412,6 +442,10 @@ class CloudLocalStore:
                 or not row["lease_id"]
                 or not row["lease_expires_at"]
                 or row["lease_expires_at"] > stamp
+                or not expected_lease_fingerprint
+                or not secrets.compare_digest(
+                    _digest(str(row["lease_id"])), str(expected_lease_fingerprint)
+                )
             ):
                 return None
             previous_status = str(row["status"])
