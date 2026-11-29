@@ -54,3 +54,9 @@ These tests use disposable hosted Windows runners and CI mock providers. PR arti
 ## Merge and release boundary
 
 PR #129 was merged into main as commit `3faca55e0afd017c7970c576339d0af3b16ae977` after the exact-head checks completed successfully. This merge is code integration only and must not be described as production readiness. Production release remains blocked until P0 external gates are executed in an approved non-production environment and the audits are updated. No production database/volume, paid infrastructure, production credentials, user data or protected Owner Friend data was changed.
+
+## Package and function inventory reconciliation — 2026-11-29
+
+The machine-readable inventory describes **18 packages and 76 declared functions**. **14 functions across 8 packages have verified executor bindings**, with **3 source-backed partial bindings** and **59 functions have no verified executor binding**. All 62 non-verified functions remain non-executable in the Function Inspector. The inventory is a capability map, not a claim that every declared function is implemented.
+
+API-key lifecycle remains PARTIAL because credential digest storage and management metadata/audit are separate persistence writes without coordinated atomicity. Workspace list/search remain PARTIAL until per-owner storage scope is enforced. Production remains **NOT_READY_FOR_PRODUCTION** until the approved external acceptance gates in this report are closed.

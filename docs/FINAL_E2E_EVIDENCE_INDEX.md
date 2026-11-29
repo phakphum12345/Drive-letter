@@ -44,3 +44,11 @@ PR artifacts are explicitly unsigned candidates; this is not CA-backed signing o
 - Unbound functions remain partial/UNKNOWN/MISSING_EXECUTOR and are not presented as executable.
 - Disposable PostgreSQL named-volume recreation is not hosted-volume certification. Synthetic sessions are not live OAuth or deployed tenant certification. Unsigned installer E2E is not signed release qualification.
 - No production credentials, user records, production database, hosted durable volume or Owner Friend data were used.
+
+## Follow-up audit branch verification — 2026-11-29
+
+- Review PR: https://github.com/phakphum12345/Drive-letter/pull/131
+- Follow-up API/Auth run #46266153987 on exact code SHA `793602eb1314f90f8e88339c744d66a0c2326540`: all four jobs completed successfully (Python API/OTP and inventory validator, Package Control Chromium E2E, Owner Special Flutter analyze/tests, Windows launcher syntax).
+- The run recorded 519 Python API tests / 5 skipped and 10 inventory consistency tests. Later documentation-only commits are not represented as tested code changes; PR #131 must pass on its exact final head.
+- API-key lifecycle remains PARTIAL because credential digest storage and management metadata/audit are separate writes. Workspace routes remain PARTIAL until per-owner scope is enforced.
+- Production remains NOT_READY_FOR_PRODUCTION pending approved hosted storage/RPO-RTO, live OAuth/two-tenant tests, deployed Windows Agent, signed installer/rollback, production telemetry and complete user journey.

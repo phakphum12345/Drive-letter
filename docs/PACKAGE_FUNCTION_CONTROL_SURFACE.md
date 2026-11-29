@@ -1,7 +1,9 @@
 # Package and Function Control Surface — Research OS
 
 - Repository: `phakphum12345/Drive-letter`
-- Branch: `e2e/full-system-implementation`
+- Implementation branch: `e2e/full-system-implementation` (merged via PR #129)
+- Current main merge SHA: `3faca55e0afd017c7970c576339d0af3b16ae977`
+- Follow-up audit branch: `e2e/post-merge-audit-reconciliation`
 - Status: **IMPLEMENTATION_IN_PROGRESS**
 - This is a source-backed baseline inventory, not a claim that every package is complete.
 - Canonical rule: a control surface is executable only when its canonical server/runtime executor, authorization, validated input/output, audit evidence, and exact-SHA tests are present.
@@ -32,11 +34,11 @@ Each function must declare:
 
 A button is not an executor. Navigation, local simulation toggles, static cards, browser localStorage and read-only API observations must not be labelled as production execution.
 
-Function bindings are recorded per function in `function_bindings` only after the route, executor, authorization scope, input/output contract, retry behavior, audit destination and source tests are identified. For verified GET bindings, the Function Inspector provides an allowlisted same-origin read-only runner, validates dynamic Job IDs, uses a 15-second abort timeout and no-store fetch, requires JSON responses, redacts token/secret-like fields and bounds displayed output; mutation routes remain unavailable in this runner. Expired worker lease recovery now has a separate owner-scoped GET preview that returns a non-secret SHA-256 lease fingerprint; the Function Inspector exposes the POST transition only after a successful preview and a second user confirmation; the server requires explicit `confirm=true` plus that exact fingerprint and rejects stale/replayed previews. Unbound functions remain `UNKNOWN` in the inspector. Verified GET bindings currently include `web.control_center/jobs.list` (owner-scoped pagination and allowlisted status filters, including RETRY_WAIT and FAILED), `agents.list`, `evidence.read`, `worker.queue/job.lease.recover.preview`, `providers.ai/provider.catalog` and `provider.status`, `identity.sessions/session.status`, `evidence.audit/audit.query`, `projects.files/project.read`, `observability/health.read`, and Owner-only `api.management/api.metadata.read`. The Project Registry route is public and returns catalog metadata only, not user workspace files. The public health route returns service/readiness flags only; metrics, traces and alerts are still absent. API metadata inspection requires OWNER role and returns metadata only; non-OWNER callers receive 403. The session status route verifies the signed cookie and returns only the current account summary; without a valid cookie it returns `connected=false` and no account. The audit query route requires a verified session and filters records by the session user ID. The provider catalog, Project Registry and health routes are public read-only projections; the provider catalog returns provider IDs plus active selection only, never key material. The only mutation exposed is `worker.queue/job.lease.recover`, which requires a fresh owner-scoped preview, a second user confirmation and the exact lease fingerprint; it atomically audits the expired lease as `FAILED` and deliberately does not auto-retry. `web.control_center/agents.list` and `web.control_center/evidence.read` now have bounded `limit/offset` pagination, deterministic ordering and `has_more` metadata; retention policy remains a separate gap.
+Function bindings are recorded per function in `function_bindings` only after the route, executor, authorization scope, input/output contract, retry behavior, audit destination and source tests are identified. For verified GET bindings, the Function Inspector provides an allowlisted same-origin read-only runner, validates dynamic Job IDs, uses a 15-second abort timeout and no-store fetch, requires JSON responses, redacts token/secret-like fields and bounds displayed output; mutation routes remain unavailable in this runner. Expired worker lease recovery now has a separate owner-scoped GET preview that returns a non-secret SHA-256 lease fingerprint; the Function Inspector exposes the POST transition only after a successful preview and a second user confirmation; the server requires explicit `confirm=true` plus that exact fingerprint and rejects stale/replayed previews. Unbound functions remain `UNKNOWN` in the inspector. The `projects.files/workspace.list` and `knowledge.search` routes are mapped as PARTIAL because they require a session but do not yet enforce per-owner workspace scope. `api.management/api_key.lifecycle` is PARTIAL because credential digest storage and management metadata/audit are separate writes without a coordinated atomic commit; create/rotate/revoke are not exposed as Inspector controls. Verified GET bindings currently include `web.control_center/jobs.list` (owner-scoped pagination and allowlisted status filters, including RETRY_WAIT and FAILED), `agents.list`, `evidence.read`, `worker.queue/job.lease.recover.preview`, `providers.ai/provider.catalog` and `provider.status`, `identity.sessions/session.status`, `evidence.audit/audit.query`, `projects.files/project.read`, `observability/health.read`, and Owner-only `api.management/api.metadata.read`. The Project Registry route is public and returns catalog metadata only, not user workspace files. The public health route returns service/readiness flags only; metrics, traces and alerts are still absent. API metadata inspection requires OWNER role and returns metadata only; non-OWNER callers receive 403. The session status route verifies the signed cookie and returns only the current account summary; without a valid cookie it returns `connected=false` and no account. The audit query route requires a verified session and filters records by the session user ID. The provider catalog, Project Registry and health routes are public read-only projections; the provider catalog returns provider IDs plus active selection only, never key material. The only mutation exposed is `worker.queue/job.lease.recover`, which requires a fresh owner-scoped preview, a second user confirmation and the exact lease fingerprint; it atomically audits the expired lease as `FAILED` and deliberately does not auto-retry. `web.control_center/agents.list` and `web.control_center/evidence.read` now have bounded `limit/offset` pagination, deterministic ordering and `has_more` metadata; retention policy remains a separate gap.
 
 ## Package inventory
 
-The machine register currently covers **18 packages and 76 declared functions**. Fourteen functions across eight packages have verified executor bindings; the remaining 62 stay visible but unbound/partial/blocked until their authoritative route, permission, audit and exact-SHA evidence are complete.
+The machine register currently covers **18 packages and 76 declared functions**. Fourteen functions across eight packages have verified executor bindings; 3 source-backed PARTIAL contracts document workspace owner-scope and API-key cross-store atomicity gaps; 59 functions have no verified executor binding. All 62 non-verified functions remain disabled/UNKNOWN or PARTIAL until their authoritative route, permission, audit and exact-SHA evidence are complete.
 
 | Package | Current page state | Function state | Priority gaps |
 |---|---|---|---|
@@ -70,13 +72,16 @@ The read-only inventory API validates all package, binding and control-contract 
 - `BLOCKED_EXTERNAL`: requires an approved external environment, credential, data owner or infrastructure.
 - `UNKNOWN`: evidence is absent. Never convert it to PASS by inference.
 
-## Consolidated implementation status
+## Remaining closure sequence
 
-- The implementation is consolidated for review in PR #129: https://github.com/phakphum12345/Drive-letter/pull/129.
-- PR #129 included the durable-storage work from PR #128. PR #128 remains a separate open draft and is not modified by this documentation follow-up.
-- PR #124 and PR #114 remain separate and untouched.
-- The inventory describes 18 packages and 76 declared functions. Fourteen functions have verified executor bindings; 62 remain explicitly partial, unknown, blocked or missing an executor.
-- Windows installer component E2E passes on disposable hosted runners. Hosted durability, live identity/provider, deployed Agent, production observability, signed release and full user journey remain external acceptance gates.
+A. Coordinate API-key credential and metadata/audit persistence with a transaction or recoverable outbox; retain PARTIAL status until failure/restart recovery tests pass.
+B. Enforce per-owner workspace scope at the storage and query boundary before enabling workspace.list or knowledge.search.
+C. Complete live identity/session lifecycle and two-tenant authorization evidence.
+D. Complete Windows Agent staging lifecycle, network recovery, checkpoint resume and duplicate suppression.
+E. Complete hosted durable storage, backup/restore, migration rehearsal and measured RPO/RTO.
+F. Complete production telemetry, signed installer/rollback qualification and the full fresh-install-to-export journey.
+
+PR #129 already integrated the durable-storage implementation represented by PR #128. PR #128 remains an open Draft for historical review but must not be merged separately as duplicate work. PR #131 is the post-merge audit-reconciliation review; it does not claim these remaining product or production gates are closed.
 
 ## Release rule
 

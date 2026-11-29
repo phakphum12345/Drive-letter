@@ -4,10 +4,20 @@ on:
   push:
     branches:
       - e2e/full-system-implementation
+      - e2e/post-merge-audit-reconciliation
     paths:
       - "tools/research_os_api/**"
       - "apps/research_os_web/**"
       - "current/PACKAGE_FUNCTION_CONTROL_SURFACE.json"
+      - "tools/test_package_function_control_surface.py"
+      - "docs/FINAL_E2E_RELEASE_READINESS_REPORT.md"
+      - "docs/FINAL_REMAINING_GAP_REGISTER.md"
+      - "docs/FINAL_SECURITY_AUDIT.md"
+      - "docs/FINAL_DATA_DURABILITY_REPORT.md"
+      - "docs/FINAL_WINDOWS_RELEASE_AUDIT.md"
+      - "docs/PACKAGE_FUNCTION_CONTROL_SURFACE.md"
+      - "docs/E2E_TEST_CATALOG.md"
+      - "docs/E2E_IMPLEMENTATION_PROGRESS.md"
       - "owner_special/flutter_app/**"
       - ".github/workflows/research-os-api-spine-auth-ci.yml"
   pull_request:
@@ -42,6 +52,8 @@ jobs:
           python-version: "3.11"
       - name: Install Render API test dependencies
         run: python -m pip install -r tools/research_os_api/contract-requirements.txt -r tools/research_os_api/cloud-local-requirements.txt
+      - name: Validate package/function inventory and readiness report consistency
+        run: python tools/test_package_function_control_surface.py
       - name: Run the exact Render API test discovery command
         env:
           PYTHONPATH: tools/research_os_api:.

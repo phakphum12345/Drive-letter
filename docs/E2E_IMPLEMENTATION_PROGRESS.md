@@ -274,3 +274,11 @@ API/Auth run #46251863947 completed successfully on SHA `ad764b04417c0c26f742194
 - PR #129 is CLOSED / MERGED; merge commit `3faca55e0afd017c7970c576339d0af3b16ae977` is the main branch integration point.
 - The 103 PR-head check runs on `d1a6a7272f51c6dd73540c5fc20782f98f56e0de` completed with 99 success, 4 skipped, 0 failures and 0 pending before merge.
 - The documentation reconciliation that follows this merge is isolated on `docs/e2e-evidence-reconciliation`; it does not repeat the implementation diff.
+
+## Follow-up audit branch verification — 2026-11-29
+
+- Review PR: https://github.com/phakphum12345/Drive-letter/pull/131
+- Follow-up API/Auth run #46266153987 on exact code SHA `793602eb1314f90f8e88339c744d66a0c2326540`: all four jobs completed successfully (Python API/OTP and inventory validator, Package Control Chromium E2E, Owner Special Flutter analyze/tests, Windows launcher syntax).
+- The run recorded 519 Python API tests / 5 skipped and 10 inventory consistency tests. Later documentation-only commits are not represented as tested code changes; PR #131 must pass on its exact final head.
+- API-key lifecycle remains PARTIAL because credential digest storage and management metadata/audit are separate writes. Workspace routes remain PARTIAL until per-owner scope is enforced.
+- Production remains NOT_READY_FOR_PRODUCTION pending approved hosted storage/RPO-RTO, live OAuth/two-tenant tests, deployed Windows Agent, signed installer/rollback, production telemetry and complete user journey.

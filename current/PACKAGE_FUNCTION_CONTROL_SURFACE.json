@@ -1,7 +1,7 @@
 {
   "schema_version": "1.0",
   "repository": "phakphum12345/Drive-letter",
-  "baseline_ref": "e2e/full-system-implementation",
+  "baseline_ref": "main@3faca55e0afd017c7970c576339d0af3b16ae977",
   "status": "IMPLEMENTATION_IN_PROGRESS",
   "rule": "A control surface is executable only when a canonical server/runtime executor, authorization, validated input/output, audit evidence, and exact-SHA tests are present.",
   "control_contract": {
@@ -235,6 +235,40 @@
             "tools/research_os_api/test_package_control_playwright.js",
             "tools/research_os_api/test_package_control_http.py"
           ]
+        },
+        {
+          "function_id": "workspace.list",
+          "status": "PARTIAL",
+          "method": "GET",
+          "route": "/v2/workspaces",
+          "executor": "V2ResearchOSHandler.do_GET → _require_principal → _send_v2_workspaces → WorkspaceKnowledgeEngine.list_workspaces",
+          "authorization": "A signed Research OS session is required, but the handler does not derive or enforce a per-owner workspace scope. The shared RESEARCH_OS_DATA_DIR index may expose other users' workspace metadata; keep disabled in the multi-tenant Function Inspector until owner-scoped storage/query is implemented.",
+          "input_schema": "No body or query parameters",
+          "output_schema": "{api_version, workspaces: Workspace[], count: integer}",
+          "approval": "Read-only route; authentication alone is insufficient for multi-tenant authorization",
+          "timeout_retry": "Single bounded same-origin GET; no retry",
+          "audit": "HTTP request correlation only; no per-workspace owner access audit",
+          "tests": [
+            "tools/research_os_api/test_v2_server.py::test_v2_workspace_catalog_and_knowledge_search_use_existing_index",
+            "tools/research_os_api/test_v2_server.py::test_v2_workspace_and_orchestration_reads_require_authenticated_session"
+          ]
+        },
+        {
+          "function_id": "knowledge.search",
+          "status": "PARTIAL",
+          "method": "GET",
+          "route": "/v2/workspaces/{workspace_id}/knowledge?q={query}&kinds={csv}&page_size={1..100}&cursor={opaque}",
+          "executor": "V2ResearchOSHandler.do_GET → _require_principal → _send_v2_workspace_knowledge → WorkspaceKnowledgeEngine.search",
+          "authorization": "A signed Research OS session is required, but workspace ownership is not checked against the authenticated principal before search. Do not expose as executable until workspace owner/tenant isolation is enforced in the storage and query boundary.",
+          "input_schema": "workspace_id path parameter; q text filter; kinds comma-separated allowlist; page_size 1–100; opaque non-negative offset cursor",
+          "output_schema": "{api_version, workspace_id, items: KnowledgeRecord[], page:{page_size,returned,next_cursor}, filters:{q,kinds}}",
+          "approval": "Read-only search; requires owner-scoped authorization before multi-tenant exposure",
+          "timeout_retry": "Single bounded page; page_size max 100; search candidate limit 200; no retry",
+          "audit": "HTTP request correlation only; no per-workspace owner access audit",
+          "tests": [
+            "tools/research_os_api/test_v2_server.py::test_v2_workspace_catalog_and_knowledge_search_use_existing_index",
+            "tools/research_os_api/test_v2_server.py::test_v2_workspace_and_orchestration_reads_require_authenticated_session"
+          ]
         }
       ]
     },
@@ -429,6 +463,25 @@
             "tools/research_os_api/test_package_control_playwright.js",
             "tools/research_os_api/test_management_http_rbac.py"
           ]
+        },
+        {
+          "function_id": "api_key.lifecycle",
+          "status": "PARTIAL",
+          "method": "GET/POST",
+          "route": "/platform/v1/applications/{application_id}/keys[/{key_id}[/{revoke|rotate}]]",
+          "executor": "ManagementHTTP.dispatch → ManagementService.create_api_key / list / get / revoke_api_key / rotate_api_key → APIKeyManager + JsonAPIKeyStore",
+          "authorization": "ManagementHTTP requires a verified signed session with OWNER role. Non-OWNER receives 403 before resource lookup. Key records are scoped to application_id; API key material is never returned by list/get.",
+          "input_schema": "GET collection/item; POST create requires principal_id, entitlement_id and scopes subset, optional future expires_at; POST revoke has no body; POST rotate accepts scopes, entitlement_id and optional expires_at. raw_secret is server-generated and rejected if supplied.",
+          "output_schema": "Metadata includes key_id, application_id, fingerprint, scopes, created_at, expires_at, revoked_at and entitlement_id. Create/rotate return raw_secret once; list/get never return it.",
+          "approval": "Owner-only credential lifecycle. Create/rotate require explicit owner action; raw secret must be captured once by the caller.",
+          "timeout_retry": "Single metadata/key operation; no automatic retry for create/rotate because response ambiguity could orphan or duplicate credentials.",
+          "audit": "Management metadata mutations append create/revoke/rotate_revoke/rotate_create events. Credential digest is stored separately from management metadata; cross-store writes are not atomic.",
+          "tests": [
+            "tools/research_os_api/api_platform/test_management_service.py::test_api_key_scope_is_bound_to_entitlement",
+            "tools/research_os_api/api_platform/test_management_service.py::test_http_api_key_lifecycle_is_owner_only_and_secrets_are_one_time",
+            "tools/research_os_api/test_api_key_durable_store.py::DurableAPIKeyTests::test_create_verify_rotate_and_revoke_without_plaintext_persistence"
+          ],
+          "gap": "PARTIAL until credential store and management metadata/audit use a coordinated atomic transaction or recoverable outbox; no Function Inspector mutation control is exposed."
         }
       ]
     },
