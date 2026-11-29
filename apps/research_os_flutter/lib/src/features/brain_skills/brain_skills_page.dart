@@ -154,7 +154,7 @@ class _BrainContent extends StatelessWidget {
               child: EnterpriseStatusTile(
                 icon: Icons.hub_outlined,
                 title: 'Providers',
-                value: '$providerCount',
+                value: snapshot.architecture == null ? 'Unavailable' : '$providerCount',
                 caption: 'Providers returned by API',
               ),
             ),
