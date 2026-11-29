@@ -34,7 +34,8 @@ def _configured(name:str)->ProviderStatus:
  if key_ok and model_ok: state="CONNECTED"
  elif key_ok or model_ok: state="DEGRADED"
  else: state="NOT_CONNECTED"
- return ProviderStatus(name,p["label"],state,p["adapter"],key_ok,endpoint_ok,model_ok,True)
+ fallback_ready=key_ok and endpoint_ok and model_ok
+ return ProviderStatus(name,p["label"],state,p["adapter"],key_ok,endpoint_ok,model_ok,fallback_ready)
 
 def inspect()->dict:
  items=[asdict(_configured(name)) for name in PROVIDERS]
