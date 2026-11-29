@@ -347,6 +347,23 @@
             "tools/research_os_api/test_package_control_browser.js",
             "tools/research_os_api/test_package_control_playwright.js"
           ]
+        },
+        {
+          "function_id": "provider.status",
+          "status": "EXECUTABLE_VERIFIED",
+          "method": "GET",
+          "route": "/v1/ai/connections",
+          "executor": "ResearchOSHandler.do_GET → tools.research_os_ai_provider_connection.inspect",
+          "authorization": "Public configuration status only; response contains configuration booleans and provider state, never credential values",
+          "input_schema": "No body or query parameters",
+          "output_schema": "{contract, providers:[provider,label,state,adapter,credential_configured,endpoint_configured,model_configured,api_fallback_available,secret_exposed], routing, authority, safe}",
+          "approval": "Read-only provider configuration inspection; does not connect, generate, or change routing",
+          "timeout_retry": "Single same-origin GET; no retry",
+          "audit": "No mutation audit required; secret values are not returned",
+          "tests": [
+            "tools/research_os_api/test_package_control_http.py::test_provider_status_endpoint_reports_configured_fallback_without_secrets",
+            "tools/research_os_api/test_package_control_http.py::test_read_only_function_runner_dom_harness"
+          ]
         }
       ]
     },
