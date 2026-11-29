@@ -55,6 +55,7 @@ class _ResearchOsAiChatPageState extends State<ResearchOsAiChatPage> {
   _ChatMode _mode = _ChatMode.balanced;
   bool _busy = false;
   bool _turbo = true;
+  bool _allowCloudFallback = false;
   String _context = '';
   String _status = 'พร้อมใช้งาน';
   String _brainScale = '-';
@@ -72,12 +73,14 @@ class _ResearchOsAiChatPageState extends State<ResearchOsAiChatPage> {
   Future<void> _send([String? suggested]) async {
     final question = (suggested ?? _input.text).trim();
     if (question.isEmpty || _busy) return;
+    final allowCloudFallback = _allowCloudFallback;
     _input.clear();
     final prompt = _context.isEmpty
         ? question
         : 'บริบทเพิ่มเติม:\n$_context\n\nคำถาม:\n$question';
     setState(() {
       _busy = true;
+      _allowCloudFallback = false; // consent is one-request-only
       _status = 'กำลังประมวลผล';
       _messages.add(_ChatTurn(role: 'user', text: question, createdAt: DateTime.now()));
       _context = '';
@@ -91,6 +94,7 @@ class _ResearchOsAiChatPageState extends State<ResearchOsAiChatPage> {
         parallelism: 8,
         helperBudget: _turbo ? 1000000 : 0,
         requestedSkills: _mode.skills,
+        allowCloudFallback: allowCloudFallback,
       );
       final decision = Map<String, dynamic>.from(response['decision'] as Map? ?? const {});
       final helpers = Map<String, dynamic>.from(response['helpers'] as Map? ?? const {});
@@ -436,6 +440,39 @@ class _ResearchOsAiChatPageState extends State<ResearchOsAiChatPage> {
               onSelected: _busy ? null : (value) => setState(() => _turbo = value),
               avatar: const Icon(Icons.bolt, size: 16),
               label: const Text('Turbo'),
+            ),
+            FilterChip(
+              key: const Key('ai-chat-cloud-fallback'),
+              selected: _allowCloudFallback,
+              onSelected: _busy ? null : (value) async {
+                if (!value) {
+                  setState(() => _allowCloudFallback = false);
+                  return;
+                }
+                final accepted = await showDialog<bool>(
+                  context: context,
+                  builder: (dialogContext) => AlertDialog(
+                    title: const Text('อนุญาต Cloud fallback สำหรับคำขอนี้?'),
+                    content: const Text(
+                      'หาก Ollama ในเครื่องไม่พร้อมใช้งาน Research OS จะส่งข้อความคำถามและบริบทที่แนบไปยัง Gemini API ที่ตั้งค่าไว้ ซึ่งอาจมีค่าใช้จ่าย การอนุญาตนี้ใช้เพียงคำขอถัดไปเท่านั้น และค่าเริ่มต้นยังคงเป็น Local Mode',
+                    ),
+                    actions: [
+                      TextButton(
+                        onPressed: () => Navigator.pop(dialogContext, false),
+                        child: const Text('ยกเลิก'),
+                      ),
+                      FilledButton(
+                        onPressed: () => Navigator.pop(dialogContext, true),
+                        child: const Text('อนุญาตเฉพาะครั้งนี้'),
+                      ),
+                    ],
+                  ),
+                );
+                if (!mounted) return;
+                setState(() => _allowCloudFallback = accepted == true);
+              },
+              avatar: const Icon(Icons.cloud_outlined, size: 16),
+              label: const Text('Cloud fallback'),
             ),
             const Spacer(),
             if (_context.isNotEmpty)

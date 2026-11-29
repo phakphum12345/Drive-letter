@@ -271,6 +271,7 @@ class OwnerFriendService:
                         helper_budget=int(payload.get("helper_budget", 0)),
                         requested_skills=tuple(str(item) for item in payload.get("requested_skills", []) or []),
                         requested_tools=tuple(str(item) for item in payload.get("requested_tools", []) or []),
+                        allow_cloud_fallback=payload.get("allow_cloud_fallback") is True,
                     )
                     response = service.runtime.ask(request)
 

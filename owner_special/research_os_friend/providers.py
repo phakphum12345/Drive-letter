@@ -81,11 +81,20 @@ class ProviderRouter:
             raise RuntimeError("no provider configured")
         return self._providers[0]
 
-    def complete(self, *, prompt: str, context: tuple[str, ...]) -> tuple[str, ProviderResult]:
+    def complete(
+        self,
+        *,
+        prompt: str,
+        context: tuple[str, ...],
+        allow_cloud_fallback: bool = False,
+    ) -> tuple[str, ProviderResult]:
         if not self._providers:
             raise RuntimeError("no provider configured")
         errors: list[str] = []
-        for provider in self._providers:
+        # The primary provider is the only route unless the authenticated user
+        # explicitly opted in for this request. This prevents silent egress.
+        eligible = self._providers if allow_cloud_fallback else self._providers[:1]
+        for provider in eligible:
             try:
                 result = provider.complete(prompt=prompt, context=context)
                 if isinstance(result, ProviderResult):

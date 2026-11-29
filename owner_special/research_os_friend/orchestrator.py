@@ -88,7 +88,11 @@ class FriendOrchestrator:
                 tool_results[tool.name] = json.loads(output)
             except (TypeError, json.JSONDecodeError):
                 tool_results[tool.name] = output
-        provider_name, provider_result = self.providers.complete(prompt=request.text, context=provider_context)
+        provider_name, provider_result = self.providers.complete(
+            prompt=request.text,
+            context=provider_context,
+            allow_cloud_fallback=request.allow_cloud_fallback,
+        )
         answer = self.responses.compose(provider_name=provider_name, answer=provider_result.text, tool_results=tool_results)
         self.memory.remember(owner_id=request.owner_id, profile_id=request.profile_id, session_id=request.session_id, kind="request", text=request.text)
         self.memory.remember(owner_id=request.owner_id, profile_id=request.profile_id, session_id=request.session_id, kind="response", text=answer)
@@ -97,7 +101,7 @@ class FriendOrchestrator:
             profile_id=request.profile_id,
             session_id=request.session_id,
             event="friend-response",
-            data={"scale": decision.scale.value, "capacity": decision.maximum_leaf_capacity, "skills": list(decision.selected_skills), "tools": list(decision.selected_tools), "provider": provider_name, "summary": decision.summary},
+            data={"scale": decision.scale.value, "capacity": decision.maximum_leaf_capacity, "skills": list(decision.selected_skills), "tools": list(decision.selected_tools), "provider": provider_name, "cloud_fallback_allowed": request.allow_cloud_fallback, "summary": decision.summary},
         )
         memory_items = len(self.memory.recall(owner_id=request.owner_id, profile_id=request.profile_id, session_id=request.session_id))
         resource_control = {
@@ -129,5 +133,6 @@ class FriendOrchestrator:
                     if skill.protocol_id
                 ],
                 "resource_control": resource_control,
+                "cloud_fallback_allowed": request.allow_cloud_fallback,
             },
         )

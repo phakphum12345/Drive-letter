@@ -24,7 +24,7 @@ from .orchestrator import FriendOrchestrator
 from .persistent_memory import PersistentScopedMemory
 from .policy import OwnerPolicy
 from .providers import ProviderRouter
-from .provider_settings import build_environment_provider
+from .provider_settings import build_cloud_fallback_provider, build_environment_provider
 from .schedule_generation.preview import SchedulePreviewStore
 from .reasoning import DecisionPlanner
 from .self_learning import SelfLearningEngine
@@ -89,6 +89,9 @@ class FriendRuntime:
         # particular, production Gemini/Ollama failures must never fall through
         # to MockProvider and be presented as a real AI completion.
         providers.register(build_environment_provider())
+        cloud_fallback = build_cloud_fallback_provider()
+        if cloud_fallback is not None:
+            providers.register(cloud_fallback)
 
         capabilities = install_friend_complete_capabilities()
         bridge = V3Bridge(repo_root)

@@ -490,3 +490,23 @@ def build_environment_provider():
             transport=UrllibJsonTransport(),
         )
     raise ValueError(f"unsupported RESEARCH_OS_PROVIDER: {selected}")
+
+
+def build_cloud_fallback_provider():
+    """Build an opt-in Gemini fallback for Local Mode; disabled by default.
+
+    The endpoint is intentionally fixed to Google's HTTPS API so a configured
+    API key cannot be forwarded to an arbitrary endpoint from environment data.
+    """
+    enabled = os.getenv("RESEARCH_OS_CLOUD_FALLBACK_ENABLED", "").strip().lower()
+    selected = os.getenv("RESEARCH_OS_PROVIDER", "mock").strip().lower()
+    if enabled != "true" or selected not in {"local", "ollama"}:
+        return None
+    api_key = os.getenv("RESEARCH_OS_GEMINI_API_KEY") or os.getenv("GEMINI_API_KEY") or ""
+    if not api_key.strip():
+        return None
+    return GeminiProvider(
+        api_key=api_key,
+        model=os.getenv("RESEARCH_OS_GEMINI_MODEL", "gemini-3-flash-preview").strip(),
+        endpoint_template="https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent",
+    )

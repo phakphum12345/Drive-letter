@@ -1,6 +1,7 @@
 from decimal import Decimal
 import os
 import unittest
+from pathlib import Path
 from unittest.mock import patch
 
 from owner_special.research_os_friend.models import FriendRequest
@@ -191,6 +192,68 @@ class FriendProviderRuntimeTests(unittest.TestCase):
             provider.test_connection(),
             {"connected": True, "provider": "owner-mock", "model": "mock"},
         )
+
+
+    def test_cloud_fallback_is_registered_only_when_explicitly_enabled_for_local_mode(self):
+        with tempfile.TemporaryDirectory() as tmp, patch.dict(
+            os.environ,
+            {
+                "RESEARCH_OS_PROVIDER": "local",
+                "RESEARCH_OS_CLOUD_FALLBACK_ENABLED": "true",
+                "GEMINI_API_KEY": "test-secret",
+            },
+            clear=True,
+        ):
+            runtime = FriendRuntime.create_owner_special(
+                "consent-fallback-test",
+                data_root=Path(tmp),
+            )
+            self.assertEqual(
+                ("ollama-local", "gemini"),
+                runtime.orchestrator.providers.names(),
+            )
+
+    def test_provider_router_never_uses_secondary_provider_without_per_request_consent(self):
+        from owner_special.research_os_friend.providers import ProviderResult, ProviderRouter
+
+        class OfflineLocal:
+            name = "ollama-local"
+
+            def __init__(self):
+                self.calls = 0
+
+            def complete(self, *, prompt, context):
+                self.calls += 1
+                raise ConnectionError("local unavailable")
+
+        class Cloud:
+            name = "gemini"
+
+            def __init__(self):
+                self.calls = 0
+
+            def complete(self, *, prompt, context):
+                self.calls += 1
+                return ProviderResult(text="cloud answer")
+
+        local = OfflineLocal()
+        cloud = Cloud()
+        router = ProviderRouter()
+        router.register(local)
+        router.register(cloud)
+
+        with self.assertRaisesRegex(RuntimeError, "all providers failed: ollama-local:ConnectionError"):
+            router.complete(prompt="synthetic", context=())
+        self.assertEqual(0, cloud.calls)
+
+        name, result = router.complete(
+            prompt="synthetic",
+            context=(),
+            allow_cloud_fallback=True,
+        )
+        self.assertEqual("gemini", name)
+        self.assertEqual("cloud answer", result.text)
+        self.assertEqual(1, cloud.calls)
 
 
 if __name__ == "__main__":

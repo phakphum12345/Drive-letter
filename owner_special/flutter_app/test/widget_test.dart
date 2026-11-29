@@ -7,6 +7,7 @@ class FakeOwnerFriendApi extends OwnerFriendApi {
   String? lastPrompt;
   int? lastComplexity;
   int? lastHelperBudget;
+  bool? lastAllowCloudFallback;
 
   @override
   Future<Map<String, dynamic>> health() async => <String, dynamic>{'status': 'ok'};
@@ -46,10 +47,12 @@ class FakeOwnerFriendApi extends OwnerFriendApi {
     int helperBudget = 0,
     List<String> requestedSkills = const <String>[],
     List<String> requestedTools = const <String>[],
+    bool allowCloudFallback = false,
   }) async {
     lastPrompt = text;
     lastComplexity = complexity;
     lastHelperBudget = helperBudget;
+    lastAllowCloudFallback = allowCloudFallback;
     return <String, dynamic>{
       'text': 'Research OS ตอบกลับ: $text',
       'decision': <String, dynamic>{'scale': helperBudget >= 1000000 ? 'fast-1m' : '6^6', 'capacity': helperBudget >= 1000000 ? 1000000 : 46656},
@@ -89,8 +92,38 @@ void main() {
 
     expect(api.lastPrompt, 'ตรวจสอบระบบ Research OS');
     expect(api.lastHelperBudget, 1000000);
+    expect(api.lastAllowCloudFallback, isFalse);
     expect(find.text('Research OS ตอบกลับ: ตรวจสอบระบบ Research OS'), findsOneWidget);
     expect(find.textContaining('Brain: fast-1m'), findsOneWidget);
+  });
+
+  testWidgets('Cloud fallback requires one-request explicit consent and resets after send', (tester) async {
+    tester.view.physicalSize = const Size(1440, 900);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(() {
+      tester.view.resetPhysicalSize();
+      tester.view.resetDevicePixelRatio();
+    });
+
+    final api = FakeOwnerFriendApi();
+    await tester.pumpWidget(OwnerFriendApp(api: api));
+    await tester.pump();
+    await tester.tap(find.text('Friend Runtime').first);
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.byKey(const Key('ai-chat-cloud-fallback')));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('ส่งข้อความคำถามและบริบทที่แนบไปยัง Gemini API'), findsOneWidget);
+    await tester.tap(find.text('อนุญาตเฉพาะครั้งนี้'));
+    await tester.pumpAndSettle();
+
+    await tester.enterText(find.byKey(const Key('ai-chat-input')), 'คำขอที่อนุญาต Cloud fallback');
+    await tester.tap(find.byKey(const Key('ai-chat-send')));
+    await tester.pump();
+    await tester.pumpAndSettle();
+
+    expect(api.lastAllowCloudFallback, isTrue);
+    expect(tester.widget<FilterChip>(find.byKey(const Key('ai-chat-cloud-fallback'))).selected, isFalse);
   });
 
   testWidgets('Research OS AI chat can attach context to a prompt', (tester) async {
