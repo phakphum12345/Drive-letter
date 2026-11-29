@@ -8,8 +8,10 @@ import uuid
 from concurrent.futures import ThreadPoolExecutor
 
 try:
+    from .cloud_local_http import CloudLocalHTTP
     from .cloud_local_store import CloudLocalStore
 except ImportError:  # pragma: no cover
+    from cloud_local_http import CloudLocalHTTP
     from cloud_local_store import CloudLocalStore
 
 
@@ -150,6 +152,85 @@ class CloudLocalStorePostgresIntegrationTests(unittest.TestCase):
         audit = json.loads(audits[0]["payload"])
         self.assertEqual("MANUAL_REVIEW_REQUIRED", audit["decision"])
         self.assertFalse(audit["automatic_retry"])
+
+    def test_postgres_http_dispatch_runs_owner_scoped_agent_recovery(self):
+        owner = "pg-http-" + uuid.uuid4().hex
+        user_headers = {"X-Test-User": owner}
+        api = CloudLocalHTTP(
+            store=self.store,
+            session_resolver=lambda headers: (
+                {"user_id": str(headers.get("X-Test-User"))}
+                if headers.get("X-Test-User") else {}
+            ),
+        )
+        status, created = api.dispatch(
+            "POST", "/api/v1/jobs", user_headers,
+            {
+                "execution_mode": "LOCAL",
+                "data_classification": "LOCAL_ONLY",
+                "task_type": "analysis",
+                "required_capabilities": ["filesystem.read"],
+                "idempotency_key": "http-" + uuid.uuid4().hex,
+            },
+        )
+        self.assertEqual(201, status, created)
+        job_id = created["job"]["job_id"]
+
+        status, grant = api.dispatch(
+            "POST", "/api/v1/agents/enrollment-grants", user_headers, {}
+        )
+        self.assertEqual(201, status, grant)
+        status, enrolled = api.dispatch(
+            "POST", "/api/v1/agents/enroll", {},
+            {
+                "enrollment_token": grant["enrollment_token"],
+                "device_id": "pg-http-agent-" + uuid.uuid4().hex,
+                "protocol_versions": ["1.0"],
+                "capabilities": [{"name": "filesystem.read", "version": "1"}],
+                "os_name": "linux",
+                "os_version": "ci",
+                "agent_version": "1.0.0",
+            },
+        )
+        self.assertEqual(201, status, enrolled)
+        agent_headers = {"Authorization": "Bearer " + enrolled["agent_token"]}
+        status, claimed = api.dispatch(
+            "POST", "/api/v1/agents/claim", agent_headers, {}
+        )
+        self.assertEqual(200, status, claimed)
+        lease_token = claimed["job"]["lease_token"]
+        status, running = api.dispatch(
+            "POST", f"/api/v1/jobs/{job_id}/transition", agent_headers,
+            {"lease_token": lease_token, "status": "RUNNING", "stage_id": "pg-http"},
+        )
+        self.assertEqual(200, status, running)
+
+        with self.store._transaction() as db:
+            self.store._execute(
+                db,
+                "UPDATE cloud_local_jobs SET lease_expires_at=? WHERE owner_id=? AND job_id=?",
+                ("2000-01-01T00:00:00Z", owner, job_id),
+            )
+        status, preview = api.dispatch(
+            "GET", f"/api/v1/jobs/{job_id}/lease/recover/preview", user_headers
+        )
+        self.assertEqual(200, status, preview)
+        self.assertTrue(preview["preview"]["eligible"])
+        status, recovered = api.dispatch(
+            "POST", f"/api/v1/jobs/{job_id}/lease/recover", user_headers,
+            {"confirm": True, "lease_fingerprint": preview["preview"]["lease_fingerprint"]},
+        )
+        self.assertEqual(200, status, recovered)
+        self.assertTrue(recovered["recovery_audit_appended"])
+        self.assertFalse(recovered["automatic_retry"])
+
+        status, visible = api.dispatch("GET", f"/api/v1/jobs/{job_id}", user_headers)
+        self.assertEqual(200, status, visible)
+        self.assertEqual("FAILED", visible["job"]["status"])
+        self.assertEqual(404, api.dispatch(
+            "GET", f"/api/v1/jobs/{job_id}", {"X-Test-User": owner + "-other"}
+        )[0])
+        self.assertEqual(401, api.dispatch("GET", f"/api/v1/jobs/{job_id}", {})[0])
 
     def test_postgres_transaction_rolls_back_on_exception(self):
         marker = "rollback-" + uuid.uuid4().hex
