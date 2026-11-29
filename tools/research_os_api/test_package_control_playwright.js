@@ -55,7 +55,11 @@ function waitForServer(processHandle) {
       "-c",
       "from auth_session import issue_session; print(issue_session({'user_id':'browser-user','email':'browser@example.test','role':'USER'}))"
     ], {cwd:apiRoot, env, encoding:"utf8"}).trim();
-    assert.ok(token.includes("."), "test session token issued");
+    const ownerToken = execFileSync("python", [
+      "-c",
+      "from auth_session import issue_session; print(issue_session({'user_id':'browser-owner','email':'owner@example.test','role':'OWNER'}))"
+    ], {cwd:apiRoot, env, encoding:"utf8"}).trim();
+    assert.ok(token.includes(".") && ownerToken.includes("."), "synthetic user and owner sessions issued");
 
     browser = await chromium.launch({headless:true});
     const context = await browser.newContext();
@@ -110,6 +114,35 @@ function waitForServer(processHandle) {
     const auditResult = await page.locator(".function-result").innerText();
     assert.match(auditResult,/audits/);
     assert.match(auditResult,/persisted/);
+
+    await page.locator("#search").fill("api.management");
+    await page.locator(".package-card").filter({hasText:"API Management"}).click();
+    await page.locator('.function-row:has(code:text-is("api.metadata.read"))').click();
+    await page.getByRole("button", {name:"Run read-only request"}).click();
+    await page.waitForFunction(() => document.querySelector(".function-result")?.textContent.includes("HTTP 403"));
+    assert.match(await page.locator(".function-result").innerText(),/HTTP 403/);
+
+    const ownerContext = await browser.newContext();
+    await ownerContext.addCookies([{
+      name:"research_os_session",
+      value:ownerToken,
+      url:baseUrl,
+      httpOnly:true,
+      secure:false,
+      sameSite:"Lax"
+    }]);
+    const ownerPage = await ownerContext.newPage();
+    ownerPage.on("pageerror", error => pageErrors.push(error.message));
+    await ownerPage.goto(baseUrl + "/packages", {waitUntil:"networkidle"});
+    await ownerPage.locator("#search").fill("api.management");
+    await ownerPage.locator(".package-card").filter({hasText:"API Management"}).click();
+    await ownerPage.locator('.function-row:has(code:text-is("api.metadata.read"))').click();
+    await ownerPage.getByRole("button", {name:"Run read-only request"}).click();
+    await ownerPage.waitForFunction(() => document.querySelector(".function-result")?.textContent.includes("HTTP 200"));
+    const apiMetadata = await ownerPage.locator(".function-result").innerText();
+    assert.match(apiMetadata,/items/);
+    assert.doesNotMatch(apiMetadata,/api_key|secret|credential/i);
+    await ownerContext.close();
 
     const publicContext = await browser.newContext();
     const publicPage = await publicContext.newPage();
