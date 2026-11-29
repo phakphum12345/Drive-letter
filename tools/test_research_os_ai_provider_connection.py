@@ -10,10 +10,10 @@ class AIProviderConnectionTests(unittest.TestCase):
   self.assertFalse(item.secret_exposed)
   self.assertFalse(item.api_fallback_available)
 
- def test_gemini_connected_when_secret_and_model_exist(self):
+ def test_gemini_configured_when_secret_and_model_exist(self):
   with patch.dict(os.environ,{"RESEARCH_OS_GEMINI_API_KEY":"secret","RESEARCH_OS_GEMINI_MODEL":"gemini-test"},clear=True):
    item=_configured("gemini")
-  self.assertEqual(item.state,"CONNECTED")
+  self.assertEqual(item.state,"CONFIGURED")
   self.assertFalse(item.secret_exposed)
 
  def test_gemini_accepts_render_secret_alias(self):
