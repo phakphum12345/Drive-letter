@@ -85,9 +85,10 @@ class FriendRuntime:
         skills = install_builtin_skills(SkillRegistry())
         tools = install_builtin_tools(ToolRegistry())
         providers = ProviderRouter()
-        # The selected environment provider is the only default route. In
-        # particular, production Gemini/Ollama failures must never fall through
-        # to MockProvider and be presented as a real AI completion.
+        # The selected environment provider remains primary. A Gemini
+        # secondary is registered only when the deployment explicitly enables
+        # it; ProviderRouter still requires per-request user consent to use it.
+        # No production failure can fall through to MockProvider.
         providers.register(build_environment_provider())
         cloud_fallback = build_cloud_fallback_provider()
         if cloud_fallback is not None:
