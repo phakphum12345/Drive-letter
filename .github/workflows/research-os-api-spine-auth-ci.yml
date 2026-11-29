@@ -19,7 +19,6 @@ on:
       - "owner_special/flutter_app/**"
       - "scripts/start-research-os-local.ps1"
       - "scripts/configure-research-os-tailscale-serve.ps1"
-      - "apps/research_os_web/**"
       - "docs/RESEARCH_OS_WEB_CONNECTIVITY.md"
       - ".github/workflows/research-os-api-spine-auth-ci.yml"
 
