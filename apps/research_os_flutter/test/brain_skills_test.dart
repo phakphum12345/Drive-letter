@@ -4,19 +4,19 @@ import 'package:research_os_flutter/src/api/research_os_api_client.dart';
 import 'package:research_os_flutter/src/features/brain_skills/brain_skills_page.dart';
 
 class _BrainTestClient extends ResearchOSApiClient {
-  _BrainTestClient({this.denyRuntimeStatus = false})
+  _BrainTestClient({this.deniedStatusCode = 403})
       : super(
           baseUrl: 'http://127.0.0.1:8787',
         );
 
-  final bool denyRuntimeStatus;
+  final int deniedStatusCode;
 
   @override
   Future<Map<String, dynamic>> getFriendArchitecture() async {
-    if (denyRuntimeStatus) {
+    if (deniedStatusCode != 200) {
       throw const ResearchOSApiException(
-        'Research OS API error 403: owner_required',
-        statusCode: 403,
+        'Research OS API error $deniedStatusCode: ${deniedStatusCode == 403 ? 'owner_required' : 'authentication_required'}',
+        statusCode: deniedStatusCode,
       );
     }
     return <String, dynamic>{
@@ -73,7 +73,7 @@ void main() {
     await tester.pumpWidget(
       MaterialApp(
         home: BrainSkillsPage(
-          apiClient: _BrainTestClient(denyRuntimeStatus: true),
+          apiClient: _BrainTestClient(deniedStatusCode: 403),
         ),
       ),
     );
@@ -83,6 +83,23 @@ void main() {
     expect(find.text('Unavailable'), findsNWidgets(3));
     expect(find.text('Permission denied'), findsOneWidget);
     expect(find.textContaining('owner_required'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('Brain Skills page asks unauthenticated users to sign in', (tester) async {
+    await tester.pumpWidget(
+      MaterialApp(
+        home: BrainSkillsPage(
+          apiClient: _BrainTestClient(deniedStatusCode: 401),
+        ),
+      ),
+    );
+
+    await tester.pumpAndSettle();
+
+    expect(find.text('Unavailable'), findsNWidgets(3));
+    expect(find.text('Sign in required'), findsOneWidget);
+    expect(find.textContaining('authentication_required'), findsOneWidget);
     expect(tester.takeException(), isNull);
   });
 }
