@@ -303,11 +303,13 @@
         "queue.lease.renew",
         "queue.retry",
         "queue.dead_letter",
-        "queue.recover"
+        "queue.recover",
+        "job.lease.recover"
       ],
       "gaps": [
         "cross-runtime durable dispatch",
         "bounded retry/dead-letter integration",
+        "expired leases are now explicitly failed and audited; automatic replay is intentionally withheld pending a verified idempotency/checkpoint retry contract",
         "restart and duplicate-delivery E2E"
       ],
       "tests": [
