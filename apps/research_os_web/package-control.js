@@ -62,7 +62,7 @@
     panel.append(node("h2","",functionId));
     panel.append(node("code","package-id",item.id));
     panel.append(node("p","muted","Package: "+item.name));
-    panel.append(node("div","readonly","NOT EXECUTABLE — ยังไม่เปิดคำสั่ง Execute หรือ mutation"));
+    panel.append(node("div","readonly","READ-ONLY REQUESTS ONLY — อนุญาตเฉพาะ GET ที่ผูก allowlist; mutation ถูกปิด"));
     const binding = (item.function_bindings || []).find(entry => entry.function_id === functionId);
     const fields = binding ? [
       ["Function status",binding.status],
@@ -159,27 +159,41 @@
   async function runReadOnlyFunction(functionId,jobInput,button,output) {
     const buildPath = READ_ONLY_EXECUTORS[functionId];
     if (typeof buildPath !== "function") return;
-    const path = buildPath(jobInput ? jobInput.value.trim() : undefined);
-    if (!path || !path.startsWith("/api/v1/") || path.includes("..")) {
-      output.textContent = "กรุณาระบุ Job ID ที่ถูกต้อง";
+    const jobId = jobInput ? jobInput.value.trim() : undefined;
+    if (jobInput && !/^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$/.test(jobId || "")) {
+      output.textContent = "Job ID ต้องเป็นตัวอักษร ตัวเลข จุด ขีดกลาง หรือ underscore เท่านั้น";
+      return;
+    }
+    const path = buildPath(jobId);
+    if (!path || !/^\/api\/v1\/(jobs|agents)(\/|\?)/.test(path) || path.includes("..")) {
+      output.textContent = "คำขออยู่นอก allowlist";
       return;
     }
     button.disabled = true;
     button.textContent = "กำลังเรียก API…";
     output.textContent = "กำลังอ่านข้อมูลจาก API";
+    const controller = typeof AbortController === "function" ? new AbortController() : null;
+    const timeout = controller ? setTimeout(() => controller.abort(),15000) : null;
     try {
       const response = await fetch(path,{
         method:"GET",
         credentials:"same-origin",
-        headers:{"Accept":"application/json"}
+        cache:"no-store",
+        headers:{"Accept":"application/json"},
+        ...(controller ? {signal:controller.signal} : {})
       });
+      const contentType = response.headers.get("content-type") || "";
+      if (!contentType.toLowerCase().includes("application/json")) {
+        throw new Error("API did not return JSON (HTTP " + response.status + ")");
+      }
       const payload = await response.json();
       const safePayload = JSON.stringify(payload,(key,value) =>
         /token|secret|credential|password|authorization/i.test(key) ? "[REDACTED]" : value,2);
       output.textContent = "HTTP " + response.status + "\n" + safePayload.slice(0,12000);
     } catch (error) {
-      output.textContent = "API request failed: " + safe(error && error.message);
+      output.textContent = "API request failed: " + safe(error && error.name === "AbortError" ? "request timed out after 15 seconds" : error && error.message);
     } finally {
+      if (timeout !== null) clearTimeout(timeout);
       button.disabled = false;
       button.textContent = "Run read-only request";
     }
