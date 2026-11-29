@@ -120,6 +120,11 @@
       confirmButton.disabled = true;
       const output = node("pre","function-result","ยังไม่ได้ตรวจสอบ Lease");
       let previewState = null;
+      jobInput.addEventListener("input",() => {
+        previewState = null;
+        confirmButton.disabled = true;
+        output.textContent = "Job ID เปลี่ยนแล้ว กรุณา Preview ใหม่ก่อนยืนยัน";
+      });
       previewButton.addEventListener("click",() => previewLeaseRecovery(jobInput,previewButton,confirmButton,output,value => { previewState = value; }));
       confirmButton.addEventListener("click",() => confirmLeaseRecovery(previewState,confirmButton,output,() => {
         previewState = null;
@@ -261,6 +266,11 @@
       if (!contentType.toLowerCase().includes("application/json")) throw new Error("API did not return JSON (HTTP " + response.status + ")");
       const payload = await response.json();
       if (!response.ok) throw new Error("HTTP " + response.status + ": " + safe(payload.error || "preview failed"));
+      if (input.value.trim() !== jobId) {
+        setPreview(null);
+        output.textContent = "Job ID เปลี่ยนระหว่าง Preview กรุณาตรวจสอบรายการใหม่";
+        return;
+      }
       const preview = payload && payload.preview;
       if (!preview || preview.job_id !== jobId || preview.eligible !== true ||
           !/^[a-f0-9]{64}$/.test(preview.lease_fingerprint || "")) {
