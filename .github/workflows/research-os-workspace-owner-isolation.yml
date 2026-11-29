@@ -1,4 +1,4 @@
-name: Research OS Workspace Owner Isolation
+name: Research OS Workspace and Orchestration Owner Isolation
 
 on:
   push:
@@ -7,7 +7,12 @@ on:
       - "tools/research_curator/workspace_engine.py"
       - "tools/research_curator/test_workspace_engine.py"
       - "tools/research_os_api/v2_server.py"
+      - "tools/research_os_api/agent_orchestrator.py"
+      - "tools/research_os_api/agent_server.py"
       - "tools/research_os_api/test_v2_server.py"
+      - "tools/research_os_api/test_agent_orchestrator.py"
+      - "tools/research_os_api/test_agent_orchestrator_persistence.py"
+      - "tools/research_os_api/test_agent_server.py"
       - "apps/research_os_web/package-control.js"
       - "tools/research_os_api/test_package_control_browser.js"
       - "tools/research_os_api/test_package_control_http.py"
@@ -47,7 +52,7 @@ concurrency:
 
 jobs:
   workspace-owner-isolation:
-    name: Workspace owner isolation and record-key regression
+    name: Workspace and orchestration owner isolation regression
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
@@ -63,6 +68,13 @@ jobs:
         env:
           PYTHONPATH: tools/research_curator
         run: python -m unittest discover -s tools/research_curator -p "test_workspace_engine.py" -v
+      - name: Test orchestration lifecycle owner scope and legacy migration
+        env:
+          PYTHONPATH: tools/research_os_api:tools/research_curator:.
+        run: |
+          python -m unittest discover -s tools/research_os_api -p "test_agent_orchestrator.py" -v
+          python -m unittest discover -s tools/research_os_api -p "test_agent_orchestrator_persistence.py" -v
+          python -m unittest discover -s tools/research_os_api -p "test_agent_server.py" -v
       - name: Test V2 HTTP owner isolation and cross-owner denial
         env:
           PYTHONPATH: tools/research_os_api:tools/research_curator:.

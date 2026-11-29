@@ -63,7 +63,7 @@ class DurableOrchestrationTests(unittest.TestCase):
             payload = json.loads(
                 (root / "agents" / "orchestrations.json").read_text(encoding="utf-8")
             )
-            self.assertEqual(payload["schema_version"], 2)
+            self.assertEqual(payload["schema_version"], 3)
 
     def test_audit_timeline_survives_restart_and_history_is_filterable(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
@@ -267,7 +267,7 @@ class DurableOrchestrationTests(unittest.TestCase):
             self.assertEqual(migrated["steps"][0]["max_attempts"], 3)
 
             persisted = json.loads(state_path.read_text(encoding="utf-8"))
-            self.assertEqual(persisted["schema_version"], 2)
+            self.assertEqual(persisted["schema_version"], 3)
             self.assertEqual(persisted["runs"][0]["run_id"], "legacy-run")
             self.assertEqual(persisted["runs"][0]["steps"][0]["step_id"], "research")
 
