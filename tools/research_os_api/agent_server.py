@@ -73,8 +73,16 @@ class AgentResearchOSHandler(ResearchOSHandler):
         path = parsed.path
         query = parse_qs(parsed.query)
 
-        if self._is_protected_path(path) and not self._require_principal():
-            return
+        principal = None
+        if self._is_protected_path(path):
+            principal = self._require_principal()
+            if not principal:
+                return
+        owner_id = str(principal.get("user_id") or "").strip() if principal else ""
+        if path == self._prefix or path.startswith(self._prefix + "/"):
+            if not owner_id:
+                self._send(HTTPStatus.UNAUTHORIZED, {"error": "invalid_session_identity", "detail": "Verified session identity is incomplete."})
+                return
 
         if path == self._agents_prefix:
             agents = REGISTRY.list()
@@ -144,6 +152,7 @@ class AgentResearchOSHandler(ResearchOSHandler):
                     query=self._first_query_value(query, "q"),
                     agent=self._first_query_value(query, "agent"),
                     limit=limit,
+                    owner_id=owner_id,
                 )
                 self._send(
                     HTTPStatus.OK,
@@ -168,7 +177,7 @@ class AgentResearchOSHandler(ResearchOSHandler):
             if len(parts) == 2 and parts[1] == "timeline":
                 run_id = parts[0]
                 try:
-                    events = ORCHESTRATOR.timeline(run_id)
+                    events = ORCHESTRATOR.timeline(run_id, owner_id=owner_id)
                     self._send(HTTPStatus.OK, {"run_id": run_id, "events": events, "count": len(events)})
                 except ValueError as exc:
                     self._send(HTTPStatus.NOT_FOUND, {"error": "orchestration_not_found", "detail": str(exc)})
@@ -179,7 +188,7 @@ class AgentResearchOSHandler(ResearchOSHandler):
                 return
             run_id = parts[0]
             try:
-                self._send(HTTPStatus.OK, {"run": ORCHESTRATOR.get(run_id)})
+                self._send(HTTPStatus.OK, {"run": ORCHESTRATOR.get(run_id, owner_id=owner_id)})
             except ValueError as exc:
                 self._send(HTTPStatus.NOT_FOUND, {"error": "orchestration_not_found", "detail": str(exc)})
             return
@@ -189,8 +198,16 @@ class AgentResearchOSHandler(ResearchOSHandler):
     def do_POST(self) -> None:  # noqa: N802
         path = urlsplit(self.path).path
 
-        if self._is_protected_path(path) and not self._require_principal():
-            return
+        principal = None
+        if self._is_protected_path(path):
+            principal = self._require_principal()
+            if not principal:
+                return
+        owner_id = str(principal.get("user_id") or "").strip() if principal else ""
+        if path == self._prefix or path.startswith(self._prefix + "/"):
+            if not owner_id:
+                self._send(HTTPStatus.UNAUTHORIZED, {"error": "invalid_session_identity", "detail": "Verified session identity is incomplete."})
+                return
 
         if path == self._acl_prefix:
             try:
@@ -243,6 +260,7 @@ class AgentResearchOSHandler(ResearchOSHandler):
                 run = ORCHESTRATOR.create_run(
                     str(body.get("objective", "")),
                     [dict(item) for item in steps if isinstance(item, dict)],
+                    owner_id=owner_id,
                 )
                 if len(run["steps"]) != len(steps):
                     raise ValueError("every step must be an object")
@@ -259,18 +277,24 @@ class AgentResearchOSHandler(ResearchOSHandler):
                 return
             run_id, action = parts
             try:
-                if action in {"execute", "confirm", "retry", "cancel"} and not self._require_owner():
-                    return
+                if action in {"execute", "confirm", "retry", "cancel"}:
+                    principal = self._require_owner()
+                    if not principal:
+                        return
+                    owner_id = str(principal.get("user_id") or "").strip()
+                    if not owner_id:
+                        self._send(HTTPStatus.UNAUTHORIZED, {"error": "invalid_session_identity", "detail": "Verified session identity is incomplete."})
+                        return
                 body = self._read_json()
                 if action == "execute":
-                    run = ORCHESTRATOR.execute(run_id, confirmed=bool(body.get("confirmed", False)))
+                    run = ORCHESTRATOR.execute(run_id, confirmed=bool(body.get("confirmed", False)), owner_id=owner_id)
                 elif action == "confirm":
-                    run = ORCHESTRATOR.confirm(run_id)
+                    run = ORCHESTRATOR.confirm(run_id, owner_id=owner_id)
                 elif action == "retry":
                     step_id = body.get("step_id")
-                    run = ORCHESTRATOR.retry(run_id, step_id=str(step_id).strip() if step_id else None)
+                    run = ORCHESTRATOR.retry(run_id, step_id=str(step_id).strip() if step_id else None, owner_id=owner_id)
                 else:
-                    run = ORCHESTRATOR.cancel(run_id)
+                    run = ORCHESTRATOR.cancel(run_id, owner_id=owner_id)
                 self._send(HTTPStatus.OK, {"run": run})
             except ValueError as exc:
                 message = str(exc)

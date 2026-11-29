@@ -117,6 +117,60 @@ class AgentOrchestratorTests(unittest.TestCase):
         self.assertEqual(result["steps"][1]["error"], "dependency failed or cancelled")
         self.assertEqual(runtime.calls, ["fail first"])
 
+    def test_owner_scope_and_legacy_unowned_runs_fail_closed(self) -> None:
+        import json
+        from pathlib import Path
+
+        with tempfile.TemporaryDirectory() as tmp:
+            storage = Path(tmp) / "orchestrations.json"
+            storage.parent.mkdir(parents=True, exist_ok=True)
+            storage.write_text(
+                json.dumps({
+                    "schema_version": 2,
+                    "runs": [{
+                        "run_id": "legacy-unowned",
+                        "objective": "legacy private workflow",
+                        "steps": [],
+                        "status": "completed",
+                    }],
+                }),
+                encoding="utf-8",
+            )
+            runtime = AgentTaskQueue(
+                event_bus=AgentEventBus(),
+                context_store=SharedContextStore(tmp),
+            )
+            orchestrator = AgentOrchestrator(runtime=runtime, storage_path=storage)
+            first = orchestrator.create_run(
+                "owner one workflow",
+                [{"step_id": "one", "objective": "private one"}],
+                owner_id="owner-one",
+            )
+            second = orchestrator.create_run(
+                "owner two workflow",
+                [{"step_id": "two", "objective": "private two"}],
+                owner_id="owner-two",
+            )
+
+            self.assertEqual(
+                [item["run_id"] for item in orchestrator.list(owner_id="owner-one")],
+                [first["run_id"]],
+            )
+            self.assertEqual(
+                [item["run_id"] for item in orchestrator.list(owner_id="owner-two")],
+                [second["run_id"]],
+            )
+            for run_id in (second["run_id"], "legacy-unowned"):
+                with self.assertRaisesRegex(ValueError, "unknown orchestration run"):
+                    orchestrator.get(run_id, owner_id="owner-one")
+            self.assertEqual(orchestrator.get(first["run_id"], owner_id="owner-one")["owner_id"], "owner-one")
+
+            reloaded = AgentOrchestrator(runtime=runtime, storage_path=storage)
+            self.assertEqual(len(reloaded.list(owner_id="owner-one")), 1)
+            self.assertEqual(len(reloaded.list(owner_id="owner-two")), 1)
+            with self.assertRaisesRegex(ValueError, "unknown orchestration run"):
+                reloaded.get("legacy-unowned", owner_id="owner-one")
+
     def test_rejects_duplicate_and_missing_dependencies(self) -> None:
         orchestrator = self._orchestrator()
         with self.assertRaises(ValueError):

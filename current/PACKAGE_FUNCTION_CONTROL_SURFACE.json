@@ -322,12 +322,14 @@
         "workflow.timeline"
       ],
       "gaps": [
-        "non-owner and owner full lifecycle E2E",
         "idempotency/recovery evidence",
         "per-step permission and executor map"
       ],
       "tests": [
-        "apps/research_os_flutter/test/agent_center_test.dart"
+        "apps/research_os_flutter/test/agent_center_test.dart",
+        "tools/research_os_api/test_agent_orchestrator.py::test_owner_scope_and_legacy_unowned_runs_fail_closed",
+        "tools/research_os_api/test_agent_server.py::test_orchestration_reads_and_actions_are_owner_scoped",
+        "tools/research_os_api/test_v2_server.py::test_v2_orchestration_reads_and_actions_are_owner_scoped"
       ],
       "risk": "CRITICAL"
     },

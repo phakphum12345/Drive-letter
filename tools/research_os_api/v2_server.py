@@ -79,7 +79,7 @@ class V2ResearchOSHandler(AgentResearchOSHandler):
             return
 
         if parsed.path == "/v2/orchestrations":
-            self._send_v2_orchestration_page(parsed.query)
+            self._send_v2_orchestration_page(parsed.query, owner_id)
             return
 
         if parsed.path == "/v2/workspaces":
@@ -310,7 +310,7 @@ class V2ResearchOSHandler(AgentResearchOSHandler):
                 {"error": "workspace_index_unavailable", "detail": str(exc)},
             )
 
-    def _send_v2_orchestration_page(self, raw_query: str) -> None:
+    def _send_v2_orchestration_page(self, raw_query: str, owner_id: str) -> None:
         try:
             query = parse_qs(raw_query)
             page_size = int(self._first(query, "page_size") or "50")
@@ -322,6 +322,7 @@ class V2ResearchOSHandler(AgentResearchOSHandler):
                 query=self._first(query, "q"),
                 agent=self._first(query, "agent"),
                 limit=200,
+                owner_id=owner_id,
             )
             items = all_runs[offset : offset + page_size]
             next_offset = offset + len(items)

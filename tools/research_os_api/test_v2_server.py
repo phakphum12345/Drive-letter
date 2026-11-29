@@ -260,6 +260,38 @@ class V2CompatibilityTests(unittest.TestCase):
             self.assertEqual(hidden_legacy["error"]["code"], "workspace_not_found")
 
 
+    def test_v2_orchestration_reads_and_actions_are_owner_scoped(self) -> None:
+        run_id = self.create_run(321)
+
+        status, mine = self.request("/v2/orchestrations")
+        self.assertEqual(status, 200)
+        self.assertEqual([item["run_id"] for item in mine["items"]], [run_id])
+
+        status, other = self.request("/v2/orchestrations", session=self.other_session)
+        self.assertEqual(status, 200)
+        self.assertEqual(other["items"], [])
+
+        for path in (
+            f"/v2/orchestrations/{run_id}",
+            f"/v2/orchestrations/{run_id}/timeline",
+        ):
+            status, hidden = self.request(path, session=self.other_session)
+            self.assertEqual(status, 404)
+            self.assertEqual(hidden["error"]["code"], "orchestration_not_found")
+
+        status, denied = self.request(
+            f"/v2/orchestrations/{run_id}/execute",
+            method="POST",
+            body={},
+            session=self.other_session,
+        )
+        self.assertEqual(status, 404)
+        self.assertEqual(denied["error"]["code"], "orchestration_error")
+
+        status, own = self.request(f"/v2/orchestrations/{run_id}")
+        self.assertEqual(status, 200)
+        self.assertEqual(own["run"]["owner_id"], "v2-test-owner")
+
     def test_v2_workspace_and_orchestration_reads_require_authenticated_session(self) -> None:
         self.create_run(99)
         engine = WorkspaceKnowledgeEngine(self.temp.name)

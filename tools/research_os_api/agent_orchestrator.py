@@ -51,6 +51,7 @@ class OrchestrationRun:
     run_id: str
     objective: str
     steps: list[DelegatedStep]
+    owner_id: str | None = None
     status: str = "planned"
     created_at: float = field(default_factory=time.time)
     updated_at: float = field(default_factory=time.time)
@@ -81,7 +82,13 @@ class AgentOrchestrator:
             return None
         return Path(data_dir) / "agents" / "orchestrations.json"
 
-    def create_run(self, objective: str, steps: list[dict[str, Any]]) -> dict[str, Any]:
+    def create_run(
+        self,
+        objective: str,
+        steps: list[dict[str, Any]],
+        *,
+        owner_id: str | None = None,
+    ) -> dict[str, Any]:
         objective = objective.strip()
         if not objective:
             raise ValueError("objective is required")
@@ -118,7 +125,10 @@ class AgentOrchestrator:
             if missing:
                 raise ValueError(f"unknown dependencies for {step.step_id}: {', '.join(missing)}")
 
-        run = OrchestrationRun(str(uuid.uuid4()), objective, delegated)
+        normalized_owner = str(owner_id or "").strip() or None
+        run = OrchestrationRun(
+            str(uuid.uuid4()), objective, delegated, owner_id=normalized_owner
+        )
         self._runs[run.run_id] = run
         self._record_event(
             run,
@@ -128,8 +138,14 @@ class AgentOrchestrator:
         self._persist()
         return self._payload(run)
 
-    def execute(self, run_id: str, confirmed: bool = False) -> dict[str, Any]:
-        run = self._require(run_id)
+    def execute(
+        self,
+        run_id: str,
+        confirmed: bool = False,
+        *,
+        owner_id: str | None = None,
+    ) -> dict[str, Any]:
+        run = self._require(run_id, owner_id=owner_id)
         if run.status == "cancelled":
             raise ValueError("orchestration run is cancelled")
 
@@ -243,8 +259,8 @@ class AgentOrchestrator:
         self._persist()
         return self._payload(run)
 
-    def confirm(self, run_id: str) -> dict[str, Any]:
-        run = self._require(run_id)
+    def confirm(self, run_id: str, *, owner_id: str | None = None) -> dict[str, Any]:
+        run = self._require(run_id, owner_id=owner_id)
         if run.status == "cancelled":
             raise ValueError("orchestration run is cancelled")
         self._record_event(run, "run.confirmation_received")
@@ -298,10 +314,16 @@ class AgentOrchestrator:
                 },
             )
             self._persist()
-        return self.execute(run_id, confirmed=True)
+        return self.execute(run_id, confirmed=True, owner_id=owner_id)
 
-    def retry(self, run_id: str, step_id: str | None = None) -> dict[str, Any]:
-        run = self._require(run_id)
+    def retry(
+        self,
+        run_id: str,
+        step_id: str | None = None,
+        *,
+        owner_id: str | None = None,
+    ) -> dict[str, Any]:
+        run = self._require(run_id, owner_id=owner_id)
         if run.status == "cancelled":
             raise ValueError("orchestration run is cancelled")
 
@@ -347,10 +369,10 @@ class AgentOrchestrator:
 
         run.status = "planned"
         self._persist()
-        return self.execute(run_id)
+        return self.execute(run_id, owner_id=owner_id)
 
-    def cancel(self, run_id: str) -> dict[str, Any]:
-        run = self._require(run_id)
+    def cancel(self, run_id: str, *, owner_id: str | None = None) -> dict[str, Any]:
+        run = self._require(run_id, owner_id=owner_id)
         if run.status == "cancelled":
             return self._payload(run)
         if run.status in {"completed", "failed"}:
@@ -376,11 +398,11 @@ class AgentOrchestrator:
         self._persist()
         return self._payload(run)
 
-    def get(self, run_id: str) -> dict[str, Any]:
-        return self._payload(self._require(run_id))
+    def get(self, run_id: str, *, owner_id: str | None = None) -> dict[str, Any]:
+        return self._payload(self._require(run_id, owner_id=owner_id))
 
-    def timeline(self, run_id: str) -> list[dict[str, Any]]:
-        run = self._require(run_id)
+    def timeline(self, run_id: str, *, owner_id: str | None = None) -> list[dict[str, Any]]:
+        run = self._require(run_id, owner_id=owner_id)
         return [asdict(event) for event in sorted(run.events, key=lambda item: item.timestamp)]
 
     def list(
@@ -390,6 +412,7 @@ class AgentOrchestrator:
         query: str | None = None,
         agent: str | None = None,
         limit: int | None = None,
+        owner_id: str | None = None,
     ) -> list[dict[str, Any]]:
         if limit is not None and (limit < 1 or limit > _MAX_HISTORY_LIMIT):
             raise ValueError(f"limit must be between 1 and {_MAX_HISTORY_LIMIT}")
@@ -402,7 +425,10 @@ class AgentOrchestrator:
             self._runs.values(), key=lambda item: item.created_at, reverse=True
         )
         filtered: list[OrchestrationRun] = []
+        normalized_owner = str(owner_id or "").strip() if owner_id is not None else None
         for run in runs:
+            if normalized_owner is not None and run.owner_id != normalized_owner:
+                continue
             if normalized_status and run.status.casefold() != normalized_status:
                 continue
             if normalized_agent and not any(
@@ -497,6 +523,7 @@ class AgentOrchestrator:
                 run_id=str(item.get("run_id") or ""),
                 objective=str(item.get("objective") or ""),
                 steps=steps,
+                owner_id=str(item.get("owner_id") or "").strip() or None,
                 status=str(item.get("status") or "planned"),
                 created_at=float(item.get("created_at") or time.time()),
                 updated_at=float(item.get("updated_at") or time.time()),
@@ -525,7 +552,7 @@ class AgentOrchestrator:
             return
         self.storage_path.parent.mkdir(parents=True, exist_ok=True)
         payload = {
-            "schema_version": 2,
+            "schema_version": 3,
             "updated_at": time.time(),
             "runs": [
                 self._payload(run)
@@ -558,11 +585,21 @@ class AgentOrchestrator:
         )
         run.updated_at = time.time()
 
-    def _require(self, run_id: str) -> OrchestrationRun:
+    def _require(
+        self,
+        run_id: str,
+        *,
+        owner_id: str | None = None,
+    ) -> OrchestrationRun:
         try:
-            return self._runs[run_id]
+            run = self._runs[run_id]
         except KeyError as exc:
             raise ValueError(f"unknown orchestration run: {run_id}") from exc
+        normalized_owner = str(owner_id or "").strip() if owner_id is not None else None
+        if normalized_owner is not None and run.owner_id != normalized_owner:
+            # Do not disclose whether another principal owns this run.
+            raise ValueError(f"unknown orchestration run: {run_id}")
+        return run
 
     @staticmethod
     def _step(run: OrchestrationRun, step_id: str) -> DelegatedStep:
