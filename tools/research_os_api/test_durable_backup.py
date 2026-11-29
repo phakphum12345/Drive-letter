@@ -74,6 +74,44 @@ class DurableBackupTests(unittest.TestCase):
             restore_backup(self.archive, destination, apply=True)
         self.assertEqual((destination / "keep.txt").read_text(encoding="utf-8"), "keep")
 
+    def _rewrite_manifest(self, name, mutate):
+        build_backup(self.source, self.archive)
+        malformed = self.root / name
+        with zipfile.ZipFile(self.archive) as src, zipfile.ZipFile(malformed, "w") as dst:
+            manifest = json.loads(src.read("research-os-backup-manifest.json"))
+            mutate(manifest)
+            dst.writestr("research-os-backup-manifest.json", json.dumps(manifest))
+            for entry in src.namelist():
+                if entry != "research-os-backup-manifest.json":
+                    dst.writestr(entry, src.read(entry))
+        return malformed
+
+    def test_manifest_rejects_non_object_root(self):
+        build_backup(self.source, self.archive)
+        malformed = self.root / "root-list.zip"
+        with zipfile.ZipFile(self.archive) as src, zipfile.ZipFile(malformed, "w") as dst:
+            dst.writestr("research-os-backup-manifest.json", "[]")
+            for entry in src.namelist():
+                if entry != "research-os-backup-manifest.json":
+                    dst.writestr(entry, src.read(entry))
+        with self.assertRaisesRegex(BackupError, "must be a JSON object"):
+            verify_backup(malformed)
+
+    def test_manifest_rejects_non_object_file_entry(self):
+        malformed = self._rewrite_manifest("entry-list.zip", lambda value: value["files"].__setitem__(0, "state.db"))
+        with self.assertRaisesRegex(BackupError, "file entry must be an object"):
+            verify_backup(malformed)
+
+    def test_manifest_rejects_invalid_checksum_metadata(self):
+        malformed = self._rewrite_manifest("bad-checksum.zip", lambda value: value["files"][0].update({"sha256": "not-a-digest"}))
+        with self.assertRaisesRegex(BackupError, "checksum is invalid"):
+            verify_backup(malformed)
+
+    def test_manifest_rejects_invalid_size_metadata(self):
+        malformed = self._rewrite_manifest("bad-size.zip", lambda value: value["files"][0].update({"size": True}))
+        with self.assertRaisesRegex(BackupError, "file size is invalid"):
+            verify_backup(malformed)
+
     def test_manifest_rejects_path_traversal(self):
         build_backup(self.source, self.archive)
         unsafe = self.root / "unsafe.zip"
