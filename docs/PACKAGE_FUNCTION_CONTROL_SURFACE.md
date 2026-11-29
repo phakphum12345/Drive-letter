@@ -47,7 +47,7 @@ A button is not an executor. Navigation, local simulation toggles, static cards,
 | Plugin Marketplace | Missing | MISSING_EXECUTOR | Manifest, install lifecycle, scoped permissions, secret and audit stores |
 | API Management | Existing / partial | Partial | Runtime usage ledger, durable persistence, credential recovery |
 | Storage / Backup / Recovery | Backend only | Partial | PostgreSQL integration, durable volume, encryption policy, measured RPO/RTO |
-| Worker Queue / Dispatch | No user page | Partial | Cross-runtime dispatch, DLQ/retry and restart recovery |
+| Worker Queue / Dispatch | No user page | Partial | Explicit expired-lease failure/audit exists; automatic retry is withheld until idempotency/checkpoint safety is proven; cross-runtime dispatch, DLQ and restart recovery remain open |
 | Local Runtime / Cloud Fallback | Partial | Partial | Local-first proof, explicit consent and no-duplicate recovery |
 | Windows Installer / Service | Operations only | Partial | Disposable VM install/upgrade/rollback/uninstall and signature evidence |
 | Evidence / Audit | Existing / partial | Partial | Unified provenance, atomicity and retention |
