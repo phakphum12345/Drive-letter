@@ -100,7 +100,7 @@ class WorkspaceKnowledgeEngineTests(unittest.TestCase):
 
             export_path = engine.export_workspace("portable", root / "portable.json")
             payload = json.loads(export_path.read_text(encoding="utf-8"))
-            self.assertEqual(payload["schema_version"], 1)
+            self.assertEqual(payload["schema_version"], 2)
 
             imported = WorkspaceKnowledgeEngine(root / "target")
             result = imported.import_workspace(export_path)
@@ -110,6 +110,55 @@ class WorkspaceKnowledgeEngineTests(unittest.TestCase):
             source = next(item for item in matches if item["record_id"] == "schedule-a")
             self.assertEqual(source["provenance"]["source_path"], "drive/schedule.xlsx")
             self.assertEqual(source["provenance"]["evidence"], ["row:12"])
+
+
+    def test_record_ids_are_scoped_to_workspace_and_survive_restart(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            engine = WorkspaceKnowledgeEngine(tmp)
+            engine.create_workspace("Alpha", workspace_id="alpha", owner_id="owner-a")
+            engine.create_workspace("Beta", workspace_id="beta", owner_id="owner-b")
+            for workspace_id, content in (
+                ("alpha", "alpha private knowledge"),
+                ("beta", "beta private knowledge"),
+            ):
+                engine.upsert_record(
+                    workspace_id,
+                    kind="document",
+                    title=workspace_id,
+                    content=content,
+                    provenance=Provenance(source_type="document", source_id="same-source"),
+                    record_id="same-record-id",
+                )
+
+            self.assertEqual(len(engine.search("alpha", "private", owner_id="owner-a")), 1)
+            self.assertEqual(len(engine.search("beta", "private", owner_id="owner-b")), 1)
+            self.assertEqual(engine.list_workspaces(owner_id="owner-a")[0]["workspace_id"], "alpha")
+            self.assertEqual(engine.list_workspaces(owner_id="owner-b")[0]["workspace_id"], "beta")
+            with self.assertRaisesRegex(ValueError, "unknown workspace"):
+                engine.search("beta", "private", owner_id="owner-a")
+
+            restarted = WorkspaceKnowledgeEngine(tmp)
+            alpha = restarted.search("alpha", "private", owner_id="owner-a")
+            beta = restarted.search("beta", "private", owner_id="owner-b")
+            self.assertEqual(alpha[0]["content"], "alpha private knowledge")
+            self.assertEqual(beta[0]["content"], "beta private knowledge")
+
+    def test_legacy_unowned_workspace_is_not_visible_in_owner_scoped_listing(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp) / "workspaces"
+            root.mkdir()
+            (root / "workspace-index.json").write_text(
+                json.dumps({
+                    "schema_version": 1,
+                    "workspaces": [{"workspace_id": "legacy", "name": "Legacy"}],
+                    "records": [],
+                }),
+                encoding="utf-8",
+            )
+            engine = WorkspaceKnowledgeEngine(tmp)
+            self.assertEqual(engine.list_workspaces(owner_id="owner-a"), [])
+            with self.assertRaisesRegex(ValueError, "unknown workspace"):
+                engine.get_workspace("legacy", owner_id="owner-a")
 
 
 if __name__ == "__main__":
