@@ -79,3 +79,14 @@ No production database or volume provisioning, no paid infrastructure, no produc
 - Extended `tools/research_os_api/test_package_control_browser.js` to assert that changing the Job ID invalidates the previous preview and that a stale confirmation cannot issue a POST. The harness now models disabled buttons and input events.
 - CI for the exact follow-up commit is running: V3.5 Master Final Gate #46251596386 and API/Auth #46251596392. Do not mark this change PASS until both required workflows and their relevant jobs complete successfully.
 - This is a safety hardening of the UI workflow only. E2E-024 remains UNKNOWN until a single Chromium journey confirms the mutation against the real isolated backend; source/API tests and intercepted browser requests are not equivalent to that integrated journey.
+
+
+## Verified integrated browser recovery and Owner RBAC (2026-11-29)
+
+- API/Auth workflow #46251596392 tested code SHA `efd626c5717a3916b55525e66e8b5dcef67bbbc5`.
+- Package Control Chromium job #141310829875 completed successfully; log explicitly reports `Package Control Playwright browser E2E: PASS`.
+- The browser journey created a synthetic USER session and an isolated temporary SQLite store, seeded an expired lease for a synthetic job, obtained the owner-scoped preview through the UI, confirmed the exact fingerprint-bound POST once, verified the persisted job is `FAILED` with lease fields cleared and recovery state `MANUAL_REVIEW_REQUIRED`, then replayed the same fingerprint and received HTTP 409.
+- The same browser job verified API Management Function Inspector returns HTTP 403 for a synthetic USER and HTTP 200 for a synthetic OWNER, with no API key/secret material in the response.
+- E2E-024 and E2E-025 are now PASS for that exact SHA and isolated Chromium environment. This does not establish production/staging behavior.
+- Windows dynamic endpoint launcher syntax and Python API/OTP contract tests also passed in run #46251596392. Owner Special Flutter analyze/tests were still in progress at the last poll; the overall workflow must not be labeled green until that job completes.
+- V3.5 Master Final Gate run #46251596386 was cancelled after a newer branch update; a fresh final-gate result is still required for the current branch head.
