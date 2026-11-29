@@ -195,7 +195,7 @@
       return;
     }
     const path = buildPath(jobId);
-    if (!path || !/^\/api\/v1\/(jobs|agents)(\/|\?)/.test(path) || path.includes("..")) {
+    if (!path || (!/^\/api\/v1\/(jobs|agents)(\/|\?)/.test(path) && path !== "/v1/providers") || path.includes("..")) {
       output.textContent = "คำขออยู่นอก allowlist";
       return;
     }
