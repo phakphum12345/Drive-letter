@@ -143,7 +143,7 @@ class PackageControlHttpTests(unittest.TestCase):
         self.assertIn('path !== "/v1/projects"', script)
         self.assertIn('"health.read": () => "/health"', script)
         self.assertIn('"workspace.list": () => "/v2/workspaces"', script)
-        self.assertIn('"knowledge.search": (workspaceId, query)', script)
+        self.assertIn('"knowledge.search": (_jobId, _status, workspaceId, query)', script)
         self.assertIn('Workspace ID for knowledge search', script)
         self.assertIn('Knowledge search query', script)
         self.assertIn('path === "/v2/workspaces"', script)
