@@ -47,3 +47,31 @@ OAuth tokens, session secrets, API credentials, and Owner Friend data require se
 `tools/research_os_api/legacy_migration.py` defines a deterministic migration record and an adapter protocol. It supports dry-run, stable source identity, payload SHA-256 comparison, per-record idempotency checkpoints, and explicit conflict reporting. Its in-memory sink is test-only. A production PostgreSQL sink must commit the imported row and checkpoint atomically and must be validated against a disposable database before any migration is enabled.
 
 The generic engine is not authorization to migrate any live data. It does not scan the filesystem automatically, infer ownership for unscoped records, move OAuth credentials, or delete legacy sources. Ambiguous owner mapping is a conflict requiring explicit resolution.
+
+## Expanded ownership, classification, retention, and recovery register
+
+The following entries are based on source inspection. A retention period is marked
+`UNDEFINED` where the implementation does not enforce a time-based policy; no
+retention guarantee should be inferred from filesystem or SQLite persistence.
+
+| Store / data | Owner and scope | Classification | Retention enforced in code | Backup / recovery status |
+|---|---|---|---|---|
+| `v3/research_os_v3/queue.py` task queue + outbox | V3 service; task/research identifiers | Operational job payload and execution metadata | No general TTL found in inspected queue contract | SQLite file; lease/outbox recovery exists, but not yet wired into the generic backup runner |
+| `v3/research_os_v3/storage.py` user layout | User + profile under `users/<user>/profiles/<profile>`; legacy root remains | User data, artifacts, logs, evidence, sessions | UNDEFINED | Per-user path boundary exists; volume backup/restart evidence still required |
+| `tools/research_os_api/local_storage.py` | API deployment data root | Mixed user records and application state | UNDEFINED | Defines paths only; durability depends on configured volume |
+| `tools/research_os_api/auth_session.py` revocation markers | Hashed user storage scope; per-session and revoke-all markers | Security-sensitive identity/session metadata | No marker expiry/compaction policy observed | Filesystem-backed; generic backup does not include signing secret; backup/restore lifecycle not yet integrated |
+| `tools/research_os_api/api_key_store.py` | Principal-scoped key records | Credential-derived secret material (digest/fingerprint only) | Expiry/revocation fields are enforced by lifecycle; physical record pruning not established | JSON atomic replacement; raw API keys are not stored; corruption fails closed |
+| `tools/research_os_api/google_oauth.py` | Backend OAuth broker | HIGH: OAuth state, access/refresh tokens, client-secret dependent flow | OAuth state is checked for 10-minute expiry; persisted token lifecycle/cleanup requires separate review | JSON files; explicitly excluded from generic unencrypted backup; encryption/key management and recovery remain BLOCKED |
+| `tools/research_os_api/control_center_audit_store.py` | Authenticated user scope; max 100 snapshots/user | Audit / operational evidence | Bounded to 100 records per user | JSON file; corruption and shape errors fail closed; atomic durability/fsync and backup integration require follow-up |
+| `tools/research_os_api/conversation_store.py` | User-scoped sessions plus legacy collection | User content / potentially sensitive conversation data | No general TTL established by inspected store | JSON atomic replace + fsync; corruption fails closed; generic backup primitive can include configured data root, but deployment restore remains unverified |
+
+### Storage-wide unresolved controls
+
+- **Retention:** most file-backed stores have no enforced TTL or compaction. Do not describe persistence as a retention policy.
+- **Encryption at rest:** generic ZIP backups are integrity-checked, not encrypted. OAuth tokens, session signing secrets, API secrets, and Owner Friend stores remain outside the generic backup guarantee.
+- **Atomicity:** atomic file replacement is implemented in selected stores, not proven uniformly across all JSON writers or across filesystem boundaries.
+- **Volume durability:** a local path or container volume declaration is not evidence that a hosted platform retains data across restart/redeploy. Require a staging restart test.
+- **Recovery ownership:** each future production backup must name a data owner, approved destination, encryption/key owner, retention policy, and restore approver before enabling scheduled backup or restore.
+- **RPO/RTO:** no measured values are available from the current source-only and CI evidence. Record as UNKNOWN until measured on disposable staging infrastructure.
+
+This register intentionally does not modify runtime storage paths or migrate existing user data.
