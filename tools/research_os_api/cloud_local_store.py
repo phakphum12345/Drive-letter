@@ -294,12 +294,17 @@ class CloudLocalStore:
                 (json.dumps(payload, ensure_ascii=False, sort_keys=True), stamp, owner_id, agent_id))
             return payload
 
-    def list_agents(self, owner_id: str) -> list[dict[str, Any]]:
+    def list_agents(
+        self, owner_id: str, limit: int = 50, offset: int = 0
+    ) -> list[dict[str, Any]]:
+        bounded_limit = max(1, min(int(limit), 101))
+        bounded_offset = max(0, min(int(offset), 1_000_000))
         with self._reader() as db:
             rows = self._execute(
                 db,
-                "SELECT payload FROM cloud_local_agents WHERE owner_id=? ORDER BY created_at DESC",
-                (owner_id,),
+                """SELECT payload FROM cloud_local_agents WHERE owner_id=?
+                   ORDER BY created_at DESC, agent_id DESC LIMIT ? OFFSET ?""",
+                (owner_id, bounded_limit, bounded_offset),
             ).fetchall()
             return [self._payload(row) for row in rows]
 
@@ -559,10 +564,16 @@ class CloudLocalStore:
                  json.dumps(payload, ensure_ascii=False, sort_keys=True, separators=(",", ":"))))
             return payload, True
 
-    def list_evidence(self, owner_id: str, job_id: str, limit: int = 100) -> list[dict[str, Any]]:
+    def list_evidence(
+        self, owner_id: str, job_id: str, limit: int = 100, offset: int = 0
+    ) -> list[dict[str, Any]]:
+        bounded_limit = max(1, min(int(limit), 251))
+        bounded_offset = max(0, min(int(offset), 1_000_000))
         with self._reader() as db:
-            rows = self._execute(db, """SELECT payload FROM cloud_local_evidence WHERE owner_id=? AND job_id=?
-                ORDER BY occurred_at LIMIT ?""", (owner_id, job_id, max(1, min(int(limit), 250)))).fetchall()
+            rows = self._execute(db, """SELECT payload FROM cloud_local_evidence
+                WHERE owner_id=? AND job_id=?
+                ORDER BY occurred_at, evidence_id LIMIT ? OFFSET ?""",
+                (owner_id, job_id, bounded_limit, bounded_offset)).fetchall()
             return [self._payload(row) for row in rows]
 
     def append_recovery_audit(self, owner_id: str, payload: dict[str, Any]) -> dict[str, Any]:
