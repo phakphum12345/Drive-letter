@@ -43,7 +43,7 @@ class CloudLocalStoreTests(unittest.TestCase):
         import os
         from unittest.mock import patch
 
-        with patch.dict(os.environ, {"RESEARCH_OS_RUNTIME_MODE": "cloud"}, clear=False):
+        with patch.dict(os.environ, {"RESEARCH_OS_RUNTIME_MODE": "cloud", "RESEARCH_OS_DATABASE_URL": "", "RENDER": ""}, clear=False):
             with self.assertRaisesRegex(RuntimeError, "must point to PostgreSQL"):
                 CloudLocalStore(sqlite_path=Path(self.temp.name) / "cloud.sqlite3")
 
@@ -51,7 +51,7 @@ class CloudLocalStoreTests(unittest.TestCase):
         import os
         from unittest.mock import patch
 
-        with patch.dict(os.environ, {"RESEARCH_OS_RUNTIME_MODE": "local"}, clear=False):
+        with patch.dict(os.environ, {"RESEARCH_OS_RUNTIME_MODE": "local", "RESEARCH_OS_DATABASE_URL": "", "RENDER": ""}, clear=False):
             local = CloudLocalStore(sqlite_path=Path(self.temp.name) / "local.sqlite3")
             self.assertEqual("sqlite", local.backend)
             self.assertTrue(local.check_ready())
