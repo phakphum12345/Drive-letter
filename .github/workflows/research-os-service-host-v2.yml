@@ -12,6 +12,10 @@ on:
       - "tools/research_curator/workspace_engine.py"
       - "owner_special/scripts/run_friend_service.py"
       - "owner_special/research_os_friend/**"
+      - "tools/test_phase_e_unified_windows_distribution.py"
+      - "tools/validate_phase_e_unified_windows_distribution.py"
+      - "tools/research_os_api/test_api_spine_contract.py"
+      - ".github/workflows/research-os-phase-e-unified-windows-distribution.yml"
       - ".github/workflows/research-os-service-host-v2.yml"
   pull_request:
     branches: [main]
@@ -24,6 +28,10 @@ on:
       - "tools/research_curator/workspace_engine.py"
       - "owner_special/scripts/run_friend_service.py"
       - "owner_special/research_os_friend/**"
+      - "tools/test_phase_e_unified_windows_distribution.py"
+      - "tools/validate_phase_e_unified_windows_distribution.py"
+      - "tools/research_os_api/test_api_spine_contract.py"
+      - ".github/workflows/research-os-phase-e-unified-windows-distribution.yml"
       - ".github/workflows/research-os-service-host-v2.yml"
 
 permissions:
@@ -48,6 +56,13 @@ jobs:
           dotnet-version: "8.0.x"
       - name: Install API and Friend service dependencies
         run: python -m pip install -r tools/research_os_api/contract-requirements.txt -r tools/research_os_api/cloud-local-requirements.txt
+      - name: Validate ServiceHost and Phase E entrypoint contracts
+        shell: pwsh
+        run: |
+          python -m unittest tools.test_phase_e_unified_windows_distribution tools.research_os_api.test_api_spine_contract -v
+          if ($LASTEXITCODE -ne 0) { throw "ServiceHost entrypoint contract tests failed." }
+          python tools/validate_phase_e_unified_windows_distribution.py
+          if ($LASTEXITCODE -ne 0) { throw "Phase E distribution validator failed." }
       - name: Publish Windows ServiceHost
         shell: pwsh
         run: |

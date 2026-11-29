@@ -41,7 +41,7 @@ REQUIRED_PACKAGE_PATHS = {
 
 SERVICE_SOURCE = ROOT / "tools" / "research_os_service" / "Program.cs"
 SERVICE_ENTRYPOINT = "render_server.py"
-FORBIDDEN_SERVICE_ENTRYPOINT = "server.py"
+FORBIDDEN_SERVICE_ENTRYPOINT = 'Path.Combine(apiDir, "server.py")'
 
 
 def _read_phase_e_workflow(root: Path) -> str:

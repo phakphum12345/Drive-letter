@@ -144,7 +144,7 @@ class PhaseEUnifiedWindowsDistributionTests(unittest.TestCase):
         ).read_text(encoding="utf-8")
 
         self.assertIn("render_server.py", source)
-        self.assertNotIn("server.py", source)
+        self.assertNotIn('Path.Combine(apiDir, "server.py")', source)
         self.assertIn('startInfo.Environment["PYTHONPATH"]', source)
         self.assertIn('startInfo.Environment["RESEARCH_OS_REPO_ROOT"]', source)
 
