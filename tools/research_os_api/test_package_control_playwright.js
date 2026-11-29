@@ -124,6 +124,15 @@ function waitForServer(processHandle) {
     assert.match(providerCatalog,/gemini/);
     assert.doesNotMatch(providerCatalog,/GEMINI_API_KEY|api_key|credential/i);
 
+    await publicPage.locator("#search").fill("projects.files");
+    await publicPage.locator(".package-card").filter({hasText:"Projects and Files"}).click();
+    await publicPage.locator('.function-row:has(code:text-is("project.read"))').click();
+    await publicPage.getByRole("button", {name:"Run read-only request"}).click();
+    await publicPage.waitForFunction(() => document.querySelector(".function-result")?.textContent.includes("HTTP 200"));
+    const projectCatalog = await publicPage.locator(".function-result").innerText();
+    assert.match(projectCatalog,/projects/);
+    assert.doesNotMatch(projectCatalog,/api_key|credential|password/i);
+
     await publicPage.locator("#search").fill("identity.sessions");
     await publicPage.locator(".package-card").filter({hasText:"Identity and Sessions"}).click();
     await publicPage.locator('.function-row:has(code:text-is("session.status"))').click();
