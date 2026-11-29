@@ -39,7 +39,7 @@ def _safe_relative(raw: str) -> PurePosixPath:
     value = PurePosixPath(raw)
     if value.is_absolute() or not value.parts or any(part in {"", ".", ".."} for part in value.parts):
         raise BackupError(f"unsafe archive path: {raw}")
-    if "\\" in raw or "\x00" in raw:
+    if value.as_posix() != raw or ":" in raw or "\\" in raw or "\x00" in raw:
         raise BackupError(f"unsafe archive path: {raw}")
     return value
 
