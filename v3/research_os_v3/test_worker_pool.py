@@ -1,12 +1,13 @@
 from __future__ import annotations
 
+import sqlite3
 import tempfile
 import time
 import unittest
 from pathlib import Path
 from threading import Lock
 
-from .event_delivery import DurableEventDelivery, EventEnvelope
+from .event_delivery import DurableEventDelivery, EventEnvelope, EventDeliveryOwnershipError
 from .worker_pool import StatelessWorkerPool
 
 class WorkerPoolTests(unittest.TestCase):
@@ -33,6 +34,52 @@ class WorkerPoolTests(unittest.TestCase):
         results = StatelessWorkerPool(self.delivery, concurrency=1, handler=lambda _: (_ for _ in ()).throw(RuntimeError("boom"))).run_once(["d0"])
         self.assertEqual(results[0].status, "failed")
         self.assertEqual(self.delivery.get_delivery("d0").status, "delivering")
+    def test_duplicate_delivery_ids_only_execute_once(self) -> None:
+        seen = []
+        results = StatelessWorkerPool(
+            self.delivery,
+            concurrency=2,
+            handler=lambda delivery: seen.append(delivery.event_id),
+        ).run_once(["d0", "d0"])
+        self.assertCountEqual(["acked", "not_claimed"], [result.status for result in results])
+        self.assertEqual(["e0"], seen)
+        self.assertEqual("acked", self.delivery.get_delivery("d0").status)
+
+    def test_failed_delivery_is_reclaimed_after_expiry_and_stale_lease_cannot_ack(self) -> None:
+        path = self.delivery.path
+        first_claims = []
+
+        def fail_after_claim(delivery):
+            first_claims.append(delivery)
+            raise RuntimeError("simulated worker crash")
+
+        first_result = StatelessWorkerPool(
+            self.delivery, concurrency=1, handler=fail_after_claim, worker_prefix="crashed"
+        ).run_once(["d1"])
+        self.assertEqual("failed", first_result[0].status)
+        self.assertEqual("delivering", self.delivery.get_delivery("d1").status)
+        self.assertIsNotNone(first_claims[0].lease_id)
+
+        # Simulate elapsed durable lease time without sleeping or depending on a clock.
+        with sqlite3.connect(path) as db:
+            db.execute(
+                "UPDATE deliveries SET lease_until=? WHERE delivery_id=?",
+                ("2000-01-01T00:00:00+00:00", "d1"),
+            )
+            db.commit()
+
+        completed = []
+        second_result = StatelessWorkerPool(
+            self.delivery, concurrency=1, handler=lambda delivery: completed.append(delivery.event_id),
+            worker_prefix="recovered",
+        ).run_once(["d1"])
+        self.assertEqual("acked", second_result[0].status)
+        self.assertEqual(["e1"], completed)
+        self.assertEqual("acked", self.delivery.get_delivery("d1").status)
+
+        with self.assertRaises(EventDeliveryOwnershipError):
+            self.delivery.ack("d1", first_claims[0].lease_id)
+
     def test_duplicate_ack_is_harmless(self) -> None:
         seen = []
         result = StatelessWorkerPool(self.delivery, concurrency=1, handler=lambda d: seen.append(d.event_id)).run_once(["d0"])
