@@ -82,6 +82,13 @@ class PackageFunctionControlSurfaceTests(unittest.TestCase):
             for binding in item.get("function_bindings", [])
             if binding.get("status") == "EXECUTABLE_VERIFIED"
         )
+        partial_count = sum(
+            1
+            for item in packages
+            for binding in item.get("function_bindings", [])
+            if binding.get("status") == "PARTIAL"
+        )
+        unbound_count = function_count - binding_count - partial_count
         report = READINESS.read_text(encoding="utf-8")
         self.assertRegex(
             report,
@@ -91,6 +98,8 @@ class PackageFunctionControlSurfaceTests(unittest.TestCase):
             report,
             rf"{binding_count} functions? across \d+ packages? have verified executor bindings",
         )
+        self.assertRegex(report, rf"{partial_count} source-backed partial bindings")
+        self.assertRegex(report, rf"{unbound_count} functions have no verified executor binding")
         self.assertIn("NOT_READY_FOR_PRODUCTION", report)
         self.assertNotIn("FULL_E2E_PASS", report)
 
