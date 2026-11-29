@@ -17,24 +17,27 @@
 6. Added the Package & Function Control navigation link.
 7. Added loopback HTTP integration tests for `/packages`, its JavaScript asset and the read-only inventory endpoint; added inventory allowlist/duplicate/schema tests.
 8. Hardened session revocation markers: atomic temp-file write + fsync + replace, strict session ID validation, and fail-closed behavior when revoke-all marker content is corrupt.
-9. Added tests for per-session revocation, revoke-all, corrupt marker handling, path-component rejection and atomic marker cleanup.
-10. Updated the E2E test catalog with E2E-021 for the Package/Function Control inventory page.
-11. Updated the roadmap to record the no-new-PR implementation mode.
+9. Added explicit owner-scoped expired-Agent-lease recovery: the user-initiated endpoint atomically marks the stale job FAILED, clears the lease, records recovery audit and withholds automatic retry to avoid duplicate side effects.
+10. Added per-function binding metadata for `worker.queue/job.lease.recover`; the Function Inspector now renders its verified method, route, executor, authorization, schemas, approval, retry policy, audit and test evidence. Unbound functions remain UNKNOWN.
+11. Added tests for per-session revocation, revoke-all, corrupt marker handling, path-component rejection, atomic marker cleanup, lease expiry fencing, recovery audit, duplicate recovery rejection and cross-owner denial.
+12. Updated the E2E test catalog with E2E-021 for the Package/Function Control inventory page and refreshed Identity/Tenant and Worker/Agent journeys.
+13. Updated the roadmap to record the no-new-PR implementation mode.
 
 ## Exact CI evidence observed
 
 | Workflow run | Tested SHA | Observed result |
 |---|---|---|
 | User Control Center CI #46243937662 | `7c2a6d714a1c55f2d3af70f83fd9cde81c17fc49` | PASS — Ubuntu, Windows, macOS contract jobs and Flutter user-surface suite |
-| API Spine and Authentication CI #46244025136 | `86ce0d2d3a9d10f9789d93da5164321b5df039d8` | PASS — Python API/OTP suite: 481 tests, 2 skipped, 0 failures; Windows launcher syntax PASS; Owner Special Flutter analyze/tests PASS |
-| Cloud Local API Container #46244211970 | `6c2424e9af41f493b085b13f3ee83f4f95262b26` | PASS — container build/smoke: 40 tests, 2 skipped; disposable PostgreSQL integration: 2 tests |
-| V3.5 Master Final Gate #46244282126 | `c0ab74d551ff4c38f98ba5178d2ae5f7289d7a5d` | PASS — architecture, security, production-readiness evidence, code generation, external-tool, source integrity, API/contracts, E2E and release validation |
+| API Spine and Authentication CI #46244683747 | `b7c464e2f974971676875b46916df6ffcda8b3e0` | Python API/OTP suite PASS: 484 tests, 2 skipped, 0 failures; Windows launcher syntax PASS; Owner Special Flutter was still running at last poll |
+| Cloud Local API Container #46244502197 | `a9c4c0d259f63caecd7a8c0daa4a433d4adb49e7` | PASS — container build/smoke: 42 tests, 2 skipped; disposable PostgreSQL integration: 2 tests |
+| V3.5 Master Final Gate #46244697328 | `8c79323e2cec9162d878afd5cc6c54e4c798b514` | PASS — all architecture, security, production-readiness evidence, code generation, external-tool, source integrity, API/contracts, E2E and release jobs |
+| User Control Center CI #46244697340 | `8c79323e2cec9162d878afd5cc6c54e4c798b514` | Queued at last poll; prior Control Center run #46243937662 passed all jobs before the latest function-binding data update |
 
-The API run includes cross-tenant assertions for job, evidence and checkpoint reads, package inventory HTTP tests, and session revocation hardening tests. The package control page and Function Inspector were validated on exact SHA `7c2a6d7`. Cloud/PostgreSQL integration used only the temporary PostgreSQL service inside GitHub Actions. No production database or volume was created.
+The API suite includes the expired-lease recovery tests, package inventory/Function Inspector contract tests, cross-tenant job/evidence/checkpoint reads and session revocation hardening. The cloud container run used only a temporary PostgreSQL service inside GitHub Actions. No production database or volume was created.
 
-The first Final Gate run on the branch failed only because its release-event validator did not yet allow the new branch-push event. The validator was tightened to allow only `e2e/full-system-implementation` for this read-only push path; rerun #46244282126 passed, and a fresh exact-current-head run #46244349889 also passed at `2fcc7e1`. This was a workflow event-contract correction, not a product test failure.
+The first Final Gate run on the branch failed only because its release-event validator did not yet allow the new branch-push event. The validator was tightened to allow only `e2e/full-system-implementation` for this read-only push path; reruns passed. This was a workflow event-contract correction, not a product test failure.
 
-The latest branch head at the time of this update is `2fcc7e1db6e273c808a15d57f1e214156c620e47`; Final Gate #46244349889 passed on that exact SHA. These are strong source/contract and disposable-container checks, not proof of a full live staging or production journey. Live OAuth, live provider fallback, durable hosted volume restart, Windows VM install/upgrade/rollback and production observability remain separate gates.
+These are strong source/contract and disposable-container checks, not proof of a full live staging or production journey. Live OAuth, live provider fallback, durable hosted volume restart, Windows VM install/upgrade/rollback and production observability remain separate gates.
 
 
 ## Remaining phases
