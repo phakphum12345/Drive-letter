@@ -20,6 +20,10 @@
     "session.status": () => "/v1/auth/status",
     "audit.query": () => "/v1/control-center/audits?limit=50",
     "project.read": () => "/v1/projects",
+    "workspace.list": () => "/v2/workspaces",
+    "knowledge.search": (workspaceId, query) => workspaceId
+      ? "/v2/workspaces/" + encodeURIComponent(workspaceId) + "/knowledge?q=" + encodeURIComponent(query || "") + "&page_size=25"
+      : null,
     "health.read": () => "/health",
     "api.metadata.read": () => "/platform/v1/apis"
   };
@@ -148,6 +152,8 @@
       panel.append(node("p","muted","เรียก API จริงด้วย Session ปัจจุบัน เฉพาะ GET ที่ระบุ allowlist ไม่มีการแก้ไขข้อมูล"));
       let jobInput = null;
       let statusInput = null;
+      let workspaceInput = null;
+      let queryInput = null;
       if (functionId === "evidence.read" || functionId === "job.lease.recover.preview") {
         jobInput = document.createElement("input");
         jobInput.type = "text";
@@ -156,6 +162,24 @@
         jobInput.placeholder = "Job ID";
         jobInput.setAttribute("aria-label",functionId === "job.lease.recover.preview" ? "Job ID for lease recovery preview" : "Job ID for evidence read");
         panel.append(jobInput);
+      }
+      if (functionId === "knowledge.search") {
+        panel.append(node("label","muted","Workspace ID"));
+        workspaceInput = document.createElement("input");
+        workspaceInput.type = "text";
+        workspaceInput.autocomplete = "off";
+        workspaceInput.maxLength = 128;
+        workspaceInput.placeholder = "Workspace ID";
+        workspaceInput.setAttribute("aria-label","Workspace ID for knowledge search");
+        panel.append(workspaceInput);
+        panel.append(node("label","muted","Search query (max 256 characters)"));
+        queryInput = document.createElement("input");
+        queryInput.type = "text";
+        queryInput.autocomplete = "off";
+        queryInput.maxLength = 256;
+        queryInput.placeholder = "Search knowledge";
+        queryInput.setAttribute("aria-label","Knowledge search query");
+        panel.append(queryInput);
       }
       if (functionId === "jobs.list") {
         panel.append(node("label","muted","Filter by job status"));
@@ -179,7 +203,7 @@
       const run = node("button","back-package","Run read-only request");
       run.type = "button";
       const output = node("pre","function-result","ยังไม่ได้เรียก API");
-      run.addEventListener("click",() => runReadOnlyFunction(functionId,jobInput,statusInput,run,output));
+      run.addEventListener("click",() => runReadOnlyFunction(functionId,jobInput,statusInput,workspaceInput,queryInput,run,output));
       panel.append(run,output);
     }
     panel.append(node("p","muted",binding
@@ -226,12 +250,22 @@
     for (const test of item.tests || []) panel.append(node("code","test-ref",test));
     panel.append(node("p","muted","การแสดง Function ในรายการนี้ไม่ได้หมายความว่ามี API Executor พร้อมใช้งาน ต้องผ่าน authorization, schema validation, audit และ exact-SHA tests ก่อน"));
   }
-  async function runReadOnlyFunction(functionId,jobInput,statusInput,button,output) {
+  async function runReadOnlyFunction(functionId,jobInput,statusInput,workspaceInput,queryInput,button,output) {
     const buildPath = READ_ONLY_EXECUTORS[functionId];
     if (typeof buildPath !== "function") return;
     const jobId = jobInput ? jobInput.value.trim() : undefined;
+    const workspaceId = workspaceInput ? workspaceInput.value.trim() : undefined;
+    const searchQuery = queryInput ? queryInput.value : undefined;
     if (jobInput && !/^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$/.test(jobId || "")) {
       output.textContent = "Job ID ต้องเป็นตัวอักษร ตัวเลข จุด ขีดกลาง หรือ underscore เท่านั้น";
+      return;
+    }
+    if (workspaceInput && !/^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$/.test(workspaceId || "")) {
+      output.textContent = "Workspace ID ไม่ถูกต้อง";
+      return;
+    }
+    if (queryInput && (searchQuery || "").length > 256) {
+      output.textContent = "Search query ต้องไม่เกิน 256 ตัวอักษร";
       return;
     }
     const status = statusInput ? statusInput.value : undefined;
@@ -239,8 +273,10 @@
       output.textContent = "Job status อยู่นอก allowlist";
       return;
     }
-    const path = buildPath(jobId,status);
-    if (!path || (!/^\/api\/v1\/(jobs|agents)(\/|\?)/.test(path) && path !== "/v1/providers" && path !== "/v1/ai/connections" && path !== "/v1/auth/status" && path !== "/v1/control-center/audits?limit=50" && path !== "/v1/projects" && path !== "/v1/observability/metrics" && path !== "/health" && path !== "/platform/v1/apis") || path.includes("..")) {
+    const path = buildPath(jobId,status,workspaceId,searchQuery);
+    const workspacePath = path === "/v2/workspaces" ||
+      /^\/v2\/workspaces\/[A-Za-z0-9%._~:-]{1,384}\/knowledge\?/.test(path || "");
+    if (!path || (!/^\/api\/v1\/(jobs|agents)(\/|\?)/.test(path) && path !== "/v1/providers" && path !== "/v1/ai/connections" && path !== "/v1/auth/status" && path !== "/v1/control-center/audits?limit=50" && path !== "/v1/projects" && path !== "/v1/observability/metrics" && path !== "/health" && path !== "/platform/v1/apis" && !workspacePath) || path.includes("..")) {
       output.textContent = "คำขออยู่นอก allowlist";
       return;
     }

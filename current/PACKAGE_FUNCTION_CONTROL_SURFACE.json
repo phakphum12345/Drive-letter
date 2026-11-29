@@ -210,8 +210,7 @@
         "project.read"
       ],
       "gaps": [
-        "Workspace owner scope is now enforced in the V2 storage/query boundary; ownerless legacy workspaces remain hidden until an approved owner mapping exists",
-        "Function Inspector read-only runners and per-workspace access audit are not yet enabled",
+        "Runtime log retention/central collection remains externally unverified; legacy owner mapping requires explicit data-owner approval",
         "Project CRUD executor confirmation",
         "File upload/edit/delete lifecycle and retention"
       ],
@@ -242,41 +241,45 @@
         },
         {
           "function_id": "workspace.list",
-          "status": "PARTIAL",
+          "status": "EXECUTABLE_VERIFIED",
           "method": "GET",
           "route": "/v2/workspaces",
           "executor": "V2ResearchOSHandler.do_GET → _require_principal → _send_v2_workspaces → WorkspaceKnowledgeEngine.list_workspaces",
           "authorization": "Requires a signed Research OS session; owner_id is derived only from the verified principal.user_id; list_workspaces(owner_id=...) returns only matching workspaces. Ownerless legacy workspaces are excluded. Cross-owner and anonymous reads fail closed.",
           "input_schema": "No body or query parameters",
           "output_schema": "{api_version, workspaces: Workspace[], count: integer}",
-          "approval": "Read-only owner-scoped listing; Function Inspector runner remains disabled pending local entrypoint and UI evidence.",
+          "approval": "Read-only owner-scoped request; verified Research OS session is mandatory. Function Inspector uses GET only; no mutation authority.",
           "timeout_retry": "Single bounded same-origin GET; no retry",
-          "audit": "HTTP request correlation is present; per-workspace access audit and retention policy are not yet implemented.",
+          "audit": "Server emits correlated workspace.access structured events with pseudonymous owner/workspace references, operation, outcome and result count. Search text, workspace names and record content are omitted; runtime retention/central collection remains unverified.",
           "tests": [
             "tools/research_os_api/test_v2_server.py::V2CompatibilityTests::test_v2_workspace_catalog_and_knowledge_search_use_existing_index",
             "tools/research_os_api/test_v2_server.py::V2CompatibilityTests::test_v2_workspace_reads_are_owner_scoped_and_legacy_data_fails_closed",
-            "tools/research_curator/test_workspace_engine.py::WorkspaceKnowledgeEngineTests::test_legacy_unowned_workspace_is_not_visible_in_owner_scoped_listing"
+            "tools/research_curator/test_workspace_engine.py::WorkspaceKnowledgeEngineTests::test_legacy_unowned_workspace_is_not_visible_in_owner_scoped_listing",
+            "tools/research_os_api/test_v2_server.py::V2CompatibilityTests::test_workspace_access_audit_is_correlated_pseudonymous_and_content_free",
+            "tools/research_os_api/test_package_control_browser.js::workspace Inspector read-only runner"
           ],
-          "gap": "PARTIAL: server-side owner filtering is implemented and exact-SHA tested; the Function Inspector runner and per-workspace access audit remain unavailable, and legacy owner mapping requires approval."
+          "gap": "Read-only executor and server-side access event are implemented; runtime log retention/central collection and approved legacy owner mapping remain external/UNKNOWN."
         },
         {
           "function_id": "knowledge.search",
-          "status": "PARTIAL",
+          "status": "EXECUTABLE_VERIFIED",
           "method": "GET",
           "route": "/v2/workspaces/{workspace_id}/knowledge?q={query}&kinds={csv}&page_size={1..100}&cursor={opaque}",
           "executor": "V2ResearchOSHandler.do_GET → _require_principal → _send_v2_workspace_knowledge → WorkspaceKnowledgeEngine.search",
           "authorization": "Requires a signed Research OS session; owner_id is derived only from the verified principal.user_id and passed into WorkspaceKnowledgeEngine.search before records are returned. A workspace owned by another principal or an ownerless legacy workspace returns the same 404 workspace_not_found response.",
           "input_schema": "workspace_id path parameter; q text filter; kinds comma-separated allowlist; page_size 1–100; opaque non-negative offset cursor",
           "output_schema": "{api_version, workspace_id, items: KnowledgeRecord[], page:{page_size,returned,next_cursor}, filters:{q,kinds}}",
-          "approval": "Read-only search is owner-scoped at the storage/query boundary; Function Inspector runner remains disabled pending local entrypoint and UI evidence.",
+          "approval": "Read-only owner-scoped request; verified Research OS session is mandatory. Function Inspector uses GET only; no mutation authority.",
           "timeout_retry": "Single bounded page; page_size max 100; search candidate limit 200; no retry",
-          "audit": "HTTP request correlation is present; per-workspace access audit and retention policy are not yet implemented.",
+          "audit": "Server emits correlated workspace.access structured events with pseudonymous owner/workspace references, operation, outcome and result count. Search text, workspace names and record content are omitted; runtime retention/central collection remains unverified.",
           "tests": [
             "tools/research_os_api/test_v2_server.py::V2CompatibilityTests::test_v2_workspace_catalog_and_knowledge_search_use_existing_index",
             "tools/research_os_api/test_v2_server.py::V2CompatibilityTests::test_v2_workspace_reads_are_owner_scoped_and_legacy_data_fails_closed",
-            "tools/research_curator/test_workspace_engine.py::WorkspaceKnowledgeEngineTests::test_record_ids_are_scoped_to_workspace_and_survive_restart"
+            "tools/research_curator/test_workspace_engine.py::WorkspaceKnowledgeEngineTests::test_record_ids_are_scoped_to_workspace_and_survive_restart",
+            "tools/research_os_api/test_v2_server.py::V2CompatibilityTests::test_workspace_access_audit_is_correlated_pseudonymous_and_content_free",
+            "tools/research_os_api/test_package_control_browser.js::workspace Inspector read-only runner"
           ],
-          "gap": "PARTIAL: owner-scoped search and indistinguishable cross-owner 404 behavior are implemented and exact-SHA tested; Function Inspector runner, per-workspace access audit, and approved legacy owner mapping remain open."
+          "gap": "Read-only executor and server-side access event are implemented; runtime log retention/central collection and approved legacy owner mapping remain external/UNKNOWN."
         }
       ]
     },
