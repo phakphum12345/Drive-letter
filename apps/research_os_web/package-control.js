@@ -5,7 +5,8 @@
     "jobs.list": () => "/api/v1/jobs?limit=50",
     "agents.list": () => "/api/v1/agents?limit=50",
     "evidence.read": (jobId) => jobId ? "/api/v1/jobs/" + encodeURIComponent(jobId) + "/evidence?limit=100" : null,
-    "job.lease.recover.preview": (jobId) => jobId ? "/api/v1/jobs/" + encodeURIComponent(jobId) + "/lease/recover/preview" : null
+    "job.lease.recover.preview": (jobId) => jobId ? "/api/v1/jobs/" + encodeURIComponent(jobId) + "/lease/recover/preview" : null,
+    "provider.catalog": () => "/v1/providers"
   };
   const labels = {
     EXECUTABLE_VERIFIED: "ตรวจสอบ Executor แล้ว",
