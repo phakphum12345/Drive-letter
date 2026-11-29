@@ -27,6 +27,8 @@
 16. Hardened the read-only runner with strict Job ID character/length validation, a 15-second abort timeout, no-store requests, JSON content-type enforcement, explicit out-of-allowlist rejection and truthful READ-ONLY-only UI wording.
 17. Added a dependency-free Node DOM harness that drives the Package/Function Inspector and verifies invalid Job IDs never fetch, same-origin GET/no-store behavior, URL encoding, nested secret redaction, untrusted text rendering, and non-JSON response handling.
 18. Bounded pending OAuth login state to 1,024 entries, pruned expired entries on new login, synchronized state mutation with a lock, and added cleanup/capacity tests.
+19. Added an owner-scoped, read-only worker lease recovery preview. The mutation now requires explicit confirmation and a SHA-256 fingerprint of the current lease, checked inside the same transaction; stale/replayed confirmations fail closed.
+20. Registered `job.lease.recover.preview` in the Package/Function inventory and exposed it as a read-only Inspector function; extended the DOM harness and API tests to cover the preview route.
 16. Updated E2E-021 to include the read-only Function Runner and secret-redaction contract; browser execution remains UNKNOWN until a real browser journey runs.
 17. Updated the roadmap to record the no-new-PR implementation mode.
 
