@@ -68,7 +68,7 @@ jobs:
         run: "$RUNNER_TEMP/research-os-playwright/node_modules/.bin/playwright install --with-deps chromium"
       - name: Run Package Control browser journey
         env:
-          NODE_PATH: \${{ runner.temp }}/research-os-playwright/node_modules
+          NODE_PATH: ${{ runner.temp }}/research-os-playwright/node_modules
         run: node tools/research_os_api/test_package_control_playwright.js
 
   owner-special-flutter:
