@@ -30,8 +30,10 @@
 19. Added an owner-scoped, read-only worker lease recovery preview. The mutation now requires explicit confirmation and a SHA-256 fingerprint of the current lease, checked inside the same transaction; stale/replayed confirmations fail closed.
 20. Registered `job.lease.recover.preview` in the Package/Function inventory and exposed it as a read-only Inspector function; extended the DOM harness and API tests to cover the preview route.
 21. Added a dedicated Function Inspector recovery panel for `job.lease.recover`: strict Job ID validation, owner-scoped preview, eligible-state check, separate browser confirmation, one POST with the exact preview fingerprint, stale-preview rejection, and no automatic retry. Network ambiguity clears the preview and tells the user to refresh before any retry.
-22. Updated E2E-021 to include Function Runner, secret-redaction, lease preview, and explicit confirmation acceptance criteria; full browser execution remains UNKNOWN until a real browser journey runs.
-23. Updated the roadmap to record the no-new-PR implementation mode.
+22. Added tenant identity-context tests proving client-supplied owner/profile/session headers are ignored, distinct principals receive distinct stable profile IDs, server-owned Friend owner scope is respected, and invalid user/session/owner scope components fail closed.
+23. Updated E2E-021 to include Function Runner, secret-redaction, lease preview, and explicit confirmation acceptance criteria; full browser execution remains UNKNOWN until a real browser journey runs.
+24. Added E2E-022 and E2E-023 for tenant identity-context isolation and OAuth pending-state expiry/capacity behavior.
+25. Updated the roadmap to record the no-new-PR implementation mode.
 
 ## Exact CI evidence observed
 
@@ -42,7 +44,7 @@
 | Cloud Local API Container #46246922448 | `9918fde82408c3c15a98d55bb8aca3b6731dc3c8` | PASS — container build/smoke 44 tests, 2 skipped; disposable PostgreSQL integration 2 tests |
 | Earlier API/Auth run #46246084728 | `42a0c8014b6292a5268157b675364fc647f91576` | Python API/OTP 491 tests, 2 skipped; Windows launcher syntax passed; workflow was still running Flutter at the time of observation |
 
-The current API/Auth workflow #46247192899 and User Control Center workflow #46247192878 are being checked on SHA `d259ca2`; do not claim their remaining Flutter/platform jobs passed until they complete. The Final Gate on that exact SHA has passed.
+The API/Auth workflow #46247192899 and User Control Center workflow #46247192878 were still in progress at last observation on SHA `d259ca2`; do not claim their remaining Flutter/platform jobs passed until they complete. The Final Gate on that exact SHA passed. Tenant identity-context tests were added after that run and require a new API/Auth run on the updated head.
 
 The Cloud Container run used only a temporary PostgreSQL service inside GitHub Actions. No production database or volume was created. The API Python job on SHA `6e2ab57` passed, but the overall run was cancelled during a subsequent Flutter setup stage after a newer commit superseded it; this is not a full workflow PASS.
 
