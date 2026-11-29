@@ -18,7 +18,7 @@
 7. Added loopback HTTP integration tests for `/packages`, its JavaScript asset and the read-only inventory endpoint; added inventory allowlist/duplicate/schema tests.
 8. Hardened session revocation markers: atomic temp-file write + fsync + replace, strict session ID validation, and fail-closed behavior when revoke-all marker content is corrupt.
 9. Added owner-scoped expired-Agent-lease recovery with a read-only preview, explicit second-step confirmation, a SHA-256 fingerprint bound to the current lease, atomic FAILED transition and recovery audit; automatic retry is withheld to avoid duplicate side effects.
-10. Added per-function bindings for `worker.queue/job.lease.recover` and Control Center `jobs.list`, `agents.list`, `evidence.read`; the Function Inspector renders verified method, route, executor, authorization, schemas, approval, pagination/retry policy, audit and test evidence. Unbound functions remain UNKNOWN.
+10. Added per-function bindings for `worker.queue/job.lease.recover`, `worker.queue/job.lease.recover.preview` and Control Center `jobs.list`, `agents.list`, `evidence.read`; the Function Inspector renders verified method, route, executor, authorization, schemas, approval, pagination/retry policy, audit and test evidence. Unbound functions remain UNKNOWN.
 11. Added tests for per-session revocation, revoke-all, corrupt marker handling, path-component rejection, atomic marker cleanup, lease expiry fencing, recovery audit, duplicate recovery rejection, cross-owner denial and bounded Agent/Evidence pagination.
 12. Hardened package inventory schema validation: reject malformed/unhashable states, duplicate function IDs, non-string binding metadata and malformed contract structures; only allowlisted control-contract fields (including safety policy) are returned.
 13. Added deterministic ordering and bounded `limit/offset` pagination with `has_more` to owner-scoped Agent and Evidence reads.
@@ -39,16 +39,17 @@
 
 | Workflow run | Tested SHA | Observed result |
 |---|---|---|
-| V3.5 Master Final Gate #46247192911 | `d259ca2557dfdc5b3cefc78de70750192e0fe09b` | PASS — architecture, security boundary, production-readiness evidence, code generation, external tools, source integrity, API/contracts, E2E and release validation |
-| API Spine/Auth Python job #141296450204 within run #46247047028 | `6e2ab573b0f62f0ca172194cc9a10aee480b2a72` | PASS — 494 Python API/OTP tests, 2 skipped; Node syntax and DOM harness included. Overall workflow was cancelled later while Flutter setup was still running after a newer commit superseded it |
+| V3.5 Master Final Gate #46247284165 | `f26b9821770118ca928d7ed37a867102ffdc098b` | PASS — architecture, security boundary, production-readiness evidence, code generation, external tools, source integrity, API/contracts, E2E and release validation |
+| User Control Center #46247192878 | `d259ca2557dfdc5b3cefc78de70750192e0fe09b` | PASS — Flutter User Control Center plus Ubuntu, Windows and macOS jobs |
+| API/Auth Python job #141297333325 within run #46247333911 | `f8bcc993e93d16edb8d5f691122a387fb7b6e6e2` | PASS — 500 Python API/OTP tests, 2 skipped; tenant identity-context tests included |
+| Windows launcher syntax job #141297333202 within run #46247333911 | `f8bcc993e93d16edb8d5f691122a387fb7b6e6e2` | PASS |
 | Cloud Local API Container #46246922448 | `9918fde82408c3c15a98d55bb8aca3b6731dc3c8` | PASS — container build/smoke 44 tests, 2 skipped; disposable PostgreSQL integration 2 tests |
-| Earlier API/Auth run #46246084728 | `42a0c8014b6292a5268157b675364fc647f91576` | Python API/OTP 491 tests, 2 skipped; Windows launcher syntax passed; workflow was still running Flutter at the time of observation |
 
-The API/Auth workflow #46247192899 and User Control Center workflow #46247192878 were still in progress at last observation on SHA `d259ca2`; do not claim their remaining Flutter/platform jobs passed until they complete. The Final Gate on that exact SHA passed. Tenant identity-context tests were added after that run and require a new API/Auth run on the updated head.
+The API/Auth workflow #46247333911 was still running the separate Owner Special Flutter analyze/test job at last observation; the Python and Windows launcher jobs above are individually complete and green. Do not claim the overall workflow is green until that remaining job completes.
 
-The Cloud Container run used only a temporary PostgreSQL service inside GitHub Actions. No production database or volume was created. The API Python job on SHA `6e2ab57` passed, but the overall run was cancelled during a subsequent Flutter setup stage after a newer commit superseded it; this is not a full workflow PASS.
+A newer Final Gate run #46247373706 was queued on the documentation-only head `a043fe30a20462f2adca34b6dec9393aef315a91` at last observation. The immediately preceding Final Gate on `f26b982` passed.
 
-These are source/contract and disposable-container checks, not proof of a full live staging or production journey. Live OAuth, live provider fallback, durable hosted volume restart, Windows VM install/upgrade/rollback and production observability remain separate gates.
+The Cloud Container run used only a temporary PostgreSQL service inside GitHub Actions. No production database or volume was created. These checks are source/contract and disposable-container evidence, not proof of a full live staging or production journey. Live OAuth, live provider fallback, durable hosted volume restart, Windows VM install/upgrade/rollback and production observability remain separate gates.
 
 
 ## Remaining phases
