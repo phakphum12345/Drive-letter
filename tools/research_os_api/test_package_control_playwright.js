@@ -285,6 +285,16 @@ function waitForServer(processHandle) {
     await page.getByRole("button", {name:/กลับไปยัง Package/}).click();
     await page.locator('.function-row:has(code:text-is("job.lease.recover"))').click();
     await page.getByLabel("Job ID for lease recovery").fill(realJobId);
+    const initialPreview = await page.evaluate(async id => {
+      const response = await fetch("/api/v1/jobs/" + encodeURIComponent(id) + "/lease/recover/preview", {
+        credentials:"same-origin", cache:"no-store", headers:{"Accept":"application/json"}
+      });
+      return {status:response.status, payload:await response.json()};
+    }, realJobId);
+    assert.equal(initialPreview.status,200);
+    assert.equal(initialPreview.payload.preview.eligible,true);
+    const realFingerprint = initialPreview.payload.preview.lease_fingerprint;
+    assert.match(realFingerprint,/^[a-f0-9]{64}$/);
     await page.getByRole("button", {name:"Preview recovery"}).click();
     const realConfirm = page.getByRole("button", {name:"Confirm recovery — mark FAILED"});
     await page.waitForFunction(() => {
@@ -309,6 +319,16 @@ function waitForServer(processHandle) {
     assert.equal(realJob.payload.job.lease_id,null);
     assert.equal(realJob.payload.job.lease_expires_at,null);
     assert.equal(realJob.payload.job.recovery_state,"MANUAL_REVIEW_REQUIRED");
+    const replay = await page.evaluate(async ({id,fingerprint}) => {
+      const response = await fetch("/api/v1/jobs/" + encodeURIComponent(id) + "/lease/recover", {
+        method:"POST", credentials:"same-origin", cache:"no-store",
+        headers:{"Accept":"application/json","Content-Type":"application/json"},
+        body:JSON.stringify({confirm:true,lease_fingerprint:fingerprint})
+      });
+      return {status:response.status,payload:await response.json()};
+    }, {id:realJobId,fingerprint:realFingerprint});
+    assert.equal(replay.status,409,"a replayed browser/API confirmation must be rejected");
+    assert.equal(replay.payload.error,"lease_preview_stale_or_job_not_recoverable");
 
     await page.getByRole("button", {name:/กลับไปยัง Package/}).click();
     await page.locator(".function-row").filter({hasText:"queue.enqueue"}).click();
