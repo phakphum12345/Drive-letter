@@ -136,7 +136,7 @@ class _BrainContent extends StatelessWidget {
               child: EnterpriseStatusTile(
                 icon: Icons.memory_outlined,
                 title: 'Brain profiles',
-                value: snapshot.architecture == null ? 'Unavailable' : '$profileCount',
+                value: profileCount == null ? 'Unavailable' : '$profileCount',
                 caption: 'Profiles reported by Friend runtime',
               ),
             ),
@@ -154,7 +154,7 @@ class _BrainContent extends StatelessWidget {
               child: EnterpriseStatusTile(
                 icon: Icons.hub_outlined,
                 title: 'Providers',
-                value: snapshot.architecture == null ? 'Unavailable' : '$providerCount',
+                value: providerCount == null ? 'Unavailable' : '$providerCount',
                 caption: 'Providers reported by Friend runtime',
               ),
             ),
@@ -221,7 +221,7 @@ class _BrainContent extends StatelessWidget {
             child: Padding(
               padding: const EdgeInsets.all(16),
               child: SelectableText(
-                'Brain profiles: ${snapshot.architecture == null ? 'Unavailable' : profileCount}\n\nProviders: ${snapshot.architecture == null ? 'Unavailable' : providerCount}\n\nSkill catalog entries: ${snapshot.architecture == null ? 'Unavailable' : catalog.length} (metadata only)',
+                'Brain profiles: ${profileCount ?? 'Unavailable'}\n\nProviders: ${providerCount ?? 'Unavailable'}\n\nSkill catalog entries: ${snapshot.architecture == null ? 'Unavailable' : catalog.length} (metadata only)',
               ),
             ),
           ),
@@ -230,13 +230,13 @@ class _BrainContent extends StatelessWidget {
     );
   }
 
-  static int _collectionCount(Map<String, dynamic> value, List<String> keys) {
+  static int? _collectionCount(Map<String, dynamic> value, List<String> keys) {
     for (final key in keys) {
       final candidate = value[key];
       if (candidate is List) return candidate.length;
       if (candidate is Map) return candidate.length;
     }
-    return value.isEmpty ? 0 : value.length;
+    return null;
   }
 
   static List<Map<String, dynamic>> _skillCatalog(
