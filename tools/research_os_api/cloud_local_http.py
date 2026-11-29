@@ -285,6 +285,7 @@ class CloudLocalHTTP:
             "output_refs": [],
             "policy_decision_id": policy_id,
             "attempt": 0,
+            "max_attempts": body.get("max_attempts", 3),
         }
         for optional in ("source_sha", "stage_id"):
             if body.get(optional) is not None:
@@ -454,6 +455,14 @@ class CloudLocalHTTP:
             candidate = dict(current)
             candidate["status"] = str(body.get("status") or "").upper()
             candidate["updated_at"] = _now()
+            retryable = body.get("retryable") is True
+            failure_code = str(body.get("failure_code") or "agent_failure").strip()
+            if candidate["status"] == "FAILED":
+                if not failure_code or len(failure_code) > 64 or any(
+                    ch not in "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_.-" for ch in failure_code
+                ):
+                    raise ValueError("failure_code_invalid")
+                candidate["failure_code"] = failure_code
             if body.get("output_refs") is not None:
                 candidate["output_refs"] = body["output_refs"]
             if body.get("checkpoint_id") is not None:
@@ -475,7 +484,7 @@ class CloudLocalHTTP:
                     "CHECKPOINTING": ("job.checkpointed", "INFO"),
                     "WAITING_FOR_LOCAL_AGENT": ("job.waiting_for_local_agent", "INFO"),
                     "COMPLETED": ("job.completed", "SUCCESS"),
-                    "FAILED": ("job.failed", "TERMINAL_FAILURE"),
+                    "FAILED": ("job.failed", "RETRYABLE_FAILURE" if retryable else "TERMINAL_FAILURE"),
                 }
                 event_type, result = event_types[candidate["status"]]
                 evidence = {
@@ -496,6 +505,8 @@ class CloudLocalHTTP:
                 owner_id, agent_id, job_id, lease, candidate["status"],
                 output_refs=candidate.get("output_refs"), checkpoint_id=candidate.get("checkpoint_id"),
                 evidence=evidence,
+                retryable=retryable,
+                failure_code=failure_code if candidate["status"] == "FAILED" else None,
             )
         return self._response(200, job=job, evidence=evidence) if job else self._response(409, error="lease_invalid_or_expired")
 

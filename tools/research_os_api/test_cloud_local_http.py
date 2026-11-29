@@ -366,6 +366,35 @@ class CloudLocalHTTPTests(unittest.TestCase):
         self.assertEqual("MANUAL_REVIEW_REQUIRED", audits[0]["decision"])
         self.assertFalse(audits[0]["automatic_retry"])
 
+
+    def test_permanent_agent_failure_is_dead_lettered_without_retry(self):
+        job = self.create_local_job(
+            idempotency_key="permanent-dead-letter-0001",
+            max_attempts=3,
+        )
+        agent, agent_headers = self.enroll_agent(device_id="permanent-agent")
+        status, claim = self.request("POST", "/api/v1/agents/claim", agent_headers, {})
+        self.assertEqual(200, status, claim)
+        lease = claim["job"]["lease_token"]
+        status, _ = self.request(
+            "POST", f"/api/v1/jobs/{job['job_id']}/transition", agent_headers,
+            {"lease_token": lease, "status": "RUNNING", "stage_id": "permanent-test"},
+        )
+        self.assertEqual(200, status)
+        status, failed = self.request(
+            "POST", f"/api/v1/jobs/{job['job_id']}/transition", agent_headers,
+            {"lease_token": lease, "status": "FAILED", "stage_id": "permanent-test",
+             "retryable": False, "failure_code": "agent_permanent_failure"},
+        )
+        self.assertEqual(200, status, failed)
+        self.assertEqual("FAILED", failed["job"]["status"])
+        self.assertTrue(failed["job"]["dead_lettered_at"])
+        self.assertIsNone(failed["job"]["retry_after"])
+        self.assertEqual("TERMINAL_FAILURE", failed["evidence"]["result"])
+        status, no_retry = self.request("POST", "/api/v1/agents/claim", agent_headers, {})
+        self.assertEqual(200, status, no_retry)
+        self.assertIsNone(no_retry["job"])
+
     def test_active_lease_cannot_be_recovered_without_expired_preview(self):
         agent, agent_headers = self.enroll_agent()
         job = self.create_local_job()

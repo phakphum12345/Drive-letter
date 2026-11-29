@@ -190,6 +190,14 @@ class CloudLocalStore:
         return json.loads(row["payload"]) if row else None
 
     def create_job(self, payload: dict[str, Any]) -> tuple[dict[str, Any], bool]:
+        payload = dict(payload)
+        max_attempts = payload.get("max_attempts", 3)
+        if isinstance(max_attempts, bool) or not isinstance(max_attempts, int) or not 1 <= max_attempts <= 5:
+            raise ValueError("job_max_attempts_invalid")
+        payload["max_attempts"] = max_attempts
+        payload.setdefault("retry_after", None)
+        payload.setdefault("failure_code", None)
+        payload.setdefault("dead_lettered_at", None)
         owner, job_id, key = payload["owner_id"], payload["job_id"], payload["idempotency_key"]
         now = _stamp()
         encoded = json.dumps(payload, ensure_ascii=False, sort_keys=True, separators=(",", ":"))
@@ -318,7 +326,9 @@ class CloudLocalStore:
     def transition_job(self, owner_id: str, agent_id: str, job_id: str, lease_token: str,
                        status: str, output_refs: list[dict[str, Any]] | None = None,
                        checkpoint_id: str | None = None,
-                       evidence: dict[str, Any] | None = None) -> dict[str, Any] | None:
+                       evidence: dict[str, Any] | None = None,
+                       retryable: bool = False,
+                       failure_code: str | None = None) -> dict[str, Any] | None:
         now = _now()
         allowed = {
             "ASSIGNED": {"RUNNING", "FAILED", "WAITING_FOR_LOCAL_AGENT"},
@@ -336,13 +346,37 @@ class CloudLocalStore:
             if status not in allowed.get(row["status"], set()):
                 raise ValueError("job_status_transition_invalid")
             payload = self._payload(row)
-            payload.update(status=status, updated_at=_stamp(now))
+            next_status = status
+            if status == "FAILED":
+                code = (failure_code or "agent_failure").strip()
+                attempt = int(payload.get("attempt", 0))
+                max_attempts = int(payload.get("max_attempts", 3))
+                payload["failure_code"] = code
+                if retryable and attempt < max_attempts:
+                    next_status = "RETRY_WAIT"
+                    delay_seconds = min(60, 5 * (2 ** max(0, attempt - 1)))
+                    payload["retry_after"] = _stamp(now + timedelta(seconds=delay_seconds))
+                    payload["dead_lettered_at"] = None
+                else:
+                    payload["retry_after"] = None
+                    payload["dead_lettered_at"] = _stamp(now)
+            elif status == "COMPLETED":
+                payload["failure_code"] = None
+                payload["retry_after"] = None
+                payload["dead_lettered_at"] = None
+
+            payload.update(status=next_status, updated_at=_stamp(now))
             if output_refs is not None:
                 payload["output_refs"] = output_refs
             if checkpoint_id is not None:
                 payload["checkpoint_id"] = checkpoint_id
-            terminal = status in {"COMPLETED", "FAILED"}
-            release_for_wait = status == "WAITING_FOR_LOCAL_AGENT"
+            if evidence is not None:
+                if next_status == "RETRY_WAIT":
+                    evidence["result"] = "RETRYABLE_FAILURE"
+                elif next_status == "FAILED":
+                    evidence["result"] = "TERMINAL_FAILURE"
+            terminal = next_status in {"COMPLETED", "FAILED"}
+            release_for_wait = next_status in {"WAITING_FOR_LOCAL_AGENT", "RETRY_WAIT"}
             if terminal or release_for_wait:
                 payload["lease_id"] = None
                 payload["lease_expires_at"] = None
@@ -350,7 +384,7 @@ class CloudLocalStore:
                 payload["assigned_worker_id"] = None
             self._execute(db, """UPDATE cloud_local_jobs SET status=?,payload=?,updated_at=?,
                 assigned_agent_id=?,lease_id=?,lease_expires_at=? WHERE owner_id=? AND job_id=? AND lease_id=?""",
-                (status, json.dumps(payload, ensure_ascii=False, sort_keys=True), _stamp(now),
+                (next_status, json.dumps(payload, ensure_ascii=False, sort_keys=True), _stamp(now),
                  None if release_for_wait else agent_id,
                  None if terminal or release_for_wait else lease_token,
                  None if terminal or release_for_wait else row["lease_expires_at"],
@@ -380,6 +414,24 @@ class CloudLocalStore:
         now = _now()
         expiry = _stamp(now + timedelta(seconds=max(15, min(int(lease_seconds), 600))))
         with self._transaction() as db:
+            stamp = _stamp(now)
+            due_retries = self._execute(
+                db,
+                "SELECT job_id,payload FROM cloud_local_jobs WHERE owner_id=? AND status='RETRY_WAIT'",
+                (owner_id,),
+            ).fetchall()
+            for retry_row in due_retries:
+                retry_payload = self._payload(retry_row)
+                retry_after = retry_payload.get("retry_after")
+                if retry_after and str(retry_after) <= stamp:
+                    retry_payload.update(status="QUEUED", retry_after=None, updated_at=stamp)
+                    self._execute(
+                        db,
+                        "UPDATE cloud_local_jobs SET status='QUEUED',payload=?,updated_at=? "
+                        "WHERE owner_id=? AND job_id=? AND status='RETRY_WAIT'",
+                        (json.dumps(retry_payload, ensure_ascii=False, sort_keys=True), stamp, owner_id, retry_payload["job_id"]),
+                    )
+
             agent_row = self._execute(db, "SELECT payload,lifecycle_state FROM cloud_local_agents WHERE owner_id=? AND agent_id=?",
                                       (owner_id, agent_id)).fetchone()
             if not agent_row or agent_row["lifecycle_state"] != "ACTIVE":

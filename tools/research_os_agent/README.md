@@ -45,3 +45,6 @@ Uninstall preserves the encrypted Agent configuration and local data directory. 
 The Local Agent claims jobs with a 120-second lease and renews that lease every 30 seconds while a job is running. Temporary network failures are retried before the lease expires. If the API reports HTTP 409 for a renewal, the Agent treats the lease as lost, cancels the local work, and does not write a stale COMPLETED or FAILED transition. The server remains authoritative for lease expiry and recovery.
 
 The CI build and source-safety checks validate the client contract and compile the Windows service. A deployed Windows service restart/network-partition journey still requires an approved disposable staging Agent and remains a separate E2E gate.
+
+
+The Agent sends a retryable flag and a bounded failure code with FAILED transitions. Timeouts, transient API errors, and I/O failures are retryable; unsupported task types, invalid configuration, and other permanent failures are terminal. The server enforces max_attempts and records the final failure with dead_lettered_at.

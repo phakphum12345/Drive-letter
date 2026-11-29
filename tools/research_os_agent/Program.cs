@@ -167,9 +167,12 @@ sealed class LocalAgentWorker : BackgroundService
             }
 
             _logger.LogWarning(ex, "Local job {JobId} failed safely; no arbitrary command was executed.", job.JobId);
+            var failure = ClassifyFailure(ex);
             try
             {
-                await _api.TransitionAsync(job, _configuration.AgentToken!, "FAILED", "agent.failure", [], cancellationToken);
+                await _api.TransitionAsync(
+                    job, _configuration.AgentToken!, "FAILED", "agent.failure", [],
+                    cancellationToken, failure.Retryable, failure.Code);
             }
             catch (Exception transitionError)
             {
@@ -219,6 +222,15 @@ sealed class LocalAgentWorker : BackgroundService
             }
         }
     }
+
+    private static (bool Retryable, string Code) ClassifyFailure(Exception exception) => exception switch
+    {
+        TimeoutException => (true, "agent_timeout"),
+        OperationCanceledException => (true, "agent_timeout"),
+        HttpRequestException => (true, "agent_api_transient"),
+        IOException => (true, "agent_io_transient"),
+        _ => (false, "agent_permanent_failure")
+    };
 
     private static async Task ObserveWorkAsync(Task<string>? workTask)
     {
@@ -300,7 +312,7 @@ sealed class LocalAgentApiClient
     }
 
     public async Task TransitionAsync(CloudLocalJob job, string agentToken, string status, string stageId,
-        string[] artifactHashes, CancellationToken ct)
+        string[] artifactHashes, CancellationToken ct, bool retryable = false, string? failureCode = null)
     {
         using var response = await PostAsync(
             "api/v1/jobs/" + Uri.EscapeDataString(job.JobId) + "/transition",
@@ -309,7 +321,9 @@ sealed class LocalAgentApiClient
                 lease_token = job.LeaseToken,
                 status,
                 stage_id = stageId,
-                artifact_hashes = artifactHashes
+                artifact_hashes = artifactHashes,
+                retryable,
+                failure_code = failureCode
             },
             agentToken,
             ct);

@@ -61,5 +61,16 @@ class ResearchOSLocalAgentSafetyTests(unittest.TestCase):
         self.assertIn("jobLifetime.Cancel()", PROGRAM)
 
 
+    def test_agent_classifies_transient_failures_for_bounded_server_retry(self):
+        self.assertIn("ClassifyFailure", PROGRAM)
+        self.assertIn("agent_timeout", PROGRAM)
+        self.assertIn("agent_api_transient", PROGRAM)
+        self.assertIn("agent_io_transient", PROGRAM)
+        self.assertIn("agent_permanent_failure", PROGRAM)
+        self.assertIn("failure.Retryable", PROGRAM)
+        self.assertIn("retryable = retryable", PROGRAM)
+        self.assertIn("failure_code = failureCode", PROGRAM)
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -6,13 +6,17 @@ import threading
 import unittest
 import uuid
 from concurrent.futures import ThreadPoolExecutor
+from datetime import datetime, timedelta, timezone
+from unittest.mock import patch
 
 try:
     from .cloud_local_http import CloudLocalHTTP
     from .cloud_local_store import CloudLocalStore
+    from . import cloud_local_store as cloud_local_store_module
 except ImportError:  # pragma: no cover
     from cloud_local_http import CloudLocalHTTP
     from cloud_local_store import CloudLocalStore
+    import cloud_local_store as cloud_local_store_module
 
 
 def job(owner_id: str, job_id: str, idempotency_key: str) -> dict:
@@ -232,6 +236,58 @@ class CloudLocalStorePostgresIntegrationTests(unittest.TestCase):
             "GET", f"/api/v1/jobs/{job_id}", {"X-Test-User": owner + "-other"}
         )[0])
         self.assertEqual(401, api.dispatch("GET", f"/api/v1/jobs/{job_id}", {})[0])
+
+
+    def test_postgres_retry_wait_backoff_and_terminal_dead_letter(self):
+        owner = "pg-retry-" + uuid.uuid4().hex
+        job_id = "job-" + uuid.uuid4().hex
+        payload = job(owner, job_id, "idem-" + uuid.uuid4().hex)
+        payload["max_attempts"] = 2
+        self.store.create_job(payload)
+
+        grant = self.store.create_enrollment_grant(owner)
+        agent, _token = self.store.enroll_agent(
+            grant,
+            owner_id=owner,
+            device_id="pg-retry-agent-" + uuid.uuid4().hex,
+            protocol_versions=["1.0"],
+            capabilities=[{"name": "filesystem.read", "version": "1"}],
+            os_name="linux",
+            os_version="ci",
+            agent_version="1.0.0",
+        )
+
+        first = self.store.claim_local_job(owner, agent["agent_id"], lease_seconds=120)
+        self.assertEqual(1, first["attempt"])
+        running = self.store.transition_job(
+            owner, agent["agent_id"], job_id, first["lease_token"], "RUNNING"
+        )
+        self.assertEqual("RUNNING", running["status"])
+        retry = self.store.transition_job(
+            owner, agent["agent_id"], job_id, first["lease_token"], "FAILED",
+            retryable=True, failure_code="agent_io_transient",
+        )
+        self.assertEqual("RETRY_WAIT", retry["status"])
+        self.assertTrue(retry["retry_after"])
+        self.assertIsNone(retry["dead_lettered_at"])
+        self.assertIsNone(self.store.claim_local_job(owner, agent["agent_id"], lease_seconds=120))
+
+        future = datetime.now(timezone.utc) + timedelta(seconds=30)
+        with patch.object(cloud_local_store_module, "_now", return_value=future):
+            second = self.store.claim_local_job(owner, agent["agent_id"], lease_seconds=120)
+        self.assertEqual(2, second["attempt"])
+        running_again = self.store.transition_job(
+            owner, agent["agent_id"], job_id, second["lease_token"], "RUNNING"
+        )
+        self.assertEqual("RUNNING", running_again["status"])
+        dead_letter = self.store.transition_job(
+            owner, agent["agent_id"], job_id, second["lease_token"], "FAILED",
+            retryable=True, failure_code="agent_io_transient",
+        )
+        self.assertEqual("FAILED", dead_letter["status"])
+        self.assertTrue(dead_letter["dead_lettered_at"])
+        self.assertIsNone(dead_letter["retry_after"])
+        self.assertIsNone(self.store.claim_local_job(owner, agent["agent_id"], lease_seconds=120))
 
     def test_postgres_transaction_rolls_back_on_exception(self):
         marker = "rollback-" + uuid.uuid4().hex
