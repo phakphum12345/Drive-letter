@@ -95,6 +95,30 @@
       panel.append(node("h3","","Function-level test evidence"));
       for (const test of binding.tests) panel.append(node("code","test-ref",test));
     }
+    if (binding && functionId === "job.lease.recover" && binding.method === "POST") {
+      panel.append(node("h3","","PREVIEW → CONFIRM RECOVERY"));
+      panel.append(node("p","muted","คำสั่งนี้จะเปลี่ยน Job เป็น FAILED และต้องตรวจ Preview ก่อนยืนยัน ไม่มีการ retry อัตโนมัติ"));
+      const jobInput = document.createElement("input");
+      jobInput.type = "text";
+      jobInput.autocomplete = "off";
+      jobInput.maxLength = 128;
+      jobInput.placeholder = "Job ID";
+      jobInput.setAttribute("aria-label","Job ID for lease recovery");
+      panel.append(jobInput);
+      const previewButton = node("button","back-package","Preview recovery");
+      previewButton.type = "button";
+      const confirmButton = node("button","back-package","Confirm recovery — mark FAILED");
+      confirmButton.type = "button";
+      confirmButton.disabled = true;
+      const output = node("pre","function-result","ยังไม่ได้ตรวจสอบ Lease");
+      let previewState = null;
+      previewButton.addEventListener("click",() => previewLeaseRecovery(jobInput,previewButton,confirmButton,output,value => { previewState = value; }));
+      confirmButton.addEventListener("click",() => confirmLeaseRecovery(previewState,confirmButton,output,() => {
+        previewState = null;
+        confirmButton.disabled = true;
+      }));
+      panel.append(previewButton,confirmButton,output);
+    }
     if (binding && binding.status === "EXECUTABLE_VERIFIED" &&
         binding.method === "GET" && Object.prototype.hasOwnProperty.call(READ_ONLY_EXECUTORS,functionId)) {
       panel.append(node("h3","","READ-ONLY FUNCTION RUNNER"));
@@ -197,6 +221,85 @@
       if (timeout !== null) clearTimeout(timeout);
       button.disabled = false;
       button.textContent = "Run read-only request";
+    }
+  }
+  function safeJson(payload) {
+    return JSON.stringify(payload,(key,value) =>
+      /token|secret|credential|password|authorization/i.test(key) ? "[REDACTED]" : value,2);
+  }
+  async function previewLeaseRecovery(input,previewButton,confirmButton,output,setPreview) {
+    const jobId = input.value.trim();
+    if (!/^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$/.test(jobId)) {
+      setPreview(null);
+      confirmButton.disabled = true;
+      output.textContent = "Job ID ไม่ถูกต้อง";
+      return;
+    }
+    const path = "/api/v1/jobs/" + encodeURIComponent(jobId) + "/lease/recover/preview";
+    previewButton.disabled = true;
+    confirmButton.disabled = true;
+    output.textContent = "กำลังตรวจสอบ Lease";
+    const controller = typeof AbortController === "function" ? new AbortController() : null;
+    const timeout = controller ? setTimeout(() => controller.abort(),15000) : null;
+    try {
+      const response = await fetch(path,{
+        method:"GET",credentials:"same-origin",cache:"no-store",
+        headers:{"Accept":"application/json"},
+        ...(controller ? {signal:controller.signal} : {})
+      });
+      const contentType = response.headers.get("content-type") || "";
+      if (!contentType.toLowerCase().includes("application/json")) throw new Error("API did not return JSON (HTTP " + response.status + ")");
+      const payload = await response.json();
+      if (!response.ok) throw new Error("HTTP " + response.status + ": " + safe(payload.error || "preview failed"));
+      const preview = payload && payload.preview;
+      if (!preview || preview.job_id !== jobId || preview.eligible !== true ||
+          !/^[a-f0-9]{64}$/.test(preview.lease_fingerprint || "")) {
+        setPreview(null);
+        output.textContent = safeJson(preview || payload);
+        return;
+      }
+      setPreview({jobId,leaseFingerprint:preview.lease_fingerprint});
+      output.textContent = safeJson(preview) + "\n\nตรวจสอบแล้ว: ต้องกดยืนยันอีกครั้งเพื่อเปลี่ยนสถานะ Job";
+      confirmButton.disabled = false;
+    } catch (error) {
+      setPreview(null);
+      output.textContent = "Preview failed: " + safe(error && error.name === "AbortError" ? "request timed out after 15 seconds" : error && error.message);
+    } finally {
+      if (timeout !== null) clearTimeout(timeout);
+      previewButton.disabled = false;
+    }
+  }
+  async function confirmLeaseRecovery(preview,button,output,clearPreview) {
+    if (!preview || !preview.jobId || !preview.leaseFingerprint) return;
+    if (!window.confirm("ยืนยันเปลี่ยน Job " + preview.jobId + " เป็น FAILED หรือไม่? ระบบจะไม่ retry อัตโนมัติ")) return;
+    button.disabled = true;
+    output.textContent = "กำลังส่งคำสั่งยืนยันหนึ่งครั้ง";
+    const controller = typeof AbortController === "function" ? new AbortController() : null;
+    const timeout = controller ? setTimeout(() => controller.abort(),15000) : null;
+    try {
+      const response = await fetch("/api/v1/jobs/" + encodeURIComponent(preview.jobId) + "/lease/recover",{
+        method:"POST",credentials:"same-origin",cache:"no-store",
+        headers:{"Accept":"application/json","Content-Type":"application/json"},
+        body:JSON.stringify({confirm:true,lease_fingerprint:preview.leaseFingerprint}),
+        ...(controller ? {signal:controller.signal} : {})
+      });
+      const contentType = response.headers.get("content-type") || "";
+      if (!contentType.toLowerCase().includes("application/json")) throw new Error("API did not return JSON (HTTP " + response.status + ")");
+      const payload = await response.json();
+      if (response.status === 409) {
+        clearPreview();
+        output.textContent = "Preview หมดอายุหรือสถานะเปลี่ยนแล้ว กรุณาโหลดข้อมูลและ Preview ใหม่\n" + safeJson(payload);
+        return;
+      }
+      if (!response.ok) throw new Error("HTTP " + response.status + ": " + safe(payload.error || "recovery failed"));
+      clearPreview();
+      output.textContent = safeJson(payload) + "\n\nยืนยันสำเร็จ: ตรวจสอบ Audit และ Manual Review ก่อนดำเนินการต่อ";
+    } catch (error) {
+      clearPreview();
+      output.textContent = "ผลการยืนยันยังไม่แน่ชัด: " + safe(error && error.name === "AbortError" ? "request timed out" : error && error.message) + ". กรุณา Refresh Job ก่อนส่งคำสั่งใหม่ ระบบจะไม่ retry ให้อัตโนมัติ";
+    } finally {
+      if (timeout !== null) clearTimeout(timeout);
+      button.disabled = true;
     }
   }
   async function load() {
