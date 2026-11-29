@@ -282,7 +282,7 @@
           "method": "GET",
           "route": "/v1/providers",
           "executor": "ResearchOSHandler.do_GET provider catalog route",
-          "authorization": "Authenticated Research OS session; response contains provider IDs and active provider only; no credential material",
+          "authorization": "Public read-only route; response contains provider IDs and active provider only, no credential material; Function Inspector calls same-origin",
           "input_schema": "No body",
           "output_schema": "{providers:string[],active:string}",
           "approval": "Read-only catalog inspection; does not select a provider or initiate generation",
