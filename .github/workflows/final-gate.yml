@@ -243,6 +243,13 @@ jobs:
             workflow_dispatch)
               echo "Manual dispatch: PR merge-ref validation is not applicable."
               ;;
+            push)
+              if [[ "$REF_NAME" != "e2e/full-system-implementation" ]]; then
+                echo "Unexpected push ref for continuous E2E validation: $REF_NAME"
+                exit 1
+              fi
+              echo "Continuous E2E implementation branch: PR merge-ref validation is not applicable."
+              ;;
             *)
               echo "Unsupported release-gate event: $EVENT_NAME"
               exit 1
