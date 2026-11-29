@@ -126,6 +126,8 @@ class PackageControlHttpTests(unittest.TestCase):
         self.assertIn("function-result", script)
         self.assertIn("job.lease.recover.preview", script)
         self.assertIn('"provider.catalog": () => "/v1/providers"', script)
+        self.assertIn('"provider.status": () => "/v1/ai/connections"', script)
+        self.assertIn('path !== "/v1/ai/connections"', script)
         self.assertIn('path !== "/v1/providers"', script)
         self.assertIn('"session.status": () => "/v1/auth/status"', script)
         self.assertIn('path !== "/v1/auth/status"', script)
