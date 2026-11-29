@@ -96,7 +96,28 @@ class _BrainSkillsPageState extends State<BrainSkillsPage> {
                                   const SizedBox(width: 12),
                                   Expanded(
                                     child: Text('โหลด Brain Skills ไม่สำเร็จ: ${snapshot.error}'),
-  class _BrainContent extends StatelessWidget {
+                                  ),
+                                ],
+                              ),
+                            ),
+                          );
+                        }
+                        final data = snapshot.data!;
+                        return _BrainContent(snapshot: data);
+                      },
+                    ),
+                  ],
+                ),
+              ),
+            );
+          },
+        ),
+      ),
+    );
+  }
+}
+
+class _BrainContent extends StatelessWidget {
   const _BrainContent({required this.snapshot});
 
   final _BrainSnapshot snapshot;
@@ -240,23 +261,6 @@ class _BrainSkillsPageState extends State<BrainSkillsPage> {
         .whereType<Map>()
         .map((item) => Map<String, dynamic>.from(item))
         .toList();
-  }
-}
-
- != null && candidate.toString().trim().isNotEmpty) {
-        return candidate.toString();
-      }
-    }
-    return value.isEmpty ? '—' : value.toString();
-  }
-
-  static int _collectionCount(Map<String, dynamic> value, List<String> keys) {
-    for (final key in keys) {
-      final candidate = value[key];
-      if (candidate is List) return candidate.length;
-      if (candidate is Map) return candidate.length;
-    }
-    return value.isEmpty ? 0 : value.length;
   }
 }
 
