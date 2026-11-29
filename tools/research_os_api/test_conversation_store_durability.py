@@ -16,10 +16,11 @@ except ImportError:
 class ConversationStoreDurabilityTests(unittest.TestCase):
     def setUp(self):
         self.temp = tempfile.TemporaryDirectory()
-        self.env = patch.dict(os.environ, {"RESEARCH_OS_DATA_DIR": self.temp.name}, clear=False)
+        self.env = patch.dict(os.environ, {
+            "RESEARCH_OS_DATA_DIR": self.temp.name,
+            "RESEARCH_OS_CONVERSATION_STORE": "",
+        }, clear=False)
         self.env.start()
-        conversation_store._LOCK.acquire()
-        conversation_store._LOCK.release()
 
     def tearDown(self):
         self.env.stop()
