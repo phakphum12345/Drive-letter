@@ -26,9 +26,15 @@
 | Workflow run | Tested SHA | Observed result |
 |---|---|---|
 | User Control Center CI #46243937662 | `7c2a6d714a1c55f2d3af70f83fd9cde81c17fc49` | PASS — Ubuntu, Windows, macOS contract jobs and Flutter user-surface suite |
-| API Spine and Authentication CI #46244025136 | `86ce0d2d3a9d10f9789d93da5164321b5df039d8` | Python API/OTP suite PASS: 481 tests, 2 skipped, 0 failures; Windows launcher syntax PASS; Owner Special Flutter job still running at last poll |
+| API Spine and Authentication CI #46244025136 | `86ce0d2d3a9d10f9789d93da5164321b5df039d8` | PASS — Python API/OTP suite: 481 tests, 2 skipped, 0 failures; Windows launcher syntax PASS; Owner Special Flutter analyze/tests PASS |
+| Cloud Local API Container #46244211970 | `6c2424e9af41f493b085b13f3ee83f4f95262b26` | PASS — container build/smoke: 40 tests, 2 skipped; disposable PostgreSQL integration: 2 tests |
+| V3.5 Master Final Gate #46244282126 | `c0ab74d551ff4c38f98ba5178d2ae5f7289d7a5d` | PASS — architecture, security, production-readiness evidence, code generation, external-tool, source integrity, API/contracts, E2E and release validation |
 
-The API run includes the cross-tenant assertions for job, evidence and checkpoint reads, package inventory HTTP tests, and session revocation hardening tests. The package control page and Function Inspector were validated on exact SHA `7c2a6d7` by the full User Control Center workflow. The Owner Special Flutter job is a separate Windows validation leg and remains pending; no full release/E2E PASS is claimed.
+The API run includes cross-tenant assertions for job, evidence and checkpoint reads, package inventory HTTP tests, and session revocation hardening tests. The package control page and Function Inspector were validated on exact SHA `7c2a6d7`. Cloud/PostgreSQL integration used only the temporary PostgreSQL service inside GitHub Actions. No production database or volume was created.
+
+The first Final Gate run on the branch failed only because its release-event validator did not yet allow the new branch-push event. The validator was tightened to allow only `e2e/full-system-implementation` for this read-only push path; the rerun passed. This was a workflow event-contract correction, not a product test failure.
+
+These are strong source/contract and disposable-container checks, not proof of a full live staging or production journey. Live OAuth, live provider fallback, durable hosted volume restart, Windows VM install/upgrade/rollback and production observability remain separate gates.
 
 
 ## Remaining phases
