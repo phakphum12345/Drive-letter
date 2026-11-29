@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import base64
 import hashlib
+import hmac
 import json
 import os
 import sys
@@ -186,9 +187,13 @@ class V2ResearchOSHandler(AgentResearchOSHandler):
         Identity and workspace references are pseudonymized; search text,
         workspace names, record content and credentials are never logged.
         """
-        owner_ref = hashlib.sha256(owner_id.encode("utf-8")).hexdigest()[:16]
+        audit_key = (os.environ.get("RESEARCH_OS_SESSION_SECRET") or "").strip()
+        if not audit_key:
+            raise RuntimeError("RESEARCH_OS_SESSION_SECRET is required for workspace audit")
+        key = audit_key.encode("utf-8")
+        owner_ref = hmac.new(key, owner_id.encode("utf-8"), hashlib.sha256).hexdigest()[:16]
         workspace_ref = (
-            hashlib.sha256(workspace_id.encode("utf-8")).hexdigest()[:16]
+            hmac.new(key, workspace_id.encode("utf-8"), hashlib.sha256).hexdigest()[:16]
             if workspace_id else None
         )
         detail: dict[str, Any] = {
@@ -288,9 +293,16 @@ class V2ResearchOSHandler(AgentResearchOSHandler):
             status = HTTPStatus.NOT_FOUND if message.startswith("unknown workspace:") else HTTPStatus.BAD_REQUEST
             code = "workspace_not_found" if status == HTTPStatus.NOT_FOUND else "invalid_workspace_query"
             if status == HTTPStatus.NOT_FOUND:
-                self._audit_workspace_access(
-                    owner_id, workspace_id, "knowledge.search", "denied",
-                )
+                try:
+                    self._audit_workspace_access(
+                        owner_id, workspace_id, "knowledge.search", "denied",
+                    )
+                except (OSError, RuntimeError):
+                    self._send(
+                        HTTPStatus.SERVICE_UNAVAILABLE,
+                        {"error": "workspace_audit_unavailable", "detail": "Access audit event could not be emitted."},
+                    )
+                    return
             self._send(status, {"error": code, "detail": message})
         except (OSError, RuntimeError) as exc:
             self._send(

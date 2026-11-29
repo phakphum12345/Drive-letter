@@ -336,6 +336,6 @@ This current snapshot supersedes older chronological notes in this file that des
 ## Workspace Function Inspector and access audit — implementation update
 
 - Owner-scoped V2 workspace listing and knowledge search are exposed through allowlisted same-origin GET-only Function Inspector runners. Workspace IDs and search length are validated client-side; the API also enforces a 256-character query limit and bounded kind filters.
-- The API emits correlated `workspace.access` events for catalog, per-workspace metadata and knowledge reads, including denied cross-owner/legacy reads. Events use pseudonymous owner/workspace references and omit search terms, workspace names and record content.
+- The API emits correlated `workspace.access` events for catalog, per-workspace metadata and knowledge reads, including denied cross-owner/legacy reads. Events use HMAC-derived pseudonymous owner/workspace references and omit search terms, workspace names and record content.
 - Inventory: 18 packages / 76 functions / 16 verified bindings / 1 partial binding / 59 unbound. Package remains PARTIAL for project CRUD, file lifecycle/retention, external log retention, approved legacy owner mapping and staging acceptance.
 - Exact branch SHA and CI evidence will be appended only after all exact-head workflow steps pass.

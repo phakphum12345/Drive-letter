@@ -12,6 +12,7 @@ from http.server import ThreadingHTTPServer
 from pathlib import Path
 from contextlib import redirect_stderr
 import hashlib
+import hmac
 
 import agent_server
 from agent_orchestrator import AgentOrchestrator
@@ -341,8 +342,9 @@ class V2CompatibilityTests(unittest.TestCase):
             item["operation"] == "knowledge.search" and item["outcome"] == "denied"
             for item in details
         ))
-        owner_ref = hashlib.sha256(b"v2-test-owner").hexdigest()[:16]
-        workspace_ref = hashlib.sha256(b"private-ws").hexdigest()[:16]
+        audit_key = b"test-only-v2-server-session-secret"
+        owner_ref = hmac.new(audit_key, b"v2-test-owner", hashlib.sha256).hexdigest()[:16]
+        workspace_ref = hmac.new(audit_key, b"private-ws", hashlib.sha256).hexdigest()[:16]
         self.assertTrue(any(item.get("owner_ref") == owner_ref for item in details))
         self.assertTrue(any(item.get("workspace_ref") == workspace_ref for item in details))
         for event in access:
