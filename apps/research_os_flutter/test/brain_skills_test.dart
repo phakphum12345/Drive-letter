@@ -12,18 +12,6 @@ class _BrainTestClient extends ResearchOSApiClient {
   final bool denyRuntimeStatus;
 
   @override
-  Future<Map<String, dynamic>> getBrainCapacity() async =>
-      <String, dynamic>{'capacity': 36};
-
-  @override
-  Future<Map<String, dynamic>> getBrainSkills() async =>
-      <String, dynamic>{'skills': <String>['analysis', 'chat', 'research']};
-
-  @override
-  Future<Map<String, dynamic>> getBrainProviders() async =>
-      <String, dynamic>{'providers': <String>['local', 'cloud']};
-
-  @override
   Future<Map<String, dynamic>> getFriendArchitecture() async {
     if (denyRuntimeStatus) {
       throw const ResearchOSApiException(
@@ -32,6 +20,13 @@ class _BrainTestClient extends ResearchOSApiClient {
       );
     }
     return <String, dynamic>{
+      'brain_profiles': <String, dynamic>{
+        '1^3': 1,
+        '3^3': 27,
+        '6^3': 216,
+        '6^6': 46656,
+      },
+      'providers': <String>['local', 'cloud'],
       'skill_catalog': <Map<String, dynamic>>[
         <String, dynamic>{
           'name': 'application_development',
@@ -65,8 +60,8 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(find.text('Brain Skills'), findsOneWidget);
-    expect(find.text('36'), findsOneWidget);
-    expect(find.text('2'), findsOneWidget);
+    expect(find.text('4'), findsOneWidget);
+    expect(find.text('2'), findsNWidgets(2));
     expect(find.text('application_development'), findsOneWidget);
     expect(find.text('analysis'), findsOneWidget);
     expect(find.text('ROS-APP-DEV-001\nv1.0.0'), findsOneWidget);
