@@ -29,7 +29,7 @@ jobs:
   workspace-owner-isolation:
     name: Workspace owner isolation and record-key regression
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
       - uses: actions/setup-python@7f4fc3e22c37d6ff65e88745f38bd3157c663f7c # v5
@@ -47,3 +47,9 @@ jobs:
         env:
           PYTHONPATH: tools/research_os_api:tools/research_curator:.
         run: python -m unittest discover -s tools/research_os_api -p "test_v2_server.py" -v
+      - name: Validate package/function control inventory
+        run: python tools/test_package_function_control_surface.py
+      - name: Run complete Research OS API regression suite
+        env:
+          PYTHONPATH: tools/research_os_api:tools/research_curator:.
+        run: python -m unittest discover -s tools/research_os_api -p "test_*.py" -v

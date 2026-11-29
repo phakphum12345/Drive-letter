@@ -143,6 +143,37 @@ class WorkspaceKnowledgeEngineTests(unittest.TestCase):
             self.assertEqual(alpha[0]["content"], "alpha private knowledge")
             self.assertEqual(beta[0]["content"], "beta private knowledge")
 
+    def test_legacy_schema_one_export_remains_importable(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            source = Path(tmp) / "legacy-v1.json"
+            source.write_text(
+                json.dumps({
+                    "schema_version": 1,
+                    "workspace": {
+                        "workspace_id": "legacy-import",
+                        "name": "Legacy import",
+                    },
+                    "records": [{
+                        "record_id": "legacy-record",
+                        "kind": "document",
+                        "title": "Legacy evidence",
+                        "content": "preserved legacy content",
+                        "provenance": {
+                            "source_type": "document",
+                            "source_id": "legacy-source",
+                        },
+                        "tags": ["legacy"],
+                    }],
+                }),
+                encoding="utf-8",
+            )
+            engine = WorkspaceKnowledgeEngine(Path(tmp) / "target")
+            result = engine.import_workspace(source)
+            self.assertEqual(result["records_imported"], 1)
+            self.assertEqual(engine.search("legacy-import", "legacy")[0]["content"], "preserved legacy content")
+            self.assertEqual(engine.list_workspaces(owner_id="owner-a"), [])
+
+
     def test_legacy_unowned_workspace_is_not_visible_in_owner_scoped_listing(self):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp) / "workspaces"
