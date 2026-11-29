@@ -51,7 +51,8 @@ class CloudLocalStore:
             timeout = max(1.0, min(float(os.getenv("RESEARCH_OS_DB_POOL_TIMEOUT", "10")), 60.0))
             self._pg_pool = ConnectionPool(
                 conninfo=configured, min_size=1, max_size=max_size,
-                timeout=timeout, kwargs={"autocommit": False, "row_factory": dict_row},
+                timeout=timeout, open=True,
+                kwargs={"autocommit": False, "row_factory": dict_row},
             )
         else:
             if os.getenv("RENDER", "").strip().lower() == "true" or os.getenv("RESEARCH_OS_RUNTIME_MODE", "").strip().lower() == "cloud":
@@ -118,7 +119,13 @@ class CloudLocalStore:
         try:
             yield db
         finally:
-            self._release(db)
+            try:
+                if self.backend == "postgres":
+                    # SELECT opens a transaction with autocommit disabled.
+                    # Return an idle connection to the pool, never one in INTRANS.
+                    db.rollback()
+            finally:
+                self._release(db)
 
     def initialize(self) -> None:
         ddl = (
