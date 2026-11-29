@@ -169,6 +169,7 @@ class CloudLocalStorePostgresIntegrationTests(unittest.TestCase):
                 "execution_mode": "LOCAL",
                 "data_classification": "LOCAL_ONLY",
                 "task_type": "analysis",
+                "source_sha": "a" * 40,
                 "required_capabilities": ["filesystem.read"],
                 "idempotency_key": "http-" + uuid.uuid4().hex,
             },
