@@ -31,9 +31,11 @@
 20. Registered `job.lease.recover.preview` in the Package/Function inventory and exposed it as a read-only Inspector function; extended the DOM harness and API tests to cover the preview route.
 21. Added a dedicated Function Inspector recovery panel for `job.lease.recover`: strict Job ID validation, owner-scoped preview, eligible-state check, separate browser confirmation, one POST with the exact preview fingerprint, stale-preview rejection, and no automatic retry. Network ambiguity clears the preview and tells the user to refresh before any retry.
 22. Added tenant identity-context tests proving client-supplied owner/profile/session/role headers are ignored, distinct principals receive distinct stable profile IDs, server-owned Friend owner scope is respected, and invalid user/session/owner scope components fail closed.
-23. Updated E2E-021 to include Function Runner, secret-redaction, lease preview, and explicit confirmation acceptance criteria; full browser execution remains UNKNOWN until a real browser journey runs.
+23. Updated E2E-021 to include Function Runner, secret-redaction, lease preview, and explicit confirmation acceptance criteria; full browser execution remains UNKNOWN until the new Chromium CI job completes successfully.
 24. Added E2E-022 and E2E-023 for tenant identity-context isolation and OAuth pending-state expiry/capacity behavior.
-25. Updated the roadmap to record the no-new-PR implementation mode.
+25. Added a real Chromium/Playwright browser journey that starts an isolated local API, signs in with a synthetic session, exercises package filtering, reads owner-scoped jobs, verifies lease preview errors, completes a mocked preview-confirm interaction, and ensures unbound functions expose no controls.
+26. Added a dedicated pinned-Playwright CI job to the API/Auth workflow; the first run is pending and must pass before browser E2E is considered verified.
+27. Updated the roadmap to record the no-new-PR implementation mode.
 
 ## Exact CI evidence observed
 
