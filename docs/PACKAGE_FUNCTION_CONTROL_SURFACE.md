@@ -32,13 +32,13 @@ Each function must declare:
 
 A button is not an executor. Navigation, local simulation toggles, static cards, browser localStorage and read-only API observations must not be labelled as production execution.
 
-Function bindings are recorded per function in `function_bindings` only after the route, executor, authorization scope, input/output contract, retry behavior, audit destination and source tests are identified. Unbound functions remain `UNKNOWN` in the inspector. The current verified example is `worker.queue/job.lease.recover`: it is owner-scoped, explicitly user-initiated, atomically audits an expired lease as `FAILED`, and deliberately does not auto-retry to avoid duplicate side effects.
+Function bindings are recorded per function in `function_bindings` only after the route, executor, authorization scope, input/output contract, retry behavior, audit destination and source tests are identified. Unbound functions remain `UNKNOWN` in the inspector. Verified bindings currently include `web.control_center/jobs.list` (bounded 1–100 and owner-scoped) and `worker.queue/job.lease.recover` (explicitly user-initiated, atomically audits an expired lease as `FAILED`, and deliberately does not auto-retry). `web.control_center/agents.list` and `web.control_center/evidence.read` are marked `PARTIAL` because pagination/retention controls remain incomplete.
 
 ## Package inventory
 
 | Package | Current page state | Function state | Priority gaps |
 |---|---|---|---|
-| Web Control Center | Existing / partial | Partial | Function inspector, search/filter, evidence drill-down |
+| Web Control Center | Existing / partial | Partial | Package/Function Inspector and search/filter exist; jobs.list is verified, agents.list and evidence.read are owner-scoped but need pagination/retention controls; evidence drill-down UI remains open |
 | Native Control Center | Existing / partial | Partial | Remove ambiguity between navigation/simulation and runtime execution |
 | Identity and Sessions | Existing / partial | Partial | Live OAuth, refresh/revocation, tenant authorization |
 | Projects and Files | Existing / partial | Partial | Authoritative CRUD/upload/edit/delete and owner isolation |
@@ -49,7 +49,7 @@ Function bindings are recorded per function in `function_bindings` only after th
 | Plugin Marketplace | Missing | MISSING_EXECUTOR | Manifest, install lifecycle, scoped permissions, secret and audit stores |
 | API Management | Existing / partial | Partial | Runtime usage ledger, durable persistence, credential recovery |
 | Storage / Backup / Recovery | Backend only | Partial | PostgreSQL integration, durable volume, encryption policy, measured RPO/RTO |
-| Worker Queue / Dispatch | No user page | Partial | Explicit expired-lease failure/audit exists; automatic retry is withheld until idempotency/checkpoint safety is proven; cross-runtime dispatch, DLQ and restart recovery remain open |
+| Worker Queue / Dispatch | No user page | Partial | Explicit expired-lease failure/audit is tested; automatic retry is withheld until idempotency/checkpoint safety is proven; cross-runtime dispatch, DLQ and restart recovery remain open |
 | Local Runtime / Cloud Fallback | Partial | Partial | Local-first proof, explicit consent and no-duplicate recovery |
 | Windows Installer / Service | Operations only | Partial | Disposable VM install/upgrade/rollback/uninstall and signature evidence |
 | Evidence / Audit | Existing / partial | Partial | Unified provenance, atomicity and retention |
