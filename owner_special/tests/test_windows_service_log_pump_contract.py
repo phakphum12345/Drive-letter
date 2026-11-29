@@ -4,7 +4,7 @@ import unittest
 
 
 REPOSITORY_ROOT = Path(__file__).resolve().parents[2]
-SERVICE_HOST_SOURCE = REPOSITORY_ROOT / "windows_service" / "Program.cs"
+SERVICE_HOST_SOURCE = REPOSITORY_ROOT / "owner_special" / "windows_service" / "Program.cs"
 
 
 class OwnerServiceLogPumpContractTests(unittest.TestCase):
