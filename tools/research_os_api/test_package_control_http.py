@@ -79,6 +79,8 @@ class PackageControlHttpTests(unittest.TestCase):
             page = response.read().decode("utf-8")
             self.assertEqual(200, response.status)
         self.assertIn("Package & Function Control", page)
+        self.assertIn("LIMITED PREVIEW + EXPLICIT CONFIRM", page)
+        self.assertIn("UNKNOWN FUNCTIONS HAVE NO EXECUTOR", page)
         with urlopen(self.base + "/package-control.js", timeout=3) as response:
             script = response.read().decode("utf-8")
             self.assertEqual(200, response.status)
