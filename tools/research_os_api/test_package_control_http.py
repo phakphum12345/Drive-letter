@@ -47,6 +47,9 @@ class PackageControlHttpTests(unittest.TestCase):
             self.assertEqual(200, response.status)
         self.assertIn("execution_enabled", script)
         self.assertIn('fetch("/v1/control-center/packages"', script)
+        self.assertIn("Executor binding", script)
+        self.assertIn("NOT_REGISTERED", script)
+        self.assertIn("NOT_BOUND", script)
 
 
 if __name__ == "__main__":
