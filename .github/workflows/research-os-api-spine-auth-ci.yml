@@ -1,6 +1,12 @@
 name: Research OS API Spine and Authentication CI
 
 on:
+  push:
+    branches:
+      - e2e/full-system-implementation
+    paths:
+      - "tools/research_os_api/**"
+      - ".github/workflows/research-os-api-spine-auth-ci.yml"
   pull_request:
     branches: [main, docs/research-os-cloud-local-architecture]
     paths:
