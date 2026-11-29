@@ -46,7 +46,7 @@ Every run below tested exact implementation SHA `d1a6a7272f51c6dd73540c5fc20782f
 - E2E-021 Package Control UI: PASS on PR head; Chromium covers package search/status filters, owner-scoped reads, safe projections, error states and unbound-function lockout.
 - E2E-024 lease recovery: PASS; integrated Chromium preview/confirm/replay journey reaches the disposable API and verifies stale/replay rejection.
 - E2E-025 Owner-only API metadata RBAC: PASS; USER receives 403, OWNER receives 200 and secret-safe metadata.
-- The package/function inventory contains 18 packages, 76 declared functions and 14 verified executor bindings across 8 packages.
+- The package/function inventory contains 18 packages, 76 declared functions, 14 verified executor bindings across 8 packages, 3 source-backed partial bindings and 59 functions with no verified executor binding. Partial workspace routes remain disabled until tenant ownership is enforced; API-key lifecycle remains partial until metadata and credential writes are atomic.
 
 ## Evidence interpretation and remaining boundary
 
