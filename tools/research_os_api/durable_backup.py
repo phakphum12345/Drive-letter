@@ -11,6 +11,7 @@ import hashlib
 import json
 import os
 import shutil
+import stat
 import tempfile
 import zipfile
 from datetime import datetime, timezone
@@ -111,6 +112,8 @@ def verify_backup(archive: Path) -> dict[str, Any]:
                     raise BackupError("manifest contains duplicate file path")
                 expected.add(relative)
                 info = bundle.getinfo(relative)
+                if stat.S_ISLNK(info.external_attr >> 16):
+                    raise BackupError(f"symbolic link entry is forbidden: {relative}")
                 data_hash = hashlib.sha256(bundle.read(info)).hexdigest()
                 if info.file_size != int(item.get("size", -1)) or data_hash != item.get("sha256"):
                     raise BackupError(f"checksum or size mismatch: {relative}")
