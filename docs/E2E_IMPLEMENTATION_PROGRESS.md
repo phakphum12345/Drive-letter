@@ -282,3 +282,37 @@ API/Auth run #46251863947 completed successfully on SHA `ad764b04417c0c26f742194
 - The run recorded 519 Python API tests / 5 skipped and 10 inventory consistency tests. Later documentation-only commits are not represented as tested code changes; PR #131 must pass on its exact final head.
 - API-key lifecycle remains PARTIAL because credential digest storage and management metadata/audit are separate writes. Workspace routes remain PARTIAL until per-owner scope is enforced.
 - Production remains NOT_READY_FOR_PRODUCTION pending approved hosted storage/RPO-RTO, live OAuth/two-tenant tests, deployed Windows Agent, signed installer/rollback, production telemetry and complete user journey.
+
+## Current mainline audit — 2026-11-29 (PR #132)
+
+- Canonical repository: `phakphum12345/Drive-letter`.
+- Current `main` SHA: `3310539822cce3f112088a5082cefb36ea9aa09f`.
+- Latest merged change: PR [#132 — Clarify Cloud storage readiness and provider setup](https://github.com/phakphum12345/Drive-letter/pull/132).
+- PR #132 head SHA: `1d116b099afe65b0b6e5a430f8b8f7a06c19bd9b`; merge commit: `3310539822cce3f112088a5082cefb36ea9aa09f`.
+- PR #132 exact-head checks: 65 total; 61 success, 4 skipped, 0 failed, 0 pending at merge review.
+- Post-merge checks on the merge commit: 59 total; 49 success, 10 skipped, 0 failed, 0 pending at the latest completed inventory.
+- Open PRs at the time of this audit: none.
+- PR #132 reconciled the unique Cloud + Local storage readiness UI, provider-neutral setup guide, and owner-controlled Render environment placeholder. It did not create a database, set a secret, deploy/restart a service, provision paid infrastructure, or change production data.
+- The stale PR #124 branch was superseded by PR #132; PR #128's durable-storage implementation is already included in merged PR #129 and was not duplicated.
+
+### Current decision
+
+**CODE_MERGED; NOT_READY_FOR_PRODUCTION.** Repository CI and source-backed component tests are green for the observed main commit. They do not close the external runtime/staging acceptance gates below.
+
+### Remaining external gates (still BLOCKED / UNKNOWN)
+
+1. Owner-approved hosted PostgreSQL and durable file storage, including restart/reconnect, checksums, backup/restore and measured RPO/RTO.
+2. Approved legacy-store mapping, disposable migration rehearsal, reconciliation and rollback.
+3. Live OAuth with two independently provisioned staging principals and cross-tenant read/write/delete/export tests.
+4. Deployed Windows Agent against a disposable staging API, including enrollment, lease renewal, partition/reconnect, restart, checkpoint resume and duplicate suppression.
+5. Production observability, distributed tracing, alert delivery and runbook exercise.
+6. Complete fresh-install → sign-in → workspace → research → provider → result/evidence/export → sign-out journey on approved staging.
+7. Live Ollama/provider timeout and explicit-consent Gemini fallback with approved test credentials; CA-trusted signed release, SBOM and reproducible provenance.
+8. Read-only diagnosis of the user's actual Windows Friend service host; GitHub CI cannot establish local service/listener health.
+
+### Audit and safety rules
+
+- Keep this register open until each external gate has exact environment, tested SHA, reproducible evidence, owner/reviewer and residual-risk statement, or is explicitly blocked with the missing owner action.
+- Never infer live service health from source tests or GitHub-hosted runners.
+- No production credentials, user data, Owner Friend data, paid resources, Render secrets, deployment settings or service restarts were changed by this audit.
+- Skipped checks are recorded as skipped, not silently counted as successful; each workflow's skip policy remains authoritative.
