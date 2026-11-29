@@ -52,10 +52,10 @@ class _HomePageState extends State<HomePage> {
         _knowledge = results[5] as Map<String, dynamic>?;
         _loading = false;
       });
-    } on Object catch (error) {
+    } on Object {
       if (!mounted) return;
       setState(() {
-        _error = error.toString();
+        _error = 'Research OS could not load the dashboard. Check the API connection and retry.';
         _loading = false;
       });
     }
