@@ -9,10 +9,10 @@ const {chromium} = require("playwright");
 const repoRoot = path.resolve(__dirname, "../..");
 const apiRoot = path.join(repoRoot, "tools", "research_os_api");
 const tempRoot = fs.mkdtempSync(path.join(os.tmpdir(), "research-os-package-browser-"));
-const secret = "isolated-browser-e2e-session-secret-not-for-production";
+const testSigningKey = "isolated-browser-e2e-session-key-not-for-production";
 const env = {
   ...process.env,
-  RESEARCH_OS_SESSION_SECRET: secret,
+  RESEARCH_OS_SESSION_SECRET: testSigningKey,
   RESEARCH_OS_DATA_DIR: path.join(tempRoot, "data"),
   RESEARCH_OS_V3_DATA_DIR: path.join(tempRoot, "v3-data"),
   RESEARCH_OS_PROVIDER: "mock",
