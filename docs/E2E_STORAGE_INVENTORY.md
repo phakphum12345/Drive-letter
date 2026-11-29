@@ -40,3 +40,10 @@ OAuth tokens, session secrets, API credentials, and Owner Friend data require se
 - Staging-only legacy migration rehearsal with idempotency, duplicate/conflict handling, checkpoint recovery, and source preservation.
 - Measured RPO/RTO from actual backup and restore runs.
 - Owner Friend backup/restore requires a separately approved data owner, export, encryption, and recovery plan.
+
+
+## Legacy migration contract added in PR-B
+
+`tools/research_os_api/legacy_migration.py` defines a deterministic migration record and an adapter protocol. It supports dry-run, stable source identity, payload SHA-256 comparison, per-record idempotency checkpoints, and explicit conflict reporting. Its in-memory sink is test-only. A production PostgreSQL sink must commit the imported row and checkpoint atomically and must be validated against a disposable database before any migration is enabled.
+
+The generic engine is not authorization to migrate any live data. It does not scan the filesystem automatically, infer ownership for unscoped records, move OAuth credentials, or delete legacy sources. Ambiguous owner mapping is a conflict requiring explicit resolution.
