@@ -25,10 +25,11 @@
 
 | Workflow run | Tested SHA | Observed result |
 |---|---|---|
-| API Spine and Authentication CI #46243422846 | `03c75edd202009e49ef00d469641b2b4efacca8d` | Python API/OTP contract job PASS; Windows launcher syntax PASS; Owner Special Flutter still running at last poll |
-| User Control Center CI #46243735261 | `1fab2f7774fef1da89970b84236107662be635ea` | Web/API contract jobs PASS on Ubuntu, Windows and macOS; Flutter user-surface suite PASS |
+| User Control Center CI #46243937662 | `7c2a6d714a1c55f2d3af70f83fd9cde81c17fc49` | PASS — Ubuntu, Windows, macOS contract jobs and Flutter user-surface suite |
+| API Spine and Authentication CI #46244025136 | `86ce0d2d3a9d10f9789d93da5164321b5df039d8` | Python API/OTP suite PASS: 481 tests, 2 skipped, 0 failures; Windows launcher syntax PASS; Owner Special Flutter job still running at last poll |
 
-API/OTP discovery on run #46243757579 completed successfully: 481 tests ran, 2 skipped, 0 failures; the Windows launcher syntax job passed. The Owner Special Flutter job was still running at last poll. The newest Function Inspector change is at SHA `7c2a6d714a1c55f2d3af70f83fd9cde81c17fc49`; fresh API and Control Center workflows are queued for that SHA. These are source/contract checks, not a full staging E2E release pass.
+The API run includes the cross-tenant assertions for job, evidence and checkpoint reads, package inventory HTTP tests, and session revocation hardening tests. The package control page and Function Inspector were validated on exact SHA `7c2a6d7` by the full User Control Center workflow. The Owner Special Flutter job is a separate Windows validation leg and remains pending; no full release/E2E PASS is claimed.
+
 
 ## Remaining phases
 
