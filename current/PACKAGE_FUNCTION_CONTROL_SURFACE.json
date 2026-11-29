@@ -391,7 +391,26 @@
       "tests": [
         "tools/research_os_api/test_management_http_rbac.py"
       ],
-      "risk": "HIGH"
+      "risk": "HIGH",
+      "function_bindings": [
+        {
+          "function_id": "api.metadata.read",
+          "status": "EXECUTABLE_VERIFIED",
+          "method": "GET",
+          "route": "/platform/v1/apis",
+          "executor": "ManagementHTTP.dispatch → ManagementService.list('apis')",
+          "authorization": "Verified signed session with OWNER role required; non-OWNER returns 403; response is API metadata only, not API key material",
+          "input_schema": "No body",
+          "output_schema": "{items:ApiMetadata[],count:number}",
+          "approval": "Read-only Owner metadata inspection; no lifecycle or key operation",
+          "timeout_retry": "Single same-origin GET; no retry",
+          "audit": "Read-only metadata query; no mutation audit",
+          "tests": [
+            "tools/research_os_api/test_package_control_playwright.js",
+            "tools/research_os_api/test_management_http_rbac.py"
+          ]
+        }
+      ]
     },
     {
       "id": "storage.backup",
