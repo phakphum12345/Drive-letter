@@ -33,6 +33,11 @@ class PackageControlHttpTests(unittest.TestCase):
         self.assertEqual("read_only_inventory", payload["authority"])
         self.assertFalse(payload["execution_enabled"])
         self.assertGreater(payload["count"], 0)
+        worker = next(item for item in payload["packages"] if item["id"] == "worker.queue")
+        binding = next(item for item in worker["function_bindings"] if item["function_id"] == "job.lease.recover")
+        self.assertEqual("EXECUTABLE_VERIFIED", binding["status"])
+        self.assertEqual("POST", binding["method"])
+        self.assertIn("recover_expired_lease", binding["executor"])
         for package in payload["packages"]:
             self.assertNotIn("api_secret", package)
             self.assertNotIn("client_secret", package)
@@ -50,6 +55,8 @@ class PackageControlHttpTests(unittest.TestCase):
         self.assertIn("Executor binding", script)
         self.assertIn("NOT_REGISTERED", script)
         self.assertIn("NOT_BOUND", script)
+        self.assertIn("binding.route", script)
+        self.assertIn("Function-level test evidence", script)
 
 
 if __name__ == "__main__":
