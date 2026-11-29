@@ -16,7 +16,7 @@ permissions:
   contents: read
 
 concurrency:
-  group: research-os-cloud-local-container-\${{ github.event.pull_request.number || github.ref }}
+  group: research-os-cloud-local-container-${{ github.event.pull_request.number || github.ref }}
   cancel-in-progress: true
 
 jobs:
@@ -32,6 +32,7 @@ jobs:
         run: |
           docker run -d --name research-os-api-ci \
             -e RESEARCH_OS_RUNTIME_MODE=cloud \
+            -e RESEARCH_OS_PROVIDER=mock \
             -e PORT=8080 \
             -p 127.0.0.1:18080:8080 \
             research-os-api:ci
