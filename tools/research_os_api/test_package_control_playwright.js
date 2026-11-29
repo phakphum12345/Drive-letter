@@ -245,6 +245,71 @@ function waitForServer(processHandle) {
     assert.match(await page.locator(".function-result").innerText(),/ยืนยันสำเร็จ/);
     assert.equal(await confirmButton.isDisabled(),true);
 
+    // Exercise the complete recovery flow against the real isolated API and SQLite store.
+    // The test seeds a synthetic owner-scoped lease and expires it directly in the
+    // disposable test database; no external service or persistent user data is touched.
+    const realJobId = execFileSync("python", [
+      "-c",
+      [
+        "import json",
+        "from cloud_local_store import CloudLocalStore",
+        "owner = 'browser-user'",
+        "job_id = 'browser-real-recovery-job'",
+        "store = CloudLocalStore()",
+        "job = {",
+        "  'contract_version': '1.0', 'request_id': 'browser-req', 'correlation_id': 'browser-corr',",
+        "  'created_at': '2026-11-29T00:00:00Z',",
+        "  'actor': {'principal_type': 'user', 'principal_id': owner},",
+        "  'owner_id': owner, 'job_id': job_id, 'execution_mode': 'LOCAL',",
+        "  'status': 'WAITING_FOR_LOCAL_AGENT', 'task_type': 'repo.audit',",
+        "  'required_capabilities': ['filesystem.read'], 'data_classification': 'LOCAL_ONLY',",
+        "  'idempotency_key': 'browser-real-recovery-idempotency', 'input_refs': [], 'output_refs': [],",
+        "  'policy_decision_id': 'cloud-local.local-only.v1', 'attempt': 0",
+        "}",
+        "store.create_job(job)",
+        "grant = store.create_enrollment_grant(owner)",
+        "agent, _ = store.enroll_agent(grant, owner_id=owner, device_id='browser-recovery-device',",
+        "  protocol_versions=['1.0'], capabilities=[{'name':'filesystem.read','version':'1'}],",
+        "  os_name='Linux', os_version='CI', agent_version='test')",
+        "claimed = store.claim_local_job(owner, agent['agent_id'])",
+        "assert claimed and claimed['status'] == 'ASSIGNED'",
+        "with store._transaction() as db:",
+        "  store._execute(db, 'UPDATE cloud_local_jobs SET lease_expires_at=? WHERE owner_id=? AND job_id=?',",
+        "    ('2000-01-01T00:00:00Z', owner, job_id))",
+        "store.close()",
+        "print(job_id)"
+      ].join("\\n")
+    ], {cwd:apiRoot, env, encoding:"utf8"}).trim();
+    assert.equal(realJobId,"browser-real-recovery-job");
+
+    await page.getByRole("button", {name:/กลับไปยัง Package/}).click();
+    await page.locator('.function-row:has(code:text-is("job.lease.recover"))').click();
+    await page.getByLabel("Job ID for lease recovery").fill(realJobId);
+    await page.getByRole("button", {name:"Preview recovery"}).click();
+    const realConfirm = page.getByRole("button", {name:"Confirm recovery — mark FAILED"});
+    await page.waitForFunction(() => {
+      const button = [...document.querySelectorAll("button")].find(item => item.textContent.includes("Confirm recovery"));
+      return button && !button.disabled;
+    });
+    assert.match(await page.locator(".function-result").innerText(),/MANUAL_REVIEW_REQUIRED/);
+    page.once("dialog", dialog => dialog.accept());
+    await realConfirm.click();
+    await page.waitForFunction(() => {
+      const output = document.querySelector(".function-result")?.textContent || "";
+      return output.includes("ยืนยันสำเร็จ") && output.includes("recovery_audit_appended");
+    });
+    const realJob = await page.evaluate(async id => {
+      const response = await fetch("/api/v1/jobs/" + encodeURIComponent(id), {
+        credentials:"same-origin", cache:"no-store", headers:{"Accept":"application/json"}
+      });
+      return {status:response.status, payload:await response.json()};
+    }, realJobId);
+    assert.equal(realJob.status,200);
+    assert.equal(realJob.payload.job.status,"FAILED");
+    assert.equal(realJob.payload.job.lease_id,null);
+    assert.equal(realJob.payload.job.lease_expires_at,null);
+    assert.equal(realJob.payload.job.recovery_state,"MANUAL_REVIEW_REQUIRED");
+
     await page.getByRole("button", {name:/กลับไปยัง Package/}).click();
     await page.locator(".function-row").filter({hasText:"queue.enqueue"}).click();
     assert.equal(await page.getByRole("button", {name:"Run read-only request"}).count(),0);
