@@ -21,7 +21,7 @@ ALLOWED_BINDING_FIELDS = {
 }
 BINDING_TEXT_FIELDS = ALLOWED_BINDING_FIELDS - {"tests"}
 ALLOWED_CONTROL_CONTRACT_FIELDS = {
-    "package_page", "function_inspector", "execution_policy", "evidence_policy",
+    "package_page", "function_inspector", "execution_policy", "evidence_policy", "safety",
 }
 
 
