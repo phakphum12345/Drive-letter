@@ -107,5 +107,25 @@ class PackageFunctionControlSurfaceTests(unittest.TestCase):
             self.assertIn(required, gaps)
 
 
+    def test_unscoped_workspace_routes_remain_partial_and_disabled(self):
+        package = next(item for item in self.matrix["packages"] if item["id"] == "projects.files")
+        bindings = {item["function_id"]: item for item in package.get("function_bindings", [])}
+        for function_id in ("workspace.list", "knowledge.search"):
+            binding = bindings[function_id]
+            self.assertEqual(binding["status"], "PARTIAL")
+            self.assertIn("owner", binding["authorization"].lower())
+        ui = (ROOT / "apps" / "research_os_web" / "package-control.js").read_text(encoding="utf-8")
+        self.assertNotIn('"workspace.list":', ui)
+        self.assertNotIn('"knowledge.search":', ui)
+
+    def test_api_key_lifecycle_remains_partial_until_cross_store_atomicity(self):
+        package = next(item for item in self.matrix["packages"] if item["id"] == "api.management")
+        binding = next(item for item in package["function_bindings"] if item["function_id"] == "api_key.lifecycle")
+        self.assertEqual(binding["status"], "PARTIAL")
+        self.assertIn("not atomic", binding["audit"].lower())
+        self.assertIn("no Function Inspector mutation control", binding["gap"])
+
+
+
 if __name__ == "__main__":
     unittest.main()
