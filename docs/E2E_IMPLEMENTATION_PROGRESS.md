@@ -318,3 +318,15 @@ This current snapshot supersedes older chronological notes in this file that des
 - Never infer live service health from source tests or GitHub-hosted runners.
 - No production credentials, user data, Owner Friend data, paid resources, Render secrets, deployment settings or service restarts were changed by this audit.
 - Skipped checks are recorded as skipped, not silently counted as successful; each workflow's skip policy remains authoritative.
+
+## Workspace owner isolation and record-key integrity — 2026-11-29
+
+- Base `main`: `2025cb342ba069ae8f016261c1c65aabe23df002`; implementation branch: `fix/workspace-owner-isolation-record-key`.
+- V2 `/v2/workspaces` now derives `owner_id` only from the verified Research OS session's `user_id` and filters the workspace catalog at the engine query boundary.
+- V2 `/v2/workspaces/{workspace_id}/knowledge` passes the same verified owner scope into `WorkspaceKnowledgeEngine.search`; foreign-owner and ownerless legacy workspaces return the same `404 workspace_not_found` response.
+- Workspace schema is now version 2 with backward-compatible schema-v1 reads/imports. Legacy workspaces without an owner mapping remain intact on disk but are hidden from owner-scoped reads; no automatic ownership assignment or data migration was performed.
+- Knowledge record keys are now `(workspace_id, record_id)`, preventing identical record IDs in separate workspaces from overwriting one another. Regression tests verify both records survive engine restart.
+- Exact tested head: `4072fdf1d05eacef850e49eec3d2ed1b469606ce`; workflow run [#46277541315](https://github.com/phakphum12345/Drive-letter/actions/runs/46277541315) PASS.
+- Evidence: Python compile PASS; 5 WorkspaceKnowledgeEngine tests PASS; 9 V2 HTTP tests PASS; 10 package/function inventory validator tests PASS; full Research OS API suite 520 tests / 5 skipped PASS.
+- The two workspace functions remain `PARTIAL` in the machine inventory because Function Inspector read-only runners, per-workspace access audit, approved legacy owner mapping and local entrypoint/UI acceptance are not complete.
+- No production database, user data, Owner Friend data, Render setting, secret, paid infrastructure or running service was changed.
