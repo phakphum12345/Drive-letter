@@ -132,7 +132,7 @@
         jobInput.autocomplete = "off";
         jobInput.maxLength = 128;
         jobInput.placeholder = "Job ID";
-        jobInput.setAttribute("aria-label","Job ID for evidence read");
+        jobInput.setAttribute("aria-label",functionId === "job.lease.recover.preview" ? "Job ID for lease recovery preview" : "Job ID for evidence read");
         panel.append(jobInput);
       }
       const run = node("button","back-package","Run read-only request");
