@@ -1,6 +1,8 @@
 name: V3.5 Master Final Gate
 
 on:
+  push:
+    branches: [e2e/full-system-implementation]
   pull_request:
     branches: [main]
   workflow_dispatch:
