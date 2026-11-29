@@ -80,8 +80,7 @@ void main() {
 
     await tester.pumpAndSettle();
 
-    expect(find.text('36'), findsOneWidget);
-    expect(find.text('2'), findsOneWidget);
+    expect(find.text('Unavailable'), findsNWidgets(3));
     expect(find.text('Permission denied'), findsOneWidget);
     expect(find.textContaining('owner_required'), findsOneWidget);
     expect(tester.takeException(), isNull);
