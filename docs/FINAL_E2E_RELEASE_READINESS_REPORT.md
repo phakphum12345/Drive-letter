@@ -27,7 +27,7 @@ This is not a Full E2E PASS or production release approval. Critical acceptance 
 - Package/function inventory and Function Inspector with safe allowlisted reads, owner scoping, redaction, pagination, bounded output, Chromium UI tests and explicit lockout for unbound functions.
 - Windows hosted-runner component journeys for clean install, service startup, app-to-service communication, in-place upgrade, uninstall and protected-data preservation.
 
-The machine-readable inventory describes **18 packages and 76 declared functions**. **14 functions across 8 packages have verified executor bindings.** The remaining 62 functions are unbound/partial/unknown/blocked and are not presented as executable. The inventory is a capability map, not a claim that every declared function is implemented.
+The machine-readable inventory describes **18 packages and 76 declared functions**. **14 functions across 8 packages have verified executor bindings**, with **3 source-backed partial bindings** for workspace access and API-key lifecycle. **59 functions have no verified executor binding**. All 62 non-verified functions remain non-executable in the Function Inspector. The inventory is a capability map, not a claim that every declared function is implemented.
 
 ## Exact-head CI evidence
 
