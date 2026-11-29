@@ -224,7 +224,7 @@ class _BrainContent extends StatelessWidget {
             child: Padding(
               padding: const EdgeInsets.all(16),
               child: SelectableText(
-                'Capacity: ${snapshot.capacity}\n\nProviders: ${snapshot.providers}\n\nFriend architecture: ${snapshot.architecture ?? snapshot.architectureError}',
+                'Capacity: ${snapshot.capacity}\n\nProviders: ${snapshot.providers}\n\nSkill catalog entries: ${catalog.length} (metadata only)',
               ),
             ),
           ),
