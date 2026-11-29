@@ -267,7 +267,7 @@ API/Auth run #46251863947 completed successfully on SHA `ad764b04417c0c26f742194
 - Windows hosted-runner component E2E evidence includes clean install, service startup, app-to-service communication, in-place upgrade, uninstall and protected-data preservation. Rollback, certificate-chain/signature qualification and live staging service recovery remain open.
 - Updated `docs/FINAL_E2E_RELEASE_READINESS_REPORT.md`, `docs/FINAL_E2E_EVIDENCE_INDEX.md` and `docs/FINAL_REMAINING_GAP_REGISTER.md` so their counts, merge state and external release gates match the merged implementation evidence.
 - Added inventory-contract tests that verify every EXECUTABLE_VERIFIED binding has method, route, executor, authorization, input/output schema, approval, timeout/retry, audit and test references; tests also enforce machine-inventory counts in the readiness report and keep external P0 gaps explicit.
-- Updated API/Auth CI to run the package/function readiness validator and to trigger on this follow-up branch. Exact-SHA CI for the follow-up branch is pending until its next commit completes.
+- Updated API/Auth CI to run the package/function readiness validator and to trigger on this follow-up branch. Exact-SHA follow-up run #46266153987 passed on `793602eb1314f90f8e88339c744d66a0c2326540` (519 API tests / 5 skipped, 10 inventory tests, Chromium, Flutter and Windows launcher all PASS).
 - PR #128 remains open Draft but is already an ancestor of PR #129; do not merge duplicate storage changes. PR #124 and #114 remain untouched.
 - Release decision remains `CODE_CI_READY_FOR_REVIEW — NOT_READY_FOR_PRODUCTION`. The merge does not close hosted durability/RPO-RTO, live OAuth/two-tenant staging, deployed Windows Agent, complete installer rollback/signature, production telemetry or full user-journey gates.
 
@@ -279,3 +279,22 @@ API/Auth run #46251863947 completed successfully on SHA `ad764b04417c0c26f742194
 - Added an end-to-end ManagementHTTP service test for API-key owner authorization, create/list/get, one-time secret handling, rotate and revoke. The test verifies list/get do not return raw secrets and that rotation/revocation invalidate old credentials.
 - The machine inventory now contains 18 packages / 76 declared functions / 14 verified bindings / 3 source-backed PARTIAL bindings / 59 functions with no verified executor binding. No counts were inflated by treating partial routes as executable.
 - Added regression tests that prevent unscoped workspace routes and non-atomic API-key lifecycle from being presented as executable.
+
+
+## Post-merge and follow-up exact-SHA verification — 2026-11-29
+
+- PR #129 main merge commit `3faca55e0afd017c7970c576339d0af3b16ae977` completed post-merge core gates without failures.
+- Merge-commit checks: 72 total; 58 success, 13 skipped and 1 cancelled; 0 failures. The cancelled check was `Generate current canonical Windows installer` (run #46264437770); the separate Unified Windows Distribution #46264446372 and Owner Special Build Identity Gate #46264437918 completed successfully.
+- Merge-commit workflow runs: 37 total; 32 success, 4 skipped and 1 cancelled. Research OS Unified Final Gate #46264437797, Research OS Gate #46264437839, Research OS CI #46264437813, Unified Windows Distribution #46264446372 and Owner Special Friend Complete #46264437841 completed successfully.
+- Follow-up audit branch exact head: `793602eb1314f90f8e88339c744d66a0c2326540`.
+- API/Auth run #46266153987 completed SUCCESS on that exact SHA:
+  - Package/function inventory and readiness consistency validator: 10 tests PASS.
+  - Python API/OTP suite: 519 tests, 5 skipped, 0 failures.
+  - API-key lifecycle HTTP integration test: OWNER-only create/list/get/rotate/revoke PASS; raw secrets absent from list/get and old keys invalid after rotate/revoke.
+  - Package Control Chromium E2E PASS.
+  - Owner Special Flutter analyze and tests PASS.
+  - Windows dynamic endpoint launcher syntax PASS.
+- The first follow-up API run found a missing `json` import in the new test only; it was corrected before the final exact-SHA run above.
+- Follow-up audit branch remains separate and has no PR opened yet. Next step is to open its review PR only after this exact-SHA evidence is recorded; PR #128 remains open Draft and untouched, PR #124/#114 remain untouched.
+- Production decision remains `NOT_READY_FOR_PRODUCTION`: hosted durable volume/RPO-RTO, live OAuth/two-tenant staging, deployed Windows Agent, complete installer rollback/signature, production telemetry and full user journey remain open.
+
