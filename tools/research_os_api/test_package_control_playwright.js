@@ -92,6 +92,15 @@ function waitForServer(processHandle) {
     });
     assert.match(await page.locator(".function-result").innerText(), /jobs/);
 
+    await page.locator("#search").fill("providers.ai");
+    await page.locator(".package-card").filter({hasText:"AI Providers and Routing"}).click();
+    await page.locator('.function-row:has(code:text-is("provider.catalog"))').click();
+    await page.getByRole("button", {name:"Run read-only request"}).click();
+    await page.waitForFunction(() => document.querySelector(".function-result")?.textContent.includes("HTTP 200"));
+    const providerCatalog = await page.locator(".function-result").innerText();
+    assert.match(providerCatalog,/gemini/);
+    assert.doesNotMatch(providerCatalog,/GEMINI_API_KEY|api_key|credential/i);
+
     await page.locator("#search").fill("worker.queue");
     await page.locator(".package-card").filter({hasText:"Worker Queue and Dispatch"}).click();
     await page.locator(".function-row").filter({hasText:"job.lease.recover.preview"}).click();
