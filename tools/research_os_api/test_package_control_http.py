@@ -41,7 +41,7 @@ class PackageControlHttpTests(unittest.TestCase):
             script = response.read().decode("utf-8")
             self.assertEqual(200, response.status)
         self.assertIn("execution_enabled", script)
-        self.assertNotIn("fetch('/v1/", script)  # API path is intentionally a fixed read-only route.
+        self.assertIn('fetch("/v1/control-center/packages"', script)
 
 
 if __name__ == "__main__":
