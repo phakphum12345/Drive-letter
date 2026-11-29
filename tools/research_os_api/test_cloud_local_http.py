@@ -505,7 +505,7 @@ class CloudLocalHTTPTests(unittest.TestCase):
                 self.assertEqual(401, anonymous_status, (method, path, anonymous_result))
 
         # Foreign attempts must not alter the legitimate owner's records or Agent.
-        self.assertEqual("RUNNING", self.store.get_job("user-a", job["job_id"])["status"])
+        self.assertEqual("CHECKPOINTING", self.store.get_job("user-a", job["job_id"])["status"])
         self.assertEqual(1, len(self.store.list_checkpoints("user-a", job["job_id"])))
         status, heartbeat = self.request("POST", "/api/v1/agents/heartbeat", agent_headers, {})
         self.assertEqual(200, status, heartbeat)
