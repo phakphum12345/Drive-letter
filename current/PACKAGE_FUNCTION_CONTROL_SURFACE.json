@@ -1,7 +1,7 @@
 {
   "schema_version": "1.0",
   "repository": "phakphum12345/Drive-letter",
-  "baseline_ref": "e2e/full-system-implementation",
+  "baseline_ref": "main@3faca55e0afd017c7970c576339d0af3b16ae977",
   "status": "IMPLEMENTATION_IN_PROGRESS",
   "rule": "A control surface is executable only when a canonical server/runtime executor, authorization, validated input/output, audit evidence, and exact-SHA tests are present.",
   "control_contract": {
