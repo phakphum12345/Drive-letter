@@ -19,7 +19,8 @@ class Element {
   replaceChildren(...items) { this.children = [...items]; }
   addEventListener(name, callback) { this.listeners[name] = callback; }
   setAttribute(name, value) { this.attributes[name] = String(value); }
-  click() { if (this.listeners.click) this.listeners.click(); }
+  dispatch(name) { if (this.listeners[name]) this.listeners[name](); }
+  click() { if (!this.disabled && this.listeners.click) this.listeners.click(); }
 }
 const roots = {
   search: new Element("input"),
@@ -203,6 +204,18 @@ const tick = () => new Promise(resolve => setImmediate(resolve));
   await tick();
   await tick();
   assert.equal(confirmButton.disabled, false, "confirmation is enabled only after eligible preview");
+  recoveryInput.value = "job-456";
+  recoveryInput.dispatch("input");
+  assert.equal(confirmButton.disabled, true, "changing Job ID invalidates the previous preview");
+  const beforeStaleConfirm = calls.length;
+  confirmButton.click();
+  await tick();
+  assert.equal(calls.length, beforeStaleConfirm, "stale preview cannot be confirmed after Job ID changes");
+  recoveryInput.value = "job-123";
+  previewButton.click();
+  await tick();
+  await tick();
+  assert.equal(confirmButton.disabled, false, "a fresh preview re-enables confirmation");
   confirmButton.click();
   await tick();
   await tick();
