@@ -61,6 +61,13 @@ class FakeHomeApiClient extends ResearchOSApiClient {
   void close() {}
 }
 
+class FailingPrimaryHomeApiClient extends FakeHomeApiClient {
+  @override
+  Future<Map<String, dynamic>> getHealth() async {
+    throw const ResearchOSApiException('upstream_internal_detail: private backend trace');
+  }
+}
+
 class OfflineOptionalHomeApiClient extends FakeHomeApiClient {
   @override
   Future<Map<String, dynamic>> getAgents() async {
@@ -107,6 +114,26 @@ void main() {
     await tester.tap(find.byKey(const Key('home-workflow-run-home-1')));
     await tester.pumpAndSettle();
     expect(destinations, <int>[2, 15]);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('primary API errors are sanitized before display', (tester) async {
+    configureHomeViewport(tester);
+
+    await tester.pumpWidget(MaterialApp(
+      home: Scaffold(
+        body: HomePage(apiClient: FailingPrimaryHomeApiClient()),
+      ),
+    ));
+    await tester.pumpAndSettle();
+
+    expect(find.text('Research OS API unavailable'), findsOneWidget);
+    expect(
+      find.text('Research OS could not load the dashboard. Check the API connection and retry.'),
+      findsOneWidget,
+    );
+    expect(find.textContaining('upstream_internal_detail'), findsNothing);
+    expect(find.textContaining('private backend trace'), findsNothing);
     expect(tester.takeException(), isNull);
   });
 
