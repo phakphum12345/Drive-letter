@@ -2,14 +2,18 @@ from __future__ import annotations
 
 import tempfile
 import unittest
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
+from unittest.mock import patch
 
 try:
     from .cloud_local_http import CloudLocalHTTP
     from .cloud_local_store import CloudLocalStore
+    from . import cloud_local_store as cloud_local_store_module
 except ImportError:  # pragma: no cover - direct unittest discovery
     from cloud_local_http import CloudLocalHTTP
     from cloud_local_store import CloudLocalStore
+    import cloud_local_store as cloud_local_store_module
 
 
 class CloudLocalHTTPTests(unittest.TestCase):
@@ -175,6 +179,63 @@ class CloudLocalHTTPTests(unittest.TestCase):
         self.assertEqual(200, status)
         self.assertCountEqual(["job.started", "job.completed"], [item["event_type"] for item in evidence_list["evidence"]])
 
+
+    def test_expired_agent_lease_is_explicitly_failed_and_audited_without_retry(self):
+        base = datetime(2026, 11, 29, 8, 0, 0, tzinfo=timezone.utc)
+        with patch.object(cloud_local_store_module, "_now", return_value=base):
+            job = self.create_local_job()
+            agent, agent_headers = self.enroll_agent()
+            status, claim = self.request("POST", "/api/v1/agents/claim", agent_headers, {})
+            self.assertEqual(200, status, claim)
+            lease_token = claim["job"]["lease_token"]
+
+        with patch.object(cloud_local_store_module, "_now", return_value=base + timedelta(seconds=61)):
+            status, result = self.request(
+                "POST", f"/api/v1/jobs/{job['job_id']}/lease/recover", self.user_headers, {}
+            )
+            self.assertEqual(200, status, result)
+            self.assertEqual("FAILED", result["job"]["status"])
+            self.assertEqual("lease_expired", result["job"]["failure_code"])
+            self.assertEqual("MANUAL_REVIEW_REQUIRED", result["recovery_state"])
+            self.assertFalse(result["automatic_retry"])
+            self.assertIsNone(result["job"]["lease_id"])
+            self.assertIsNone(result["job"]["lease_expires_at"])
+
+            status, repeated = self.request(
+                "POST", f"/api/v1/jobs/{job['job_id']}/lease/recover", self.user_headers, {}
+            )
+            self.assertEqual(409, status)
+            self.assertEqual("lease_not_expired_or_job_not_recoverable", repeated["error"])
+
+            status, foreign = self.request(
+                "POST", f"/api/v1/jobs/{job['job_id']}/lease/recover", {"X-Test-User": "user-b"}, {}
+            )
+            self.assertEqual(404, status)
+            self.assertEqual("job_not_found", foreign["error"])
+
+            stale_transition = self.request(
+                "POST", f"/api/v1/jobs/{job['job_id']}/transition", agent_headers,
+                {"lease_token": lease_token, "status": "COMPLETED"},
+            )
+            self.assertNotEqual(200, stale_transition[0])
+
+        audits = self.store.list_recovery_audit("user-a", job["job_id"])
+        self.assertEqual(1, len(audits))
+        self.assertEqual("job.lease_expired", audits[0]["event_type"])
+        self.assertEqual("MANUAL_REVIEW_REQUIRED", audits[0]["decision"])
+        self.assertFalse(audits[0]["automatic_retry"])
+
+    def test_active_lease_cannot_be_recovered_early(self):
+        agent, agent_headers = self.enroll_agent()
+        job = self.create_local_job()
+        status, claim = self.request("POST", "/api/v1/agents/claim", agent_headers, {})
+        self.assertEqual(200, status, claim)
+        status, result = self.request(
+            "POST", f"/api/v1/jobs/{job['job_id']}/lease/recover", self.user_headers, {}
+        )
+        self.assertEqual(409, status)
+        self.assertEqual("lease_not_expired_or_job_not_recoverable", result["error"])
+        self.assertEqual("ASSIGNED", self.store.get_job("user-a", job["job_id"])["status"])
 
     def test_agent_without_repository_inspect_cannot_claim_repo_audit(self):
         self.create_local_job()
