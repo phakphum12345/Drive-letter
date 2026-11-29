@@ -32,6 +32,8 @@ Each function must declare:
 
 A button is not an executor. Navigation, local simulation toggles, static cards, browser localStorage and read-only API observations must not be labelled as production execution.
 
+Function bindings are recorded per function in `function_bindings` only after the route, executor, authorization scope, input/output contract, retry behavior, audit destination and source tests are identified. Unbound functions remain `UNKNOWN` in the inspector. The current verified example is `worker.queue/job.lease.recover`: it is owner-scoped, explicitly user-initiated, atomically audits an expired lease as `FAILED`, and deliberately does not auto-retry to avoid duplicate side effects.
+
 ## Package inventory
 
 | Package | Current page state | Function state | Priority gaps |
