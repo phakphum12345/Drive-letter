@@ -48,7 +48,7 @@ const packagePayload = {
     page_status: "EXISTING_PARTIAL",
     function_status: "PARTIAL",
     authority: "Research OS API",
-    functions: ["evidence.read", "job.lease.recover.preview", "job.lease.recover"],
+    functions: ["evidence.read", "job.lease.recover.preview", "job.lease.recover", "chat.generate"],
     gaps: [],
     tests: [],
     function_bindings: [{
@@ -213,6 +213,16 @@ const tick = () => new Promise(resolve => setImmediate(resolve));
   assert.deepEqual(JSON.parse(mutation.options.body), {confirm:true,lease_fingerprint:"f".repeat(64)});
   assert.equal(confirmations.length, 1, "explicit user confirmation dialog shown");
   assert.match(walk(roots.inspector, el => el.className === "function-result")[0].textContent, /ยืนยันสำเร็จ/);
+
+  const returnAfterRecovery = walk(roots.inspector, el => el.tagName === "BUTTON" && el.textContent.includes("กลับไปยัง Package"))[0];
+  returnAfterRecovery.click();
+  const unknownRow = walk(roots.inspector, el => el.className === "function-row")
+    .find(el => el.children[0] && el.children[0].textContent === "chat.generate");
+  assert.ok(unknownRow, "unbound function remains visible for inspection");
+  unknownRow.click();
+  assert.ok(walk(roots.inspector, el => el.className === "contract-state").some(el => el.textContent === "UNKNOWN"));
+  assert.equal(walk(roots.inspector, el => el.tagName === "BUTTON" && (el.textContent === "Run read-only request" || el.textContent === "Preview recovery")).length, 0,
+    "unknown function must not receive an execution control");
   process.stdout.write("Package Control Function Runner DOM harness: PASS\n");
 })().catch(error => {
   process.stderr.write(String(error.stack || error) + "\n");
