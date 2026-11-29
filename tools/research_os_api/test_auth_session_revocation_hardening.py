@@ -55,7 +55,7 @@ class SessionRevocationHardeningTests(unittest.TestCase):
         token = auth_session.issue_session({"user_id": "user-d", "email": "d@example.test"})
         auth_session.revoke_session(token)
         directory = auth_session._user_scope("user-d")
-        marker_files = list(directory.glob("*.tmp"))
+        marker_files = list((directory / "revocation").glob("*.tmp"))
         self.assertEqual([], marker_files)
         with self.assertRaisesRegex(ValueError, "session revoked"):
             auth_session.verify_session(token)
