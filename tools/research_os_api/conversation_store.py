@@ -8,6 +8,8 @@ import os
 import re
 import secrets
 import threading
+import os
+import tempfile
 from pathlib import Path
 from typing import Any
 
@@ -52,8 +54,10 @@ def _read_all() -> dict[str, Any]:
         return {"sessions": {}, "users": {}}
     try:
         value = json.loads(path.read_text(encoding="utf-8"))
-    except (OSError, json.JSONDecodeError):
+    except FileNotFoundError:
         return {"sessions": {}, "users": {}}
+    except (OSError, json.JSONDecodeError) as exc:
+        raise RuntimeError("conversation store is unreadable; refusing an empty-store fallback") from exc
     if not isinstance(value, dict):
         return {"sessions": {}, "users": {}}
     if not isinstance(value.get("sessions"), dict):
@@ -66,9 +70,16 @@ def _read_all() -> dict[str, Any]:
 def _write_all(value: dict[str, Any]) -> None:
     path = _store_path()
     path.parent.mkdir(parents=True, exist_ok=True)
-    temporary = path.with_suffix(path.suffix + ".tmp")
-    temporary.write_text(json.dumps(value, ensure_ascii=False, indent=2), encoding="utf-8")
-    temporary.replace(path)
+    fd, temporary_name = tempfile.mkstemp(prefix=path.name + ".", suffix=".tmp", dir=path.parent)
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8") as handle:
+            json.dump(value, handle, ensure_ascii=False, indent=2)
+            handle.flush()
+            os.fsync(handle.fileno())
+        os.replace(temporary_name, path)
+    finally:
+        if os.path.exists(temporary_name):
+            os.unlink(temporary_name)
 
 
 def _user_sessions(value: dict[str, Any], user_id: str) -> dict[str, Any]:
