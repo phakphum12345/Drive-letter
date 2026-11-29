@@ -1,6 +1,7 @@
 # Research OS — Final Security Audit
 
-- Reviewed implementation SHA: `d1a6a7272f51c6dd73540c5fc20782f98f56e0de`\n- Merged main SHA: `3faca55e0afd017c7970c576339d0af3b16ae977`
+- Reviewed implementation SHA: `d1a6a7272f51c6dd73540c5fc20782f98f56e0de`
+- Merged main SHA: `3faca55e0afd017c7970c576339d0af3b16ae977`
 - Date: 2026-11-29
 - Decision: **SOURCE_AND_CI_CONTROLS_PASS; INDEPENDENT_AND_STAGING_SECURITY_VALIDATION_OPEN**
 
