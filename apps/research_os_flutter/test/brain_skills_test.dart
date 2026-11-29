@@ -4,7 +4,7 @@ import 'package:research_os_flutter/src/api/research_os_api_client.dart';
 import 'package:research_os_flutter/src/features/brain_skills/brain_skills_page.dart';
 
 class _BrainTestClient extends ResearchOSApiClient {
-  _BrainTestClient({this.deniedStatusCode = 403})
+  _BrainTestClient({this.deniedStatusCode = 200})
       : super(
           baseUrl: 'http://127.0.0.1:8787',
         );
