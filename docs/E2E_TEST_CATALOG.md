@@ -1,0 +1,62 @@
+# Research OS — E2E Test Catalog
+
+- Catalog ID: ROS-E2E-CATALOG-001
+- Baseline SHA: `a11eee71c948045cb4c7d7a6120f0024e18958b5`
+- Rule: no PASS without exact execution evidence, timestamp, target environment and artifact/log reference.
+
+## Status key
+- READY-TO-RUN: test definition and safe test environment are available.
+- BLOCKED: a known prerequisite is missing.
+- UNKNOWN: execution or prerequisite evidence is absent.
+- PASS/FAIL: reserved for executed tests only.
+
+## Required user journeys
+
+| ID | Journey | Preconditions | Action / expected result | Current actual result | Status |
+|---|---|---|---|---|---|
+| E2E-001 | Install and first run | Supported Windows test VM; signed artifact; disposable profile | Install, launch, health ready, no data overwritten | Not executed in this assessment | UNKNOWN |
+| E2E-002 | Authentication/session | Staging API, test OAuth app and test identity | Sign in, obtain session, refresh/status, sign out and revoke | Source endpoints/tests exist; live identity flow not run | UNKNOWN |
+| E2E-003 | Workspace onboarding | Authenticated test user and durable store | Create workspace, reload, verify owner isolation | Live persistence not verified | BLOCKED |
+| E2E-004 | Research create/execute/result | Test workspace and configured provider | Submit task, track state, retrieve result and evidence | No live journey executed | UNKNOWN |
+| E2E-005 | Local Ollama | Isolated Windows/Linux host with Ollama/model | Health, generate, timeout and recovery | Provider config documented; live model call not run | UNKNOWN |
+| E2E-006 | Cloud AI provider | Staging secret and approved quota | Generate through configured provider without leaking key | No credential-backed run | BLOCKED |
+| E2E-007 | Local-to-cloud fallback | Both providers available; policy configured | Simulate local outage; verify consent/policy, fallback and return | Policy/runtime E2E not evidenced | UNKNOWN |
+| E2E-008 | API and database | Staging PostgreSQL, migrations, test identity | CRUD, transaction rollback, restart and reconnect | Cloud mode requires PostgreSQL; no DB provisioned/tested | BLOCKED |
+| E2E-009 | File storage durability | Durable staging volume and test files | Upload, restart service, download and checksum match | Legacy file-backed persistence not qualified | BLOCKED |
+| E2E-010 | Background job/Agent | Worker and enrolled disposable Agent | Enqueue, claim, lease renew, checkpoint, complete, duplicate suppression | Store/contracts exist; worker dispatch and Agent service transport follow-up | BLOCKED |
+| E2E-011 | Control Center UI | Running staging API and browser | Login, status, workspace, error/empty/loading states | HTML/Flutter surfaces exist; browser journey not run | UNKNOWN |
+| E2E-012 | Error/retry/timeout | Fault-injection staging environment | Provider/API failure, bounded retry, safe terminal state | Unit tests exist; integrated failure run not performed | UNKNOWN |
+| E2E-013 | Offline/online recovery | Disposable local host | Disconnect/reconnect and reconcile without duplicate writes | No integrated device/network run | UNKNOWN |
+| E2E-014 | Security boundaries | Two test users, roles and seeded data | Cross-owner reads/writes denied; revoked token rejected | Source-level tests/contracts exist; live cross-tenant test not run | UNKNOWN |
+| E2E-015 | Logs/metrics/diagnostics | Staging telemetry target | Correlation across API/worker/provider; alert fires | Production metrics/tracing/alert backend documented as gap | BLOCKED |
+| E2E-016 | Backup/restore | Approved disposable DB and volume | Backup, restore to clean target, verify counts/checksums | No restore evidence inspected | BLOCKED |
+| E2E-017 | Upgrade/migration/rollback | Prior release and disposable snapshot | Upgrade, migrate, verify compatibility, rollback | No full installer/data migration run | UNKNOWN |
+| E2E-018 | Windows service lifecycle | Disposable supported Windows VM | Install/start/stop/restart/uninstall and preserve data | Windows Agent source exists; service transport and live test open | BLOCKED |
+| E2E-019 | Release artifact integrity | Exact CI artifact, signature/provenance | Verify SHA, signature, SBOM and reproducible metadata | Artifact workflows exist; end-user install/signature audit not run | UNKNOWN |
+| E2E-020 | Full user journey | All above dependencies green | Fresh install → sign in → workspace → research → result → export → sign out | Not executed; upstream P0s open | BLOCKED |
+
+## Execution record template
+
+For every run, append a record:
+
+| Field | Required value |
+|---|---|
+| Test ID | E2E-xxx |
+| Commit SHA | Exact tested SHA |
+| Environment | OS, version, region, runtime mode |
+| Preconditions | Identity, database, provider and data fixture identifiers (never secrets) |
+| Action | Exact command or UI sequence |
+| Expected | Observable acceptance result |
+| Actual | Captured result |
+| Evidence | Workflow URL, job log, artifact checksum, redacted trace |
+| Status | PASS / FAIL / BLOCKED / UNKNOWN |
+| Timestamp | UTC |
+| Operator | Responsible actor |
+
+## Safety rules
+- Use staging and disposable test identities/data.
+- Never run destructive tests against the Owner runtime or user data.
+- Never print tokens, OAuth secrets, API keys or connection strings.
+- Do not provision paid services without explicit approval.
+- Do not treat mocked providers as live-provider proof.
+- Do not mark a test PASS based only on source inspection or CI unrelated to the journey.
