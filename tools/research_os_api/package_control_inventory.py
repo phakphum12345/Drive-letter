@@ -13,7 +13,11 @@ ALLOWED_FUNCTION_STATES = {
 }
 ALLOWED_PACKAGE_FIELDS = {
     "id", "name", "surface", "page_status", "function_status",
-    "authority", "functions", "gaps", "tests", "risk",
+    "authority", "functions", "gaps", "tests", "risk", "function_bindings",
+}
+ALLOWED_BINDING_FIELDS = {
+    "function_id", "status", "method", "route", "executor", "authorization",
+    "input_schema", "output_schema", "approval", "timeout_retry", "audit", "tests",
 }
 
 
@@ -44,7 +48,27 @@ def load_package_inventory(path: str | Path | None = None) -> dict[str, Any]:
         for field in ("functions", "gaps", "tests"):
             if not isinstance(item.get(field), list) or not all(isinstance(value, str) for value in item[field]):
                 raise RuntimeError(f"package {package_id} has an invalid {field} list")
-        projected.append({key: item[key] for key in ALLOWED_PACKAGE_FIELDS if key in item})
+        bindings = item.get("function_bindings", [])
+        if not isinstance(bindings, list):
+            raise RuntimeError(f"package {package_id} has invalid function_bindings")
+        binding_ids: set[str] = set()
+        safe_bindings = []
+        for binding in bindings:
+            if not isinstance(binding, dict):
+                raise RuntimeError(f"package {package_id} has an invalid function binding")
+            function_id = binding.get("function_id")
+            if not isinstance(function_id, str) or function_id not in item["functions"] or function_id in binding_ids:
+                raise RuntimeError(f"package {package_id} has a duplicate or unknown function binding")
+            if binding.get("status") not in ALLOWED_FUNCTION_STATES:
+                raise RuntimeError(f"package {package_id} function {function_id} has an unsupported status")
+            if not isinstance(binding.get("tests", []), list) or not all(isinstance(value, str) for value in binding.get("tests", [])):
+                raise RuntimeError(f"package {package_id} function {function_id} has invalid tests")
+            binding_ids.add(function_id)
+            safe_bindings.append({key: value for key, value in binding.items() if key in ALLOWED_BINDING_FIELDS})
+        projected_item = {key: item[key] for key in ALLOWED_PACKAGE_FIELDS if key in item and key != "function_bindings"}
+        if safe_bindings:
+            projected_item["function_bindings"] = safe_bindings
+        projected.append(projected_item)
     return {
         "schema_version": raw["schema_version"],
         "status": str(raw.get("status", "UNKNOWN")),
