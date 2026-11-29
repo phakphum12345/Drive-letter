@@ -24,6 +24,7 @@
 13. Added deterministic ordering and bounded `limit/offset` pagination with `has_more` to owner-scoped Agent and Evidence reads.
 14. Added a Function Inspector read-only runner for the three verified GET bindings (`jobs.list`, `agents.list`, `evidence.read`): exact route allowlist, same-origin session credentials, no mutation methods, token/secret redaction and bounded output.
 15. Added a Node.js `--check` syntax test for the Package Control JavaScript; the test skips only when Node.js is unavailable.
+16. Hardened the read-only runner with strict Job ID character/length validation, a 15-second abort timeout, no-store requests, JSON content-type enforcement, explicit out-of-allowlist rejection and truthful READ-ONLY-only UI wording.
 16. Updated E2E-021 to include the read-only Function Runner and secret-redaction contract; browser execution remains UNKNOWN until a real browser journey runs.
 17. Updated the roadmap to record the no-new-PR implementation mode.
 
@@ -36,7 +37,7 @@
 | Cloud Local API Container #46245471560 | `df1dd1c2e6d6ccccf4f0b29cd5cb14af47f2e89d` | PASS — container build/smoke: 44 tests, 2 skipped; disposable PostgreSQL integration: 2 tests |
 | V3.5 Master Final Gate #46245891140 | `7b1210766829c3f326b64c889903470c110447d4` | PASS — architecture, security, production-readiness evidence, code generation, external-tool, source integrity, API/contracts, E2E and release validation |
 
-The pagination test initially used a non-contract event type and failed the Cloud Container build on SHA `eb6882c`. The event was corrected to the declared `job.started` value. The exact corrected SHA `df1dd1c` passed the Cloud Container build/smoke suite and disposable PostgreSQL integration. The API suite on SHA `7b12107` passed 490 tests, 2 skipped. A Node syntax-check test and the latest Function Runner updates were added after that run and require a fresh API CI run on the current head.
+The pagination test initially used a non-contract event type and failed the Cloud Container build on SHA `eb6882c`. The event was corrected to the declared `job.started` value. The exact corrected SHA `df1dd1c` passed the Cloud Container build/smoke suite and disposable PostgreSQL integration. The API suite on SHA `7b12107` passed 490 tests, 2 skipped. A later API run on SHA `42a0c80` passed 491 tests, 2 skipped. The latest Function Runner input/timeout/response hardening and corresponding assertions were added after that run and require a fresh API CI run on the current head.
 
 The cloud container run used only a temporary PostgreSQL service inside GitHub Actions. No production database or volume was created.
 
