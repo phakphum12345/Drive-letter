@@ -100,6 +100,8 @@ def verify_backup(archive: Path) -> dict[str, Any]:
             if MANIFEST not in names:
                 raise BackupError("backup manifest is missing")
             manifest = json.loads(bundle.read(MANIFEST))
+            if not isinstance(manifest, dict):
+                raise BackupError("backup manifest must be a JSON object")
             if manifest.get("format") != FORMAT or manifest.get("version") != VERSION:
                 raise BackupError("unsupported backup format or version")
             listed = manifest.get("files")
@@ -107,15 +109,26 @@ def verify_backup(archive: Path) -> dict[str, Any]:
                 raise BackupError("manifest file inventory is invalid")
             expected = {MANIFEST}
             for item in listed:
-                relative = _safe_relative(str(item.get("path", ""))).as_posix()
+                if not isinstance(item, dict):
+                    raise BackupError("manifest file entry must be an object")
+                raw_path = item.get("path")
+                if not isinstance(raw_path, str):
+                    raise BackupError("manifest file path must be a string")
+                relative = _safe_relative(raw_path).as_posix()
                 if relative in expected:
                     raise BackupError("manifest contains duplicate file path")
                 expected.add(relative)
                 info = bundle.getinfo(relative)
                 if stat.S_ISLNK(info.external_attr >> 16):
                     raise BackupError(f"symbolic link entry is forbidden: {relative}")
+                size = item.get("size")
+                digest = item.get("sha256")
+                if isinstance(size, bool) or not isinstance(size, int) or size < 0:
+                    raise BackupError(f"manifest file size is invalid: {relative}")
+                if not isinstance(digest, str) or len(digest) != 64 or any(c not in "0123456789abcdef" for c in digest):
+                    raise BackupError(f"manifest checksum is invalid: {relative}")
                 data_hash = hashlib.sha256(bundle.read(info)).hexdigest()
-                if info.file_size != int(item.get("size", -1)) or data_hash != item.get("sha256"):
+                if info.file_size != size or data_hash != digest:
                     raise BackupError(f"checksum or size mismatch: {relative}")
             if set(names) != expected:
                 raise BackupError("archive contains unmanifested or missing entries")
