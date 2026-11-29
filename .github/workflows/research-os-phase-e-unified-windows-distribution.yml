@@ -299,7 +299,7 @@ jobs:
           if (-not (Test-Path (Join-Path $apiDir 'server.py') -PathType Leaf)) { throw 'Canonical API entrypoint is missing from staged package.' }
           Push-Location $apiDir
           try {
-            & $python -c "import server; print('BUNDLED_API_IMPORT=PASS')"
+            & $python -c "import render_server; print('BUNDLED_API_IMPORT=PASS')"
             if ($LASTEXITCODE -ne 0) { throw "Bundled Python could not import the canonical Research OS API (exit=$LASTEXITCODE)." }
           } finally {
             Pop-Location
@@ -664,7 +664,7 @@ jobs:
               $apiDir = Join-Path $installRoot 'tools\research_os_api'
               Push-Location $apiDir
               try {
-                & $bundledPython -c "import sys; print('PYTHON_EXE=' + sys.executable); print('PYTHON_VERSION=' + sys.version.split()[0]); import server; print('INSTALLED_API_IMPORT=PASS')" 2>&1 | Out-Host
+                & $bundledPython -c "import sys; print('PYTHON_EXE=' + sys.executable); print('PYTHON_VERSION=' + sys.version.split()[0]); import render_server; print('INSTALLED_API_IMPORT=PASS')" 2>&1 | Out-Host
                 Write-Host "INSTALLED_API_IMPORT_EXIT=$LASTEXITCODE"
               } catch {
                 Write-Host "INSTALLED_API_IMPORT_EXCEPTION=$($_.Exception.GetType().FullName): $($_.Exception.Message)"
