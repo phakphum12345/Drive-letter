@@ -79,6 +79,12 @@ class PackageControlHttpTests(unittest.TestCase):
         self.assertIn('method:"GET"', script)
         self.assertIn('"[REDACTED]"', script)
         self.assertIn("function-result", script)
+        self.assertIn("AbortController", script)
+        self.assertIn("request timed out after 15 seconds", script)
+        self.assertIn('cache:"no-store"', script)
+        self.assertIn('content-type', script)
+        self.assertIn("A-Za-z0-9._:-", script)
+        self.assertIn("READ-ONLY REQUESTS ONLY", script)
 
 
 if __name__ == "__main__":
