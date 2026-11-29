@@ -17,6 +17,7 @@ class IdentityContextTests(unittest.TestCase):
             "X-Research-OS-Owner": "attacker-owner",
             "X-Research-OS-Profile": "attacker-profile",
             "X-Research-OS-Session": "attacker-session",
+            "X-Research-OS-Role": "OWNER",
             "X-Test-User": "attacker-user",
         }
         with patch.object(identity_context, "require_session", return_value=principal):
