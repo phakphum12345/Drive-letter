@@ -13,7 +13,10 @@ import tempfile
 from pathlib import Path
 from typing import Any
 
-from local_storage import conversation_store_path, ensure_layout
+try:
+    from .local_storage import conversation_store_path, ensure_layout
+except ImportError:  # pragma: no cover - direct unittest discovery
+    from local_storage import conversation_store_path, ensure_layout
 
 _LOCK = threading.RLock()
 _SAFE_USER_ID = re.compile(r"^[^\x00-\x1f\x7f]{1,128}$")
