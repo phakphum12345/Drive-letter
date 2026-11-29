@@ -9,6 +9,14 @@ on:
       - "tools/research_os_api/*cloud_local*.py"
       - "tools/research_os_api/contract-requirements.txt"
       - "tools/research_os_api/cloud-local-requirements.txt"
+      - "tools/research_os_api/test_cloud_local_store_postgres.py"
+      - "tools/research_os_api/conversation_store.py"
+      - "tools/research_os_api/test_conversation_store_durability.py"
+      - "tools/research_os_api/durable_backup.py"
+      - "tools/research_os_api/test_durable_backup.py"
+      - "tools/research_os_api/legacy_migration.py"
+      - "tools/research_os_api/test_legacy_migration.py"
+      - "docs/E2E_STORAGE_INVENTORY.md"
       - ".github/workflows/research-os-cloud-local-container.yml"
   workflow_dispatch:
 
@@ -20,6 +28,38 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  postgres-integration:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_DB: research_os_test
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: postgres
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres -d research_os_test"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 12
+    env:
+      RESEARCH_OS_RUNTIME_MODE: cloud
+      RESEARCH_OS_POSTGRES_INTEGRATION: "1"
+      RESEARCH_OS_DATABASE_URL: postgresql://postgres:postgres@127.0.0.1:5432/research_os_test
+      RESEARCH_OS_DB_POOL_MAX: "2"
+      RESEARCH_OS_DB_POOL_TIMEOUT: "5"
+      RENDER: "false"
+    steps:
+      - name: Checkout
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+      - name: Install PostgreSQL driver
+        run: python -m pip install --disable-pip-version-check -r tools/research_os_api/cloud-local-requirements.txt
+      - name: Run real PostgreSQL integration tests
+        run: python -m unittest tools.research_os_api.test_cloud_local_store_postgres -v
+
   build-and-smoke:
     runs-on: ubuntu-latest
     timeout-minutes: 25
