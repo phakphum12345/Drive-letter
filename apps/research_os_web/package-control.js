@@ -63,8 +63,10 @@
     panel.append(node("h2","",functionId));
     panel.append(node("code","package-id",item.id));
     panel.append(node("p","muted","Package: "+item.name));
-    panel.append(node("div","readonly","READ-ONLY REQUESTS ONLY — อนุญาตเฉพาะ GET ที่ผูก allowlist; mutation ถูกปิด"));
     const binding = (item.function_bindings || []).find(entry => entry.function_id === functionId);
+    panel.append(node("div","readonly",functionId === "job.lease.recover"
+      ? "MUTATION CONTROL — ต้อง Preview และยืนยันแยกขั้นตอน; stale preview ถูกปฏิเสธ"
+      : "READ-ONLY REQUESTS ONLY — อนุญาตเฉพาะ GET ที่ผูก allowlist; mutation ถูกปิด"));
     const fields = binding ? [
       ["Function status",binding.status],
       ["Method / route",(binding.method || "UNKNOWN")+" "+(binding.route || "NOT_REGISTERED")],
