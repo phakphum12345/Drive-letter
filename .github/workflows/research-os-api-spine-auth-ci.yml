@@ -6,11 +6,15 @@ on:
       - e2e/full-system-implementation
     paths:
       - "tools/research_os_api/**"
+      - "apps/research_os_web/**"
+      - "current/PACKAGE_FUNCTION_CONTROL_SURFACE.json"
       - ".github/workflows/research-os-api-spine-auth-ci.yml"
   pull_request:
     branches: [main, docs/research-os-cloud-local-architecture]
     paths:
       - "tools/research_os_api/**"
+      - "apps/research_os_web/**"
+      - "current/PACKAGE_FUNCTION_CONTROL_SURFACE.json"
       - "contracts/research_os/cloud_local/**"
       - "owner_special/flutter_app/**"
       - "scripts/start-research-os-local.ps1"
@@ -43,6 +47,29 @@ jobs:
           PYTHONPATH: tools/research_os_api:.
         run: |
           python -m unittest discover -s tools/research_os_api -p "test_*.py" -v
+
+  package-control-browser:
+    name: Package Control Chromium E2E
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: actions/setup-python@7f4fc3e22c37d6ff65e88745f38bd3157c663f7c # v5
+        with:
+          python-version: "3.11"
+      - name: Install API runtime dependencies
+        run: python -m pip install -r tools/research_os_api/contract-requirements.txt -r tools/research_os_api/cloud-local-requirements.txt
+      - name: Install pinned Playwright runtime
+        run: |
+          node --version
+          npm --version
+          npm install --prefix "$RUNNER_TEMP/research-os-playwright" --no-save playwright@1.56.1
+      - name: Install Chromium
+        run: "$RUNNER_TEMP/research-os-playwright/node_modules/.bin/playwright install --with-deps chromium"
+      - name: Run Package Control browser journey
+        env:
+          NODE_PATH: \${{ runner.temp }}/research-os-playwright/node_modules
+        run: node tools/research_os_api/test_package_control_playwright.js
 
   owner-special-flutter:
     name: Owner Special Flutter analyze and tests
