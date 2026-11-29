@@ -76,6 +76,10 @@ class CloudLocalHTTPTests(unittest.TestCase):
         self.assertEqual(job["job_id"], result["job"]["job_id"])
         status, _ = self.request("GET", "/api/v1/jobs/" + job["job_id"], {"X-Test-User": "user-b"})
         self.assertEqual(404, status)
+        status, _ = self.request("GET", f"/api/v1/jobs/{job['job_id']}/evidence", {"X-Test-User": "user-b"})
+        self.assertEqual(404, status)
+        status, _ = self.request("GET", f"/api/v1/jobs/{job['job_id']}/checkpoints", {"X-Test-User": "user-b"})
+        self.assertEqual(404, status)
 
     def test_local_only_job_is_rejected_for_cloud_or_auto(self):
         for mode in ("CLOUD", "AUTO"):
