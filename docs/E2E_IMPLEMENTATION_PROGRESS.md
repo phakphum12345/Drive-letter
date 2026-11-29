@@ -48,7 +48,7 @@
 | User Control Center #46247192878 | `d259ca2557dfdc5b3cefc78de70750192e0fe09b` | PASS — Flutter User Control Center plus Ubuntu, Windows and macOS jobs |
 | Cloud Local API Container #46246922448 | `9918fde82408c3c15a98d55bb8aca3b6731dc3c8` | PASS — container build/smoke 44 tests, 2 skipped; disposable PostgreSQL integration 2 tests |
 
-The API/Auth workflow #46248008850 was still running the separate Owner Special Flutter analyze/test job at last observation. Python, browser and Windows launcher jobs are individually complete and green; do not claim the overall API/Auth workflow is green until the remaining Flutter job completes.
+The full API/Auth workflow #46248008850 completed successfully: Python API/OTP (500 tests, 2 skipped), Chromium browser E2E, Windows launcher syntax, and Owner Special Flutter analyze/tests all passed on the same tested SHA.
 
 The browser test uses a synthetic local session and an isolated local API. The successful confirmation POST is intercepted by the browser test to verify UI sequencing and payload; the real backend preview/confirm, atomic audit and stale/replay behavior are separately exercised by the Python API tests. This is browser E2E for the Package Control surface, not a live production journey.
 
