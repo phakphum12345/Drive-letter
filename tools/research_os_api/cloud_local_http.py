@@ -103,6 +103,12 @@ class CloudLocalHTTP:
             return self._response(401, error="authentication_required")
         owner_id = str(principal["user_id"])
 
+        if len(parts) == 7 and parts[:3] == ["api", "v1", "jobs"] and parts[4:] == ["lease", "recover", "preview"]:
+            preview = self.store.preview_expired_lease_recovery(owner_id, parts[3])
+            if preview is None:
+                return self._response(404, error="job_not_found")
+            return self._response(200, preview=preview)
+
         if parts == ["api", "v1", "jobs"]:
             limit = int(params.get("limit", ["50"])[0])
             jobs = self.store.list_jobs(owner_id, limit)
@@ -191,9 +197,12 @@ class CloudLocalHTTP:
             job_id = parts[3]
             if self.store.get_job(owner_id, job_id) is None:
                 return self._response(404, error="job_not_found")
-            recovered = self.store.recover_expired_lease(owner_id, job_id)
+            fingerprint = str(body.get("lease_fingerprint") or "").strip().lower()
+            if body.get("confirm") is not True or len(fingerprint) != 64 or any(ch not in "0123456789abcdef" for ch in fingerprint):
+                return self._response(400, error="explicit_preview_confirmation_required")
+            recovered = self.store.recover_expired_lease(owner_id, job_id, fingerprint)
             if recovered is None:
-                return self._response(409, error="lease_not_expired_or_job_not_recoverable")
+                return self._response(409, error="lease_preview_stale_or_job_not_recoverable")
             return self._response(
                 200, job=recovered, recovery_audit_appended=True,
                 automatic_retry=False, recovery_state="MANUAL_REVIEW_REQUIRED",
