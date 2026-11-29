@@ -108,8 +108,15 @@ class CloudLocalHTTP:
             jobs = self.store.list_jobs(owner_id, limit)
             return self._response(200, jobs=jobs, count=len(jobs))
         if parts == ["api", "v1", "agents"]:
-            agents = self.store.list_agents(owner_id)
-            return self._response(200, agents=agents, count=len(agents))
+            limit = max(1, min(int(params.get("limit", ["50"])[0]), 100))
+            offset = max(0, min(int(params.get("offset", ["0"])[0]), 1_000_000))
+            rows = self.store.list_agents(owner_id, limit + 1, offset)
+            has_more = len(rows) > limit
+            agents = rows[:limit]
+            return self._response(
+                200, agents=agents, count=len(agents), limit=limit,
+                offset=offset, has_more=has_more,
+            )
         if len(parts) == 4 and parts[:3] == ["api", "v1", "jobs"]:
             job = self.store.get_job(owner_id, parts[3])
             return self._response(200, job=job) if job else self._response(404, error="job_not_found")
@@ -123,8 +130,15 @@ class CloudLocalHTTP:
             job_id = parts[3]
             if self.store.get_job(owner_id, job_id) is None:
                 return self._response(404, error="job_not_found")
-            evidence = self.store.list_evidence(owner_id, job_id)
-            return self._response(200, evidence=evidence, count=len(evidence))
+            limit = max(1, min(int(params.get("limit", ["100"])[0]), 250))
+            offset = max(0, min(int(params.get("offset", ["0"])[0]), 1_000_000))
+            rows = self.store.list_evidence(owner_id, job_id, limit + 1, offset)
+            has_more = len(rows) > limit
+            evidence = rows[:limit]
+            return self._response(
+                200, evidence=evidence, count=len(evidence), limit=limit,
+                offset=offset, has_more=has_more,
+            )
         if len(parts) == 6 and parts[:3] == ["api", "v1", "jobs"] and parts[4:] == ["evidence", "resolve"]:
             job_id = parts[3]
             job = self.store.get_job(owner_id, job_id)
