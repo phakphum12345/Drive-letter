@@ -237,11 +237,23 @@ class FriendProviderRuntimeTests(unittest.TestCase):
                 self.calls += 1
                 return ProviderResult(text="cloud answer")
 
+        class OtherCloud:
+            name = "openai-compatible"
+
+            def __init__(self):
+                self.calls = 0
+
+            def complete(self, *, prompt, context):
+                self.calls += 1
+                return ProviderResult(text="unauthorized secondary")
+
         local = OfflineLocal()
         cloud = Cloud()
+        other = OtherCloud()
         router = ProviderRouter()
         router.register(local)
         router.register(cloud)
+        router.register(other)
 
         with self.assertRaisesRegex(RuntimeError, "all providers failed: ollama-local:ConnectionError"):
             router.complete(prompt="synthetic", context=())
@@ -255,6 +267,7 @@ class FriendProviderRuntimeTests(unittest.TestCase):
         self.assertEqual("gemini", name)
         self.assertEqual("cloud answer", result.text)
         self.assertEqual(1, cloud.calls)
+        self.assertEqual(0, other.calls)
 
 
 if __name__ == "__main__":

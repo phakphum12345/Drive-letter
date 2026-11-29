@@ -93,7 +93,11 @@ class ProviderRouter:
         errors: list[str] = []
         # The primary provider is the only route unless the authenticated user
         # explicitly opted in for this request. This prevents silent egress.
-        eligible = self._providers if allow_cloud_fallback else self._providers[:1]
+        eligible = self._providers[:1]
+        if allow_cloud_fallback:
+            # This consent is specifically for Gemini; never cascade to any
+            # other configured secondary provider or third-party endpoint.
+            eligible += [provider for provider in self._providers[1:] if provider.name == "gemini"]
         for provider in eligible:
             try:
                 result = provider.complete(prompt=prompt, context=context)
