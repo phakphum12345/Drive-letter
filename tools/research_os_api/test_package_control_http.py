@@ -108,6 +108,8 @@ class PackageControlHttpTests(unittest.TestCase):
         self.assertIn('path !== "/v1/projects"', script)
         self.assertIn('"health.read": () => "/health"', script)
         self.assertIn('path !== "/health"', script)
+        self.assertIn('"api.metadata.read": () => "/platform/v1/apis"', script)
+        self.assertIn('path !== "/platform/v1/apis"', script)
         self.assertIn("/lease/recover/preview", script)
         self.assertIn("MUTATION CONTROL", script)
         self.assertIn("Confirm recovery — mark FAILED", script)
