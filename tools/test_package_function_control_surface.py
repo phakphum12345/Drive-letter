@@ -1,11 +1,14 @@
 from __future__ import annotations
 
 import json
+import re
 import unittest
 from pathlib import Path
 
-ROOT = Path(__file__).resolve().parents[2]
+ROOT = Path(__file__).resolve().parents[1]
 MATRIX = ROOT / "current" / "PACKAGE_FUNCTION_CONTROL_SURFACE.json"
+READINESS = ROOT / "docs" / "FINAL_E2E_RELEASE_READINESS_REPORT.md"
+GAPS = ROOT / "docs" / "FINAL_REMAINING_GAP_REGISTER.md"
 
 
 class PackageFunctionControlSurfaceTests(unittest.TestCase):
@@ -47,6 +50,61 @@ class PackageFunctionControlSurfaceTests(unittest.TestCase):
         self.assertIn("exact_sha_ci", self.matrix["required_gates"])
         self.assertIn("security_audit", self.matrix["required_gates"])
         self.assertIn("evidence_artifact", self.matrix["required_gates"])
+
+    def test_every_verified_binding_has_a_complete_execution_contract(self):
+        required = {
+            "function_id", "status", "method", "route", "executor",
+            "authorization", "input_schema", "output_schema", "approval",
+            "timeout_retry", "audit", "tests",
+        }
+        for package in self.matrix["packages"]:
+            declared = set(package["functions"])
+            seen = set()
+            for binding in package.get("function_bindings", []):
+                function_id = binding.get("function_id")
+                self.assertIn(function_id, declared, package["id"])
+                self.assertNotIn(function_id, seen, package["id"])
+                seen.add(function_id)
+                if binding.get("status") == "EXECUTABLE_VERIFIED":
+                    self.assertTrue(required.issubset(binding), (package["id"], function_id))
+                    for field in required - {"tests"}:
+                        self.assertTrue(binding[field], (package["id"], function_id, field))
+                    self.assertIsInstance(binding["tests"], list)
+                    self.assertTrue(binding["tests"], (package["id"], function_id, "tests"))
+
+    def test_readiness_report_counts_match_the_machine_inventory(self):
+        packages = self.matrix["packages"]
+        package_count = len(packages)
+        function_count = sum(len(item["functions"]) for item in packages)
+        binding_count = sum(
+            1
+            for item in packages
+            for binding in item.get("function_bindings", [])
+            if binding.get("status") == "EXECUTABLE_VERIFIED"
+        )
+        report = READINESS.read_text(encoding="utf-8")
+        self.assertRegex(
+            report,
+            rf"{package_count} packages and {function_count} declared functions",
+        )
+        self.assertRegex(
+            report,
+            rf"{binding_count} functions? across \d+ packages? have verified executor bindings",
+        )
+        self.assertIn("NOT_READY_FOR_PRODUCTION", report)
+        self.assertNotIn("FULL_E2E_PASS", report)
+
+    def test_external_release_gaps_remain_explicit(self):
+        gaps = GAPS.read_text(encoding="utf-8")
+        self.assertIn("NOT_READY_FOR_PRODUCTION", gaps)
+        for required in (
+            "Hosted durable database and volume",
+            "Live identity and tenant isolation",
+            "Worker/Windows Agent deployment",
+            "Production observability",
+            "Full user journey",
+        ):
+            self.assertIn(required, gaps)
 
 
 if __name__ == "__main__":
