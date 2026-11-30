@@ -9,12 +9,39 @@ from http import HTTPStatus
 from http.server import ThreadingHTTPServer
 from urllib.parse import parse_qs, urlsplit
 
-from agent_orchestrator import ORCHESTRATOR
+from agent_orchestrator import AgentOrchestrator, ORCHESTRATOR as _LEGACY_ORCHESTRATOR
 from agent_platform import REGISTRY
 from api_auth import require_session
 from file_acl import ACLAuthorizationError, FileACLStore
 from google_identity import GoogleIdentityBroker
 from server import ResearchOSHandler
+
+
+def _configured_orchestrator() -> AgentOrchestrator:
+    """Enable DB-backed orchestration only through an explicit deployment flag.
+
+    Legacy JSON remains the default until operators choose and validate the
+    database backend; database mode never silently falls back to JSON.
+    """
+    backend = os.getenv("RESEARCH_OS_ORCHESTRATION_BACKEND", "json").strip().casefold()
+    if backend in {"", "json", "legacy"}:
+        return _LEGACY_ORCHESTRATOR
+    if backend != "database":
+        raise RuntimeError("RESEARCH_OS_ORCHESTRATION_BACKEND must be json or database")
+    try:
+        from cloud_local_store import CloudLocalStore
+        from orchestration_durable_store import DurableOrchestrationStore
+    except ImportError:  # pragma: no cover - package import fallback
+        from .cloud_local_store import CloudLocalStore
+        from .orchestration_durable_store import DurableOrchestrationStore
+    # CloudLocalStore enforces PostgreSQL in cloud/Render mode. No JSON or
+    # ephemeral SQLite fallback is permitted there.
+    return AgentOrchestrator(
+        durable_store=DurableOrchestrationStore(CloudLocalStore())
+    )
+
+
+ORCHESTRATOR = _configured_orchestrator()
 
 
 class AgentResearchOSHandler(ResearchOSHandler):
