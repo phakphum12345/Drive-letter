@@ -32,6 +32,22 @@ def _claim_in_process(database_path: str, gate, release_gate, results) -> None:
         store.close()
 
 
+def _crash_after_persisting_running_state(database_path: str) -> None:
+    with patch.dict(os.environ, {
+        "RESEARCH_OS_RUNTIME_MODE": "local",
+        "RESEARCH_OS_DATABASE_URL": "",
+        "RENDER": "",
+    }, clear=False):
+        store = CloudLocalStore(sqlite_path=database_path)
+        durable = DurableOrchestrationStore(store)
+        claim = durable.acquire_claim("owner-a", "run-a", "crashing-worker")
+        payload = durable.get_run("owner-a", "run-a")
+        payload["status"] = "running"
+        payload["steps"][0]["status"] = "running"
+        durable.save_run(claim, payload)
+        os._exit(0)
+
+
 class DurableOrchestrationStoreTests(unittest.TestCase):
     def setUp(self):
         self.temp = tempfile.TemporaryDirectory()
@@ -146,6 +162,32 @@ class DurableOrchestrationStoreTests(unittest.TestCase):
         self.assertIn(
             "claim.expired_ambiguous",
             [item["event_type"] for item in audit],
+        )
+
+    def test_process_termination_after_running_persist_fails_closed(self):
+        ctx = multiprocessing.get_context("spawn")
+        worker = ctx.Process(
+            target=_crash_after_persisting_running_state,
+            args=(str(self.db_path),),
+        )
+        worker.start()
+        worker.join(timeout=20)
+        self.assertFalse(worker.is_alive())
+        self.assertEqual(0, worker.exitcode)
+
+        with self.store._transaction() as db:
+            self.store._execute(
+                db,
+                "UPDATE research_os_orchestration_runs SET lease_expires_at_ms=0 WHERE owner_id=? AND run_id=?",
+                ("owner-a", "run-a"),
+            )
+        self.assertIsNone(
+            self.durable.acquire_claim("owner-a", "run-a", "recovery-worker")
+        )
+        recovered = self.durable.get_run("owner-a", "run-a")
+        self.assertEqual("reconciliation_required", recovered["status"])
+        self.assertEqual(
+            "reconciliation_required", recovered["steps"][0]["status"]
         )
 
     def test_claim_acquisition_rolls_back_if_audit_append_fails(self):
