@@ -51,6 +51,17 @@ class DurableOrchestrationStore:
                 PRIMARY KEY(owner_id, run_id)
             )""",
             "CREATE INDEX IF NOT EXISTS idx_ros_orchestration_owner_updated ON research_os_orchestration_runs(owner_id,updated_at_ms)",
+            """CREATE TABLE IF NOT EXISTS research_os_orchestration_claim_audit (
+                audit_id TEXT PRIMARY KEY,
+                owner_id TEXT NOT NULL,
+                run_id TEXT NOT NULL,
+                event_type TEXT NOT NULL,
+                claimant TEXT,
+                fencing_token BIGINT NOT NULL,
+                occurred_at_ms BIGINT NOT NULL,
+                detail TEXT NOT NULL
+            )""",
+            "CREATE INDEX IF NOT EXISTS idx_ros_orchestration_claim_audit_run ON research_os_orchestration_claim_audit(owner_id,run_id,occurred_at_ms)",
         )
         with self.store._transaction() as db:
             for statement in ddl:
@@ -72,6 +83,19 @@ class DurableOrchestrationStore:
                 db, "SELECT CAST((julianday('now') - 2440587.5) * 86400000 AS INTEGER) AS now_ms"
             ).fetchone()
         return int(row["now_ms"])
+
+    def _audit_claim(self, db, owner_id: str, run_id: str, event_type: str,
+                     claimant: str | None, fencing_token: int, occurred_at_ms: int,
+                     detail: dict[str, Any] | None = None) -> None:
+        self.store._execute(
+            db,
+            """INSERT INTO research_os_orchestration_claim_audit
+               (audit_id,owner_id,run_id,event_type,claimant,fencing_token,occurred_at_ms,detail)
+               VALUES(?,?,?,?,?,?,?,?)""",
+            (str(uuid.uuid4()), owner_id, run_id, event_type, claimant,
+             int(fencing_token), int(occurred_at_ms),
+             json.dumps(detail or {}, ensure_ascii=False, sort_keys=True, separators=(",", ":"))),
+        )
 
     @staticmethod
     def _decode(row: Any) -> dict[str, Any] | None:
@@ -168,6 +192,11 @@ class DurableOrchestrationStore:
                         (json.dumps(payload, ensure_ascii=False, sort_keys=True, separators=(",", ":")),
                          now, owner, run_id),
                     )
+                    self._audit_claim(
+                        db, owner, run_id, "claim.expired_ambiguous", row["claim_owner"],
+                        int(row["fencing_token"]), now,
+                        {"action": "reconciliation_required"},
+                    )
                     return None
             fence = int(row["fencing_token"]) + 1
             lease_until = now + ttl * 1000
@@ -178,6 +207,8 @@ class DurableOrchestrationStore:
                    WHERE owner_id=? AND run_id=?""",
                 (fence, claimant, _token_hash(credential), lease_until, now, owner, run_id),
             )
+            self._audit_claim(db, owner, run_id, "claim.acquired", claimant, fence, now,
+                              {"lease_expires_at_ms": lease_until})
             return {
                 "owner_id": owner,
                 "run_id": run_id,
@@ -203,6 +234,11 @@ class DurableOrchestrationStore:
             )
             if result.rowcount != 1:
                 return None
+            self._audit_claim(
+                db, claim["owner_id"], claim["run_id"], "claim.renewed",
+                claim["claimant"], int(claim["fencing_token"]), now,
+                {"lease_expires_at_ms": lease_until},
+            )
             renewed = dict(claim)
             renewed["lease_expires_at_ms"] = lease_until
             return renewed
@@ -239,7 +275,33 @@ class DurableOrchestrationStore:
                 (now, claim["owner_id"], claim["run_id"], claim["claimant"],
                  _token_hash(claim["claim_token"]), int(claim["fencing_token"]), now),
             )
-            return result.rowcount == 1
+            if result.rowcount == 1:
+                self._audit_claim(
+                    db, claim["owner_id"], claim["run_id"], "claim.released",
+                    claim["claimant"], int(claim["fencing_token"]), now,
+                )
+                return True
+            return False
+
+    def list_claim_audit(self, owner_id: str, run_id: str, limit: int = 100) -> list[dict[str, Any]]:
+        bounded = max(1, min(int(limit), 500))
+        with self.store._reader() as db:
+            rows = self.store._execute(
+                db,
+                """SELECT audit_id,event_type,claimant,fencing_token,occurred_at_ms,detail
+                   FROM research_os_orchestration_claim_audit
+                   WHERE owner_id=? AND run_id=?
+                   ORDER BY occurred_at_ms,audit_id LIMIT ?""",
+                (owner_id, run_id, bounded),
+            ).fetchall()
+            return [{
+                "audit_id": row["audit_id"],
+                "event_type": row["event_type"],
+                "claimant": row["claimant"],
+                "fencing_token": int(row["fencing_token"]),
+                "occurred_at_ms": int(row["occurred_at_ms"]),
+                "detail": json.loads(row["detail"]),
+            } for row in rows]
 
     def close(self) -> None:
         """The CloudLocalStore lifecycle is owned by the caller."""
