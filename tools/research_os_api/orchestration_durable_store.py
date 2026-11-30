@@ -208,6 +208,11 @@ class DurableOrchestrationStore:
                         {"action": "reconciliation_required"},
                     )
                     return None
+                self._audit_claim(
+                    db, owner, run_id, "claim.expired_reclaimed", row["claim_owner"],
+                    int(row["fencing_token"]), now,
+                    {"action": "new_fencing_generation"},
+                )
             fence = int(row["fencing_token"]) + 1
             lease_until = now + ttl * 1000
             self.store._execute(
