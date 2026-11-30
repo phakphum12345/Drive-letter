@@ -5,6 +5,7 @@ import os
 import time
 import threading
 import uuid
+from contextlib import contextmanager
 from dataclasses import asdict, dataclass, field
 from pathlib import Path
 from typing import Any
@@ -68,12 +69,17 @@ class AgentOrchestrator:
         runtime: AgentTaskQueue | None = None,
         router: AgentRouter | None = None,
         storage_path: str | Path | None = None,
+        durable_store: Any | None = None,
+        claimant_id: str | None = None,
     ) -> None:
         self.runtime = runtime or AgentTaskQueue()
         self.router = router or self.runtime.router
         self._runs: dict[str, OrchestrationRun] = {}
         self._execution_lock = threading.RLock()
         self._active_runs: set[str] = set()
+        self.durable_store = durable_store
+        self._claimant_id = claimant_id or f"pid-{os.getpid()}-{uuid.uuid4().hex}"
+        self._claim_context = threading.local()
         self.storage_path = self._resolve_storage_path(storage_path)
         self._load_runs()
 
@@ -139,7 +145,12 @@ class AgentOrchestrator:
             "run.created",
             detail={"step_count": len(delegated)},
         )
-        self._persist()
+        if self.durable_store is not None:
+            if not normalized_owner:
+                raise ValueError("authenticated owner is required for durable orchestration")
+            self.durable_store.create_run(normalized_owner, self._payload(run))
+        else:
+            self._persist()
         return self._payload(run)
 
     def execute(
@@ -153,15 +164,16 @@ class AgentOrchestrator:
         # calls. This is deliberately process-local; WP-02 must replace it with
         # a durable transactional claim before multi-process execution is safe.
         with self._execution_lock:
-            if run_id in self._active_runs:
-                raise ValueError("orchestration run is already executing")
-            self._active_runs.add(run_id)
-            try:
-                return self._execute_claimed(
-                    run_id, confirmed=confirmed, owner_id=owner_id
-                )
-            finally:
-                self._active_runs.discard(run_id)
+            with self._claim_run(run_id, owner_id):
+                if run_id in self._active_runs:
+                    raise ValueError("orchestration run is already executing")
+                self._active_runs.add(run_id)
+                try:
+                    return self._execute_claimed(
+                        run_id, confirmed=confirmed, owner_id=owner_id
+                    )
+                finally:
+                    self._active_runs.discard(run_id)
 
     def _execute_claimed(
         self,
@@ -372,69 +384,70 @@ class AgentOrchestrator:
         # Keep validation, confirmation, persistence and any subsequent dispatch
         # in the same lifecycle critical section. Duplicate requests serialize.
         with self._execution_lock:
-            run = self._require(run_id, owner_id=owner_id)
-            if run.status == "cancelled":
-                raise ValueError("orchestration run is cancelled")
-            if run.status == "reconciliation_required":
-                raise ValueError(
-                    "orchestration requires operator reconciliation before confirmation"
-                )
-            waiting = [step for step in run.steps if step.status == "awaiting_confirmation"]
-            if not waiting:
-                if run.status == "completed":
-                    return self._payload(run)
-                raise ValueError("orchestration has no pending confirmation")
+            with self._claim_run(run_id, owner_id):
+                run = self._require(run_id, owner_id=owner_id)
+                if run.status == "cancelled":
+                    raise ValueError("orchestration run is cancelled")
+                if run.status == "reconciliation_required":
+                    raise ValueError(
+                        "orchestration requires operator reconciliation before confirmation"
+                    )
+                waiting = [step for step in run.steps if step.status == "awaiting_confirmation"]
+                if not waiting:
+                    if run.status == "completed":
+                        return self._payload(run)
+                    raise ValueError("orchestration has no pending confirmation")
 
-            self._record_event(run, "run.confirmation_received")
-            for step in waiting:
-                # Claim the transition durably before asking the runtime to
-                # confirm. If the task is missing, do not submit a replacement:
-                # its external outcome is unknown and replay could duplicate it.
-                step.status = "running"
-                run.status = "running"
-                run.updated_at = time.time()
-                self._record_event(
-                    run, "step.confirmation_started", step_id=step.step_id,
-                    detail={"task_id": step.task_id},
-                )
-                self._persist()
-                try:
-                    if not step.task_id:
-                        raise ValueError("confirmation task identifier is unavailable")
-                    task = self.runtime.confirm(step.task_id)
-                except Exception as exc:
-                    step.status = "reconciliation_required"
-                    step.error = "confirmation outcome is unknown; reconciliation required"
-                    run.status = "reconciliation_required"
+                self._record_event(run, "run.confirmation_received")
+                for step in waiting:
+                    # Claim the transition durably before asking the runtime to
+                    # confirm. If the task is missing, do not submit a replacement:
+                    # its external outcome is unknown and replay could duplicate it.
+                    step.status = "running"
+                    run.status = "running"
                     run.updated_at = time.time()
                     self._record_event(
-                        run, "step.reconciliation_required", step_id=step.step_id,
-                        detail={"reason": "confirmation_outcome_unknown"},
+                        run, "step.confirmation_started", step_id=step.step_id,
+                        detail={"task_id": step.task_id},
                     )
                     self._persist()
-                    raise ValueError(
-                        "confirmation outcome is ambiguous; operator reconciliation required"
-                    ) from exc
+                    try:
+                        if not step.task_id:
+                            raise ValueError("confirmation task identifier is unavailable")
+                        task = self.runtime.confirm(step.task_id)
+                    except Exception as exc:
+                        step.status = "reconciliation_required"
+                        step.error = "confirmation outcome is unknown; reconciliation required"
+                        run.status = "reconciliation_required"
+                        run.updated_at = time.time()
+                        self._record_event(
+                            run, "step.reconciliation_required", step_id=step.step_id,
+                            detail={"reason": "confirmation_outcome_unknown"},
+                        )
+                        self._persist()
+                        raise ValueError(
+                            "confirmation outcome is ambiguous; operator reconciliation required"
+                        ) from exc
 
-                step.task_id = task["task_id"]
-                step.status = task["status"]
-                step.result = task.get("result")
-                step.error = task.get("error")
-                run.updated_at = time.time()
-                self._record_event(
-                    run,
-                    f"step.{step.status}",
-                    step_id=step.step_id,
-                    detail={
-                        "task_id": step.task_id,
-                        "confirmation_recovered": False,
-                        "error": step.error,
-                        "attempt": step.attempt_count,
-                        "max_attempts": step.max_attempts,
-                    },
-                )
-                self._persist()
-            return self.execute(run_id, confirmed=True, owner_id=owner_id)
+                    step.task_id = task["task_id"]
+                    step.status = task["status"]
+                    step.result = task.get("result")
+                    step.error = task.get("error")
+                    run.updated_at = time.time()
+                    self._record_event(
+                        run,
+                        f"step.{step.status}",
+                        step_id=step.step_id,
+                        detail={
+                            "task_id": step.task_id,
+                            "confirmation_recovered": False,
+                            "error": step.error,
+                            "attempt": step.attempt_count,
+                            "max_attempts": step.max_attempts,
+                        },
+                    )
+                    self._persist()
+                return self.execute(run_id, confirmed=True, owner_id=owner_id)
 
     def retry(
         self,
@@ -446,152 +459,154 @@ class AgentOrchestrator:
         # Retry eligibility and reset are part of the same serialized lifecycle
         # transition as the following dispatch.
         with self._execution_lock:
-            run = self._require(run_id, owner_id=owner_id)
-            if run.status == "cancelled":
-                raise ValueError("orchestration run is cancelled")
-            if run.status == "reconciliation_required" or any(
-                step.status in (
-                    _RECONCILIATION_STEP_STATES
-                    | {"running", "queued", "blocked", "interrupted"}
-                )
-                for step in run.steps
-            ):
-                raise ValueError(
-                    "orchestration requires operator reconciliation before retry"
-                )
-            candidates = [self._step(run, step_id)] if step_id else list(run.steps)
-            retried = 0
-            for step in candidates:
-                if step.status != "failed":
-                    continue
-                if step.attempt_count >= step.max_attempts:
+            with self._claim_run(run_id, owner_id):
+                run = self._require(run_id, owner_id=owner_id)
+                if run.status == "cancelled":
+                    raise ValueError("orchestration run is cancelled")
+                if run.status == "reconciliation_required" or any(
+                    step.status in (
+                        _RECONCILIATION_STEP_STATES
+                        | {"running", "queued", "blocked", "interrupted"}
+                    )
+                    for step in run.steps
+                ):
+                    raise ValueError(
+                        "orchestration requires operator reconciliation before retry"
+                    )
+                candidates = [self._step(run, step_id)] if step_id else list(run.steps)
+                retried = 0
+                for step in candidates:
+                    if step.status != "failed":
+                        continue
+                    if step.attempt_count >= step.max_attempts:
+                        self._record_event(
+                            run,
+                            "step.retry_rejected",
+                            step_id=step.step_id,
+                            detail={
+                                "reason": "retry limit exhausted",
+                                "attempt_count": step.attempt_count,
+                                "max_attempts": step.max_attempts,
+                            },
+                        )
+                        continue
+                    if step.error and step.error.startswith("dependency failed"):
+                        dependencies = [self._step(run, dep) for dep in step.depends_on]
+                        if not all(dep.status == "completed" for dep in dependencies):
+                            continue
+                    step.status = "planned"
+                    step.task_id = None
+                    step.result = None
+                    step.error = None
+                    retried += 1
                     self._record_event(
                         run,
-                        "step.retry_rejected",
+                        "step.retry_requested",
                         step_id=step.step_id,
                         detail={
-                            "reason": "retry limit exhausted",
-                            "attempt_count": step.attempt_count,
+                            "next_attempt": step.attempt_count + 1,
                             "max_attempts": step.max_attempts,
                         },
                     )
-                    continue
-                if step.error and step.error.startswith("dependency failed"):
-                    dependencies = [self._step(run, dep) for dep in step.depends_on]
-                    if not all(dep.status == "completed" for dep in dependencies):
-                        continue
-                step.status = "planned"
-                step.task_id = None
-                step.result = None
-                step.error = None
-                retried += 1
-                self._record_event(
-                    run,
-                    "step.retry_requested",
-                    step_id=step.step_id,
-                    detail={
-                        "next_attempt": step.attempt_count + 1,
-                        "max_attempts": step.max_attempts,
-                    },
-                )
 
-            if retried == 0:
+                if retried == 0:
+                    self._persist()
+                    raise ValueError("no retryable failed steps")
+
+                run.status = "planned"
+                run.updated_at = time.time()
                 self._persist()
-                raise ValueError("no retryable failed steps")
-
-            run.status = "planned"
-            run.updated_at = time.time()
-            self._persist()
-            return self.execute(run_id, owner_id=owner_id)
+                return self.execute(run_id, owner_id=owner_id)
 
     def cancel(self, run_id: str, *, owner_id: str | None = None) -> dict[str, Any]:
         # Cancellation is successful only when the executor returns an explicit,
         # task-bound acknowledgement. Unknown or unsupported outcomes remain
         # reconciliation-required; they are never inferred from a timeout.
         with self._execution_lock:
-            run = self._require(run_id, owner_id=owner_id)
-            if run.status == "cancelled":
-                return self._payload(run)
-            if run.status in {"completed", "failed"}:
-                raise ValueError(f"cannot cancel terminal orchestration run: {run.status}")
+            with self._claim_run(run_id, owner_id):
+                run = self._require(run_id, owner_id=owner_id)
+                if run.status == "cancelled":
+                    return self._payload(run)
+                if run.status in {"completed", "failed"}:
+                    raise ValueError(f"cannot cancel terminal orchestration run: {run.status}")
 
-            previous_status = run.status
-            unresolved = False
-            acknowledgement_required = False
-            for step in run.steps:
-                if step.status in _FINAL_STEP_STATES:
-                    continue
+                previous_status = run.status
+                unresolved = False
+                acknowledgement_required = False
+                for step in run.steps:
+                    if step.status in _FINAL_STEP_STATES:
+                        continue
 
-                acknowledgement = None
-                cancel_task = getattr(self.runtime, "cancel", None)
-                if step.task_id or step.status in {
-                    "awaiting_confirmation", "queued", "running", "blocked",
-                    "interrupted", "reconciliation_required",
-                }:
-                    acknowledgement_required = True
-                if step.task_id and callable(cancel_task):
-                    try:
-                        acknowledgement = cancel_task(step.task_id)
-                    except Exception:
-                        acknowledgement = None
+                    acknowledgement = None
+                    cancel_task = getattr(self.runtime, "cancel", None)
+                    if step.task_id or step.status in {
+                        "awaiting_confirmation", "queued", "running", "blocked",
+                        "interrupted", "reconciliation_required",
+                    }:
+                        acknowledgement_required = True
+                    if step.task_id and callable(cancel_task):
+                        try:
+                            acknowledgement = cancel_task(step.task_id)
+                        except Exception:
+                            acknowledgement = None
 
-                acknowledged = (
-                    isinstance(acknowledgement, dict)
-                    and acknowledgement.get("task_id") == step.task_id
-                    and acknowledgement.get("acknowledged") is True
-                    and acknowledgement.get("status") == "cancelled"
+                    acknowledged = (
+                        isinstance(acknowledgement, dict)
+                        and acknowledgement.get("task_id") == step.task_id
+                        and acknowledgement.get("acknowledged") is True
+                        and acknowledgement.get("status") == "cancelled"
+                    )
+                    if acknowledged:
+                        step.status = "cancelled"
+                        step.error = None
+                        self._record_event(
+                            run,
+                            "step.cancelled",
+                            step_id=step.step_id,
+                            detail={
+                                "task_id": step.task_id,
+                                "executor_acknowledged": True,
+                                "acknowledgement_reason": acknowledgement.get("reason"),
+                            },
+                        )
+                    elif step.status in {
+                        "awaiting_confirmation", "queued", "running", "blocked",
+                        "interrupted", "reconciliation_required",
+                    } or step.task_id:
+                        step.status = "reconciliation_required"
+                        step.error = (
+                            "cancellation requested: executor acknowledgement is unavailable or no matching executor acknowledgement was received"
+                        )
+                        unresolved = True
+                        self._record_event(
+                            run,
+                            "step.cancellation_unconfirmed",
+                            step_id=step.step_id,
+                            detail={
+                                "task_id": step.task_id,
+                                "executor_acknowledged": False,
+                            },
+                        )
+                    else:
+                        step.status = "cancelled"
+                        step.error = "cancelled before dispatch"
+                        self._record_event(
+                            run, "step.cancelled", step_id=step.step_id,
+                            detail={"task_id": None, "executor_acknowledged": False},
+                        )
+
+                run.status = "reconciliation_required" if unresolved else "cancelled"
+                run.updated_at = time.time()
+                self._record_event(
+                    run,
+                    "run.cancellation_requested" if unresolved else "run.cancelled",
+                    detail={
+                        "from": previous_status,
+                        "executor_acknowledged": acknowledgement_required and not unresolved,
+                    },
                 )
-                if acknowledged:
-                    step.status = "cancelled"
-                    step.error = None
-                    self._record_event(
-                        run,
-                        "step.cancelled",
-                        step_id=step.step_id,
-                        detail={
-                            "task_id": step.task_id,
-                            "executor_acknowledged": True,
-                            "acknowledgement_reason": acknowledgement.get("reason"),
-                        },
-                    )
-                elif step.status in {
-                    "awaiting_confirmation", "queued", "running", "blocked",
-                    "interrupted", "reconciliation_required",
-                } or step.task_id:
-                    step.status = "reconciliation_required"
-                    step.error = (
-                        "cancellation requested: executor acknowledgement is unavailable or no matching executor acknowledgement was received"
-                    )
-                    unresolved = True
-                    self._record_event(
-                        run,
-                        "step.cancellation_unconfirmed",
-                        step_id=step.step_id,
-                        detail={
-                            "task_id": step.task_id,
-                            "executor_acknowledged": False,
-                        },
-                    )
-                else:
-                    step.status = "cancelled"
-                    step.error = "cancelled before dispatch"
-                    self._record_event(
-                        run, "step.cancelled", step_id=step.step_id,
-                        detail={"task_id": None, "executor_acknowledged": False},
-                    )
-
-            run.status = "reconciliation_required" if unresolved else "cancelled"
-            run.updated_at = time.time()
-            self._record_event(
-                run,
-                "run.cancellation_requested" if unresolved else "run.cancelled",
-                detail={
-                    "from": previous_status,
-                    "executor_acknowledged": acknowledgement_required and not unresolved,
-                },
-            )
-            self._persist()
-            return self._payload(run)
+                self._persist()
+                return self._payload(run)
 
     def get(self, run_id: str, *, owner_id: str | None = None) -> dict[str, Any]:
         return self._payload(self._require(run_id, owner_id=owner_id))
@@ -616,9 +631,20 @@ class AgentOrchestrator:
         normalized_query = query.strip().casefold() if query else None
         normalized_agent = agent.strip().casefold() if agent else None
 
-        runs = sorted(
-            self._runs.values(), key=lambda item: item.created_at, reverse=True
-        )
+        if self.durable_store is not None:
+            normalized_owner = str(owner_id or "").strip()
+            if not normalized_owner:
+                return []
+            stored = self.durable_store.list_runs(
+                normalized_owner, limit=limit or _MAX_HISTORY_LIMIT
+            )
+            runs = [self._from_payload(item) for item in stored]
+            for item in runs:
+                self._runs[item.run_id] = item
+        else:
+            runs = sorted(
+                self._runs.values(), key=lambda item: item.created_at, reverse=True
+            )
         filtered: list[OrchestrationRun] = []
         normalized_owner = str(owner_id or "").strip() if owner_id is not None else None
         for run in runs:
@@ -669,6 +695,10 @@ class AgentOrchestrator:
             )
 
     def _load_runs(self) -> None:
+        if self.durable_store is not None:
+            # Database mode is explicit. Legacy JSON remains untouched and is
+            # not imported or owner-backfilled implicitly.
+            return
         if self.storage_path is None or not self.storage_path.exists():
             return
         try:
@@ -751,6 +781,17 @@ class AgentOrchestrator:
             self._persist()
 
     def _persist(self) -> None:
+        if self.durable_store is not None:
+            claims = getattr(self._claim_context, "claims", {})
+            for run_id, claim in list(claims.items()):
+                run = self._runs.get(run_id)
+                if run is None:
+                    continue
+                if self.durable_store.save_run(claim, self._payload(run)) is None:
+                    raise ValueError(
+                        "durable orchestration claim was lost; operator reconciliation required"
+                    )
+            return
         if self.storage_path is None:
             return
         self.storage_path.parent.mkdir(parents=True, exist_ok=True)
@@ -794,6 +835,14 @@ class AgentOrchestrator:
         *,
         owner_id: str | None = None,
     ) -> OrchestrationRun:
+        if self.durable_store is not None:
+            normalized_owner = str(owner_id or "").strip()
+            if not normalized_owner:
+                raise ValueError(f"unknown orchestration run: {run_id}")
+            payload = self.durable_store.get_run(normalized_owner, run_id)
+            if payload is None:
+                raise ValueError(f"unknown orchestration run: {run_id}")
+            self._runs[run_id] = self._from_payload(payload)
         try:
             run = self._runs[run_id]
         except KeyError as exc:
@@ -803,6 +852,82 @@ class AgentOrchestrator:
             # Do not disclose whether another principal owns this run.
             raise ValueError(f"unknown orchestration run: {run_id}")
         return run
+
+    @staticmethod
+    def _from_payload(payload: dict[str, Any]) -> OrchestrationRun:
+        steps = [
+            DelegatedStep(
+                step_id=str(item.get("step_id") or ""),
+                objective=str(item.get("objective") or ""),
+                requested_agent=item.get("requested_agent"),
+                depends_on=tuple(item.get("depends_on") or ()),
+                context=dict(item.get("context") or {}),
+                status=str(item.get("status") or "planned"),
+                task_id=item.get("task_id"),
+                result=item.get("result"),
+                error=item.get("error"),
+                attempt_count=int(item.get("attempt_count", 0)),
+                max_attempts=int(item.get("max_attempts", _DEFAULT_MAX_ATTEMPTS)),
+            )
+            for item in payload.get("steps", [])
+        ]
+        events = [
+            AuditEvent(
+                event_id=str(item.get("event_id") or uuid.uuid4()),
+                event_type=str(item.get("event_type") or "run.legacy_event"),
+                timestamp=float(item.get("timestamp") or time.time()),
+                run_status=str(item.get("run_status") or payload.get("status") or "planned"),
+                step_id=item.get("step_id"),
+                detail=dict(item.get("detail") or {}),
+            )
+            for item in payload.get("events", [])
+        ]
+        return OrchestrationRun(
+            run_id=str(payload["run_id"]),
+            objective=str(payload.get("objective") or ""),
+            steps=steps,
+            owner_id=payload.get("owner_id"),
+            status=str(payload.get("status") or "planned"),
+            created_at=float(payload.get("created_at") or time.time()),
+            updated_at=float(payload.get("updated_at") or time.time()),
+            events=events,
+        )
+
+    @contextmanager
+    def _claim_run(self, run_id: str, owner_id: str | None):
+        if self.durable_store is None:
+            yield
+            return
+        owner = str(owner_id or "").strip()
+        if not owner:
+            raise ValueError("authenticated owner is required for durable orchestration")
+        claims = getattr(self._claim_context, "claims", None)
+        if claims is None:
+            claims = {}
+            self._claim_context.claims = claims
+        if run_id in claims:
+            yield
+            return
+        claim = self.durable_store.acquire_claim(
+            owner, run_id, self._claimant_id, ttl_seconds=300
+        )
+        if claim is None:
+            current = self.durable_store.get_run(owner, run_id)
+            if current is not None:
+                self._runs[run_id] = self._from_payload(current)
+                if current.get("status") == "reconciliation_required":
+                    raise ValueError(
+                        "orchestration requires operator reconciliation after claim expiry"
+                    )
+            raise ValueError("orchestration run is already claimed by another worker")
+        claims[run_id] = claim
+        try:
+            # Refresh after obtaining the DB claim; never mutate a stale cache.
+            self._require(run_id, owner_id=owner)
+            yield
+        finally:
+            claims.pop(run_id, None)
+            self.durable_store.release_claim(claim)
 
     @staticmethod
     def _step(run: OrchestrationRun, step_id: str) -> DelegatedStep:
