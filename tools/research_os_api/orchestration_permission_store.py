@@ -216,16 +216,28 @@ class OrchestrationPermissionStore:
                     raise PermissionError("permission_grant_attempt_already_decided")
             grant_id = str(uuid.uuid4())
             expires = now + ttl * 1000
-            self.store._execute(
+            inserted = self.store._execute(
                 db,
                 """INSERT INTO research_os_orchestration_permission_grants
                    (grant_id,owner_id,principal_id,session_id,run_id,step_id,attempt,
                     executor_id,operation,risk_class,request_fingerprint,state,
                     requested_at_ms,expires_at_ms)
-                   VALUES(?,?,?,?,?,?,?,?,?,?,?,'pending',?,?)""",
+                   VALUES(?,?,?,?,?,?,?,?,?,?,?,'pending',?,?)
+                   ON CONFLICT(owner_id,run_id,step_id,attempt,request_fingerprint)
+                   WHERE state IN ('pending','approved') DO NOTHING""",
                 (grant_id, owner, principal, session, run, step, attempt_number,
                  executor, action, risk_class, fingerprint, now, expires),
             )
+            if inserted.rowcount == 0:
+                active = self.store._execute(
+                    db,
+                    """SELECT * FROM research_os_orchestration_permission_grants
+                       WHERE owner_id=? AND run_id=? AND step_id=? AND attempt=?
+                         AND request_fingerprint=? AND state IN ('pending','approved')
+                       ORDER BY requested_at_ms DESC LIMIT 1""",
+                    (owner, run, step, attempt_number, fingerprint),
+                ).fetchone()
+                return self._payload(active) if active is not None else None
             self._audit(db, grant_id, owner, "grant.requested", principal, now,
                         {"run_id": run, "step_id": step, "attempt": attempt_number,
                          "request_fingerprint": fingerprint})
