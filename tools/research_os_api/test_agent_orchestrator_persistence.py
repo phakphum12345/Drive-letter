@@ -134,6 +134,43 @@ class DurableOrchestrationTests(unittest.TestCase):
             self.assertEqual(unchanged["status"], "reconciliation_required")
             self.assertEqual(unchanged["steps"][0]["status"], "reconciliation_required")
 
+    def test_dispatch_crash_window_is_persisted_before_runtime_submit(self) -> None:
+        class AmbiguousRuntime:
+            def __init__(self) -> None:
+                self.router = AgentRouter()
+                self.calls = 0
+
+            def submit(self, objective, requested_agent=None, context=None, confirmed=False):
+                self.calls += 1
+                raise RuntimeError("simulated ambiguous executor outcome")
+
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            runtime = AmbiguousRuntime()
+            state_path = root / "agents" / "orchestrations.json"
+            first = AgentOrchestrator(runtime=runtime, storage_path=state_path)
+            created = first.create_run(
+                "crash during dispatch",
+                [{"step_id": "write", "objective": "perform external write", "requested_agent": "developer"}],
+            )
+
+            with self.assertRaisesRegex(RuntimeError, "ambiguous executor outcome"):
+                first.execute(created["run_id"], confirmed=True)
+
+            persisted = json.loads(state_path.read_text(encoding="utf-8"))
+            self.assertEqual(persisted["runs"][0]["steps"][0]["status"], "running")
+            self.assertEqual(persisted["runs"][0]["steps"][0]["attempt_count"], 1)
+            self.assertEqual(runtime.calls, 1)
+
+            restarted_runtime = AmbiguousRuntime()
+            restarted = AgentOrchestrator(runtime=restarted_runtime, storage_path=state_path)
+            restored = restarted.get(created["run_id"])
+            self.assertEqual(restored["status"], "reconciliation_required")
+            self.assertEqual(restored["steps"][0]["status"], "reconciliation_required")
+            with self.assertRaisesRegex(ValueError, "operator reconciliation"):
+                restarted.execute(created["run_id"], confirmed=True)
+            self.assertEqual(restarted_runtime.calls, 0)
+
     def test_confirmation_can_resume_after_restart(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
