@@ -92,6 +92,10 @@ class DurableAgentOrchestratorTests(unittest.TestCase):
         worker = threading.Thread(target=execute_first)
         worker.start()
         self.assertTrue(first_runtime.entered.wait(timeout=5))
+        # A concurrent read on the same orchestrator must not replace the
+        # lifecycle thread's mutable snapshot with an older DB snapshot.
+        observed = first.get(created["run_id"], owner_id="owner-a")
+        self.assertEqual("running", observed["status"])
         with self.assertRaisesRegex(ValueError, "already claimed"):
             second.execute(created["run_id"], owner_id="owner-a")
         first_runtime.release.set()
