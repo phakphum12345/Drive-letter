@@ -918,12 +918,13 @@ class AgentOrchestrator:
         )
         if claim is None:
             current = self.durable_store.get_run(owner, run_id)
-            if current is not None:
-                self._runs[run_id] = self._from_payload(current)
-                if current.get("status") == "reconciliation_required":
-                    raise ValueError(
-                        "orchestration requires operator reconciliation after claim expiry"
-                    )
+            if current is None:
+                raise ValueError(f"unknown orchestration run: {run_id}")
+            self._runs[run_id] = self._from_payload(current)
+            if current.get("status") == "reconciliation_required":
+                raise ValueError(
+                    "orchestration requires operator reconciliation after claim expiry"
+                )
             raise ValueError("orchestration run is already claimed by another worker")
         claims[run_id] = claim
         try:
