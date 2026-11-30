@@ -133,3 +133,16 @@ The latest exact-head CI does not close external staging gates. E2E-021, E2E-024
 - V1/V2 HTTP owner-isolation tests now exercise foreign-owner execute, confirm, retry and cancel, in addition to list/get/timeline.
 - **Acceptance status: IN PROGRESS.** The stale external completion callback case cannot be established by the current synchronous in-memory runtime contract; it remains an executor protocol acceptance item for WP-03. Cross-process serialization remains WP-02.
 - Exact-head CI and full API regression results must be appended only after the final PR head completes.
+
+
+## E2E-028 — Orchestration lifecycle concurrency and owner isolation
+
+- Scope: existing PR [#136](https://github.com/phakphum12345/Drive-letter/pull/136), branch `security/orchestration-owner-isolation`.
+- Exact tested SHA: `78fd95a85b38b4407fd47a072813e34b68ef07a5`.
+- Workflow: [#46336139352](https://github.com/phakphum12345/Drive-letter/actions/runs/46336139352) — **SUCCESS**.
+- Full API regression: **534 tests passed, 5 skipped, 0 failures**.
+- Focused tests: workspace isolation 6; orchestration unit 5; persistence/lifecycle 19; V1 HTTP 8; V2 HTTP 11; package/function inventory 10.
+- Lifecycle matrix covered: confirm-vs-confirm; retry-vs-retry; retry-vs-execute; cancel-vs-execute; cancel-vs-submit; duplicate confirmation after completion; restart recovery after ambiguous execute, confirm, retry and cancel; stale completion after cancellation; foreign-owner execute/confirm/retry/cancel on V1 and V2.
+- Expected safety behavior: duplicate requests do not dispatch duplicate tasks; unknown outcomes remain reconciliation-required; stale executor results do not overwrite cancellation/reconciliation; external cancellation is not claimed without acknowledgement.
+- **Result: PASS for the current single-process runtime and the tested API surfaces.**
+- **Limitations:** no cross-process durable claim/fencing; no executor-side idempotency or operation-status lookup; no authoritative per-step grant source; live OAuth staging remains blocked on credentials.
