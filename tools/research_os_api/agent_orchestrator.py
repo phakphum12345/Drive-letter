@@ -271,14 +271,96 @@ class AgentOrchestrator:
                 # Persist the ambiguous in-flight state before crossing the
                 # executor boundary. An exception must never make it retryable.
                 self._persist()
-                try:
-                    task = self.runtime.submit(
-                        step.objective,
-                        requested_agent=step.requested_agent,
-                        context=context,
-                        confirmed=confirmed,
+                dispatch_key = None
+                dispatch_replayed = False
+                if self.durable_store is not None:
+                    claim = self._claim_context.claims.get(run.run_id)
+                    if claim is None:
+                        raise ValueError("durable dispatch requires an active run claim")
+                    executor_id = "research_os.agent_task_queue"
+                    operation = "agent_task.submit"
+                    request_payload = {
+                        "objective": step.objective,
+                        "requested_agent": step.requested_agent,
+                        "context": context,
+                        "confirmed": bool(confirmed),
+                    }
+                    dispatch_key = self.durable_store.derive_dispatch_idempotency_key(
+                        owner_id=run.owner_id,
+                        run_id=run.run_id,
+                        step_id=step.step_id,
+                        attempt=step.attempt_count,
+                        executor_id=executor_id,
+                        operation=operation,
                     )
+                    intent = self.durable_store.prepare_dispatch(
+                        claim,
+                        step_id=step.step_id,
+                        attempt=step.attempt_count,
+                        idempotency_key=dispatch_key,
+                        executor_id=executor_id,
+                        operation=operation,
+                        request_payload=request_payload,
+                    )
+                    if intent["status"] in {"accepted", "completed", "failed"}:
+                        task = intent.get("result")
+                        if not isinstance(task, dict) or not task.get("task_id"):
+                            step.status = "reconciliation_required"
+                            step.error = "persisted executor intent has no verifiable task result"
+                            run.status = "reconciliation_required"
+                            self._record_event(
+                                run, "step.reconciliation_required", step_id=step.step_id,
+                                detail={"attempt": step.attempt_count, "reason": "stored_dispatch_result_missing"},
+                            )
+                            self._persist()
+                            return self._payload(run)
+                        dispatch_replayed = True
+                    elif intent["status"] == "prepared":
+                        started = self.durable_store.transition_dispatch(
+                            claim, dispatch_key,
+                            expected_status="prepared", status="dispatching",
+                        )
+                        if started is None:
+                            step.status = "reconciliation_required"
+                            step.error = "dispatch intent could not enter the executor boundary safely"
+                            run.status = "reconciliation_required"
+                            self._record_event(
+                                run, "step.reconciliation_required", step_id=step.step_id,
+                                detail={"attempt": step.attempt_count, "reason": "dispatch_start_conflict"},
+                            )
+                            self._persist()
+                            return self._payload(run)
+                        context["idempotency_key"] = dispatch_key
+                        context["request_fingerprint"] = intent["request_fingerprint"]
+                    else:
+                        # A dispatching intent may already have crossed the
+                        # external boundary. Never blindly submit it again.
+                        step.status = "reconciliation_required"
+                        step.error = "executor dispatch outcome is ambiguous; reconciliation required"
+                        run.status = "reconciliation_required"
+                        self._record_event(
+                            run, "step.reconciliation_required", step_id=step.step_id,
+                            detail={"attempt": step.attempt_count, "reason": "dispatch_intent_already_in_flight"},
+                        )
+                        self._persist()
+                        return self._payload(run)
+                try:
+                    if not dispatch_replayed:
+                        task = self.runtime.submit(
+                            step.objective,
+                            requested_agent=step.requested_agent,
+                            context=context,
+                            confirmed=confirmed,
+                        )
                 except Exception as exc:
+                    if self.durable_store is not None and dispatch_key:
+                        claim = self._claim_context.claims.get(run.run_id)
+                        if claim is not None:
+                            self.durable_store.transition_dispatch(
+                                claim, dispatch_key,
+                                expected_status="dispatching",
+                                status="reconciliation_required",
+                            )
                     step.status = "reconciliation_required"
                     step.error = "executor outcome is unknown; reconciliation required"
                     run.status = "reconciliation_required"
@@ -293,6 +375,45 @@ class AgentOrchestrator:
                     raise RuntimeError(
                         "executor submission outcome is ambiguous; operator reconciliation required"
                     ) from exc
+
+                if self.durable_store is not None and dispatch_key and not dispatch_replayed:
+                    claim = self._claim_context.claims.get(run.run_id)
+                    executor_status = str(task.get("status") or "")
+                    intent_status = {
+                        "completed": "completed",
+                        "failed": "failed",
+                        "awaiting_confirmation": "accepted",
+                        "queued": "accepted",
+                        "running": "accepted",
+                    }.get(executor_status, "reconciliation_required")
+                    updated_intent = self.durable_store.transition_dispatch(
+                        claim,
+                        dispatch_key,
+                        expected_status="dispatching",
+                        status=intent_status,
+                        task_id=task.get("task_id"),
+                        result=task if intent_status != "reconciliation_required" else None,
+                    ) if claim is not None else None
+                    if updated_intent is None:
+                        step.status = "reconciliation_required"
+                        step.error = "executor result could not be bound to the active dispatch generation"
+                        run.status = "reconciliation_required"
+                        self._record_event(
+                            run, "step.reconciliation_required", step_id=step.step_id,
+                            detail={"attempt": context["attempt"], "reason": "dispatch_result_fence_mismatch"},
+                        )
+                        self._persist()
+                        return self._payload(run)
+                    if intent_status == "reconciliation_required":
+                        step.status = "reconciliation_required"
+                        step.error = "executor returned an unsupported status; reconciliation required"
+                        run.status = "reconciliation_required"
+                        self._record_event(
+                            run, "step.reconciliation_required", step_id=step.step_id,
+                            detail={"attempt": context["attempt"], "reason": "unsupported_executor_status"},
+                        )
+                        self._persist()
+                        return self._payload(run)
 
                 if (
                     step.status != "running"
