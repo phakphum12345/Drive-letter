@@ -23,6 +23,23 @@ _TERMINAL_RUN_STATES = {"completed", "failed", "cancelled"}
 _MAX_HISTORY_LIMIT = 200
 _DEFAULT_MAX_ATTEMPTS = 3
 _MAX_ALLOWED_ATTEMPTS = 5
+_SENSITIVE_FIELD_MARKERS = (
+    "secret", "password", "api_key", "access_token", "refresh_token",
+    "authorization", "credential", "private_key", "cookie",
+)
+
+
+def _contains_sensitive_fields(value: Any) -> bool:
+    if isinstance(value, dict):
+        for key, item in value.items():
+            normalized = str(key).strip().casefold().replace("-", "_")
+            if any(marker in normalized for marker in _SENSITIVE_FIELD_MARKERS):
+                return True
+            if _contains_sensitive_fields(item):
+                return True
+    elif isinstance(value, (list, tuple)):
+        return any(_contains_sensitive_fields(item) for item in value)
+    return False
 
 
 @dataclass
@@ -139,13 +156,18 @@ class AgentOrchestrator:
                 raise ValueError(
                     f"max_attempts for {step_id} must be between 1 and {_MAX_ALLOWED_ATTEMPTS}"
                 )
+            raw_context = item.get("context") or {}
+            if not isinstance(raw_context, dict):
+                raise ValueError(f"context for {step_id} must be an object")
+            if _contains_sensitive_fields(raw_context):
+                raise ValueError(f"context for {step_id} contains secret-like fields")
             delegated.append(
                 DelegatedStep(
                     step_id=step_id,
                     objective=str(item.get("objective") or "").strip(),
                     requested_agent=item.get("requested_agent"),
                     depends_on=tuple(item.get("depends_on") or ()),
-                    context=dict(item.get("context") or {}),
+                    context=dict(raw_context),
                     max_attempts=max_attempts,
                 )
             )
@@ -1132,6 +1154,20 @@ class AgentOrchestrator:
         return run
 
     @staticmethod
+    def _validated_context(value: Any) -> dict[str, Any]:
+        if not isinstance(value, dict) or _contains_sensitive_fields(value):
+            raise ValueError("persisted orchestration context contains invalid or secret-like fields")
+        return dict(value)
+
+    @staticmethod
+    def _validated_result(value: Any) -> dict[str, Any] | None:
+        if value is None:
+            return None
+        if not isinstance(value, dict) or _contains_sensitive_fields(value):
+            raise ValueError("persisted orchestration result contains invalid or secret-like fields")
+        return dict(value)
+
+    @staticmethod
     def _from_payload(payload: dict[str, Any]) -> OrchestrationRun:
         steps = [
             DelegatedStep(
@@ -1139,10 +1175,10 @@ class AgentOrchestrator:
                 objective=str(item.get("objective") or ""),
                 requested_agent=item.get("requested_agent"),
                 depends_on=tuple(item.get("depends_on") or ()),
-                context=dict(item.get("context") or {}),
+                context=AgentOrchestrator._validated_context(item.get("context") or {}),
                 status=str(item.get("status") or "planned"),
                 task_id=item.get("task_id"),
-                result=item.get("result"),
+                result=AgentOrchestrator._validated_result(item.get("result")),
                 error=item.get("error"),
                 attempt_count=int(item.get("attempt_count", 0)),
                 max_attempts=int(item.get("max_attempts", _DEFAULT_MAX_ATTEMPTS)),
