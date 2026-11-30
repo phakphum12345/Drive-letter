@@ -118,6 +118,24 @@ jobs:
           if ($version.CompanyName -ne 'Research OS Team') { throw "Research OS CompanyName mismatch: $($version.CompanyName)" }
           Get-Item $exe | Select-Object FullName, Length
 
+      - name: Launch built desktop application smoke test
+        shell: pwsh
+        run: |
+          $exe = Join-Path $env:RESEARCH_OS_FLUTTER_APP_ROOT "build\windows\x64\runner\Release\research_os_flutter.exe"
+          $app = Start-Process -FilePath $exe -WorkingDirectory (Split-Path $exe) -PassThru
+          try {
+            Start-Sleep -Seconds 5
+            $app.Refresh()
+            if ($app.HasExited) { throw "Research OS desktop app exited during launch smoke test with code $($app.ExitCode)." }
+            Write-Host "RESEARCH_OS_DESKTOP_LAUNCH=PASS pid=$($app.Id)"
+          } finally {
+            $app.Refresh()
+            if (-not $app.HasExited) {
+              Stop-Process -Id $app.Id -Force -ErrorAction SilentlyContinue
+              Wait-Process -Id $app.Id -Timeout 10 -ErrorAction SilentlyContinue
+            }
+          }
+
       - name: Stage Windows desktop build artifact
         shell: pwsh
         run: |
