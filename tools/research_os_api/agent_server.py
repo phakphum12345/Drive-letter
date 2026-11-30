@@ -48,9 +48,13 @@ def _configured_orchestrator() -> AgentOrchestrator:
         from .orchestration_durable_store import DurableOrchestrationStore
     # CloudLocalStore enforces PostgreSQL in cloud/Render mode. No JSON or
     # ephemeral SQLite fallback is permitted there.
-    return AgentOrchestrator(
-        durable_store=DurableOrchestrationStore(CloudLocalStore())
-    )
+    store = CloudLocalStore()
+    try:
+        durable_store = DurableOrchestrationStore(store)
+        return AgentOrchestrator(durable_store=durable_store)
+    except Exception:
+        store.close()
+        raise
 
 
 ORCHESTRATOR = _configured_orchestrator()
