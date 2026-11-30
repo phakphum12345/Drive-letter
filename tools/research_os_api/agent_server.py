@@ -332,7 +332,12 @@ class AgentResearchOSHandler(ResearchOSHandler):
                 self._send(HTTPStatus.OK, {"run": run})
             except ValueError as exc:
                 message = str(exc)
-                status = HTTPStatus.NOT_FOUND if message.startswith("unknown orchestration run:") else HTTPStatus.BAD_REQUEST
+                if message.startswith("unknown orchestration run:"):
+                    status = HTTPStatus.NOT_FOUND
+                elif "already claimed" in message or "reconciliation required" in message or "claim expired" in message:
+                    status = HTTPStatus.CONFLICT
+                else:
+                    status = HTTPStatus.BAD_REQUEST
                 self._send(status, {"error": "orchestration_error", "detail": message})
             return
 
