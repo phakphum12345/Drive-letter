@@ -29,8 +29,12 @@ def _configured_orchestrator() -> AgentOrchestrator:
         os.getenv("RENDER", "").strip().casefold() == "true"
         or os.getenv("RESEARCH_OS_RUNTIME_MODE", "").strip().casefold() == "cloud"
     )
-    backend = configured_backend or ("database" if cloud_mode else "json")
-    if cloud_mode and backend in {"json", "legacy"}:
+    if cloud_mode and not configured_backend:
+        raise RuntimeError(
+            "cloud mode requires explicit RESEARCH_OS_ORCHESTRATION_BACKEND=database configuration"
+        )
+    backend = configured_backend or "json"
+    if cloud_mode and backend != "database":
         raise RuntimeError("cloud mode requires the database orchestration backend")
     if backend in {"", "json", "legacy"}:
         return _LEGACY_ORCHESTRATOR
