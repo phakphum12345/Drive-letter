@@ -417,7 +417,7 @@ class PostgresPermissionGrantConcurrencyTests(unittest.TestCase):
 
         with concurrent.futures.ThreadPoolExecutor(max_workers=2) as pool:
             outcomes = list(pool.map(lambda fn: fn(), (consume, revoke)))
-        self.assertIn(outcomes.count("consumed") + outcomes.count("revoked"), (1, 2))
+        self.assertEqual(1, outcomes.count("consumed") + outcomes.count("revoked"))
         self.assertFalse("consumed" in outcomes and "revoked" in outcomes)
         self.assertEqual(1, outcomes.count("rejected"))
 
