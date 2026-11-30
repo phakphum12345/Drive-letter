@@ -1,0 +1,79 @@
+# Orchestration Lifecycle Concurrency Review
+
+- Repository: `phakphum12345/Drive-letter`
+- Active branch: `security/orchestration-owner-isolation`
+- Reviewed head: `5b8563c881af3335211200e7b0bcfbdcc861832f`
+- Review date: 2026-11-30
+- Status: **OPEN — implementation and regression work required**
+
+## Scope
+
+Review the V1/V2 orchestration lifecycle methods for concurrent requests and ambiguous executor outcomes. This is a source review of the active PR branch, not production or staging acceptance.
+
+## Verified safeguards already present
+
+1. `execute` uses a process-local re-entrant lock and active-run set to reject a second in-process execution of the same run.
+2. A step is persisted as `running` before calling the runtime submit method.
+3. Restart recovery converts ambiguous queued/running/interrupted steps to `reconciliation_required`.
+4. `execute` refuses to replay reconciliation-required or otherwise ambiguous in-flight steps.
+5. Regression tests cover the persisted pre-dispatch state, restart fail-closed behavior, and duplicate in-process execute calls.
+
+These safeguards are useful but do not provide a cross-process claim, durable lease, executor idempotency, or proof of external side-effect outcome.
+
+## Findings requiring follow-up
+
+### CONC-001 — confirmation fallback dispatch is outside the execute claim
+
+The confirmation path can call `runtime.submit(..., confirmed=True)` when the original task cannot be found. That submission happens before the subsequent call to `execute`, and therefore before the execute active-run guard protects the run. Two concurrent confirmation requests can race through this fallback path.
+
+**Required closure**
+- Serialize the complete confirmation transition and fallback dispatch per run.
+- Persist a confirmation/dispatch-in-progress state before any fallback submit.
+- On ambiguous outcome or process restart, require reconciliation rather than submitting again.
+- Add a barrier-based concurrency test proving two simultaneous confirmations cause at most one fallback submission.
+
+### CONC-002 — retry state mutation is outside the execute claim
+
+The retry path changes failed steps back to planned before it calls execute. Concurrent retry/execute requests can observe or mutate intermediate state without one lifecycle-wide claim.
+
+**Required closure**
+- Put retry validation, state mutation, persistence, and dispatch under one atomic per-run lifecycle claim.
+- Ensure the claim is not released between resetting a step and submitting it.
+- Add concurrent retry-vs-retry and retry-vs-execute tests.
+
+### CONC-003 — cancellation can race with an active dispatch
+
+Cancellation mutates step and run state without coordinating with the active execute claim. A cancellation can mark a run cancelled while an executor submission is in flight; the eventual submit result may then overwrite or conflict with cancellation state.
+
+**Required closure**
+- Define explicit cancellation semantics for queued, running, awaiting-confirmation, and terminal steps.
+- Serialize cancellation with dispatch state transitions.
+- Do not claim that an external side effect was cancelled unless the executor confirms cancellation.
+- Add deterministic cancel-vs-submit tests, including an ambiguous executor outcome.
+
+### CONC-004 — process-local locking is not a durable multi-process claim
+
+The current lock only coordinates threads in one Python process. It does not coordinate multiple API worker processes or service instances sharing the same persistence file.
+
+**Required closure**
+- Introduce a durable atomic claim/lease with owner token, expiry, fencing/version, and transactional compare-and-set semantics.
+- Validate behavior under two independent processes sharing the same durable store.
+- Reject stale lease holders after a newer fencing token is issued.
+- Keep executor-side idempotency/reconciliation as a separate required control; a database lease alone cannot prove whether a side effect occurred.
+
+## Acceptance tests required before closing this review
+
+- Two concurrent confirm requests produce no duplicate fallback dispatch.
+- Two concurrent retry requests cannot reset/dispatch the same step twice.
+- Cancel racing with dispatch preserves a consistent state and records the executor outcome as known or reconciliation-required.
+- Two independent processes cannot both acquire the same run/step dispatch claim.
+- A stale lease holder cannot commit a result after a newer fencing token is active.
+- Restart after each transition remains fail-closed when the external outcome is ambiguous.
+
+## Security and release decision
+
+Do not infer per-step permissions from agent capability declarations, request-body fields, or the current signed session role. The trusted session currently supplies identity and role; authoritative granular principal grants still require an approved source and policy contract.
+
+Do not mark this review closed based only on unit tests or documentation. Require exact-head CI, deterministic concurrency tests, cross-process tests against the intended durable store, and an approved staging lifecycle with independent principals.
+
+Overall release status remains **NOT_READY_FOR_PRODUCTION**. No production data, credentials, GitHub Secrets, Render settings, paid infrastructure, or running services were changed by this review.
