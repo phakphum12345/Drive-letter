@@ -646,10 +646,11 @@ class DurableOrchestrationStore:
             ).fetchone()
             if row is None:
                 return None
+            lock = " FOR UPDATE" if self.store.backend == "postgres" else ""
             run = self.store._execute(
                 db,
                 """SELECT record_version,claim_owner,claim_token_hash,fencing_token,lease_expires_at_ms
-                   FROM research_os_orchestration_runs WHERE owner_id=? AND run_id=?""",
+                   FROM research_os_orchestration_runs WHERE owner_id=? AND run_id=?""" + lock,
                 (claim["owner_id"], claim["run_id"]),
             ).fetchone()
             if (
@@ -898,11 +899,12 @@ class DurableOrchestrationStore:
         owner, run_id = claim["owner_id"], claim["run_id"]
         with self.store._transaction() as db:
             now = self._db_now_ms(db)
+            lock = " FOR UPDATE" if self.store.backend == "postgres" else ""
             run = self.store._execute(
                 db,
                 """SELECT payload,record_version,claim_owner,claim_token_hash,
                           fencing_token,lease_expires_at_ms
-                   FROM research_os_orchestration_runs WHERE owner_id=? AND run_id=?""",
+                   FROM research_os_orchestration_runs WHERE owner_id=? AND run_id=?""" + lock,
                 (owner, run_id),
             ).fetchone()
             if (
