@@ -74,6 +74,7 @@ class AgentOrchestrator:
         storage_path: str | Path | None = None,
         durable_store: Any | None = None,
         permission_store: Any | None = None,
+        require_permission_grants: bool | None = None,
         claimant_id: str | None = None,
         load_existing: bool = True,
     ) -> None:
@@ -84,8 +85,17 @@ class AgentOrchestrator:
         self._active_runs: set[str] = set()
         self.durable_store = durable_store
         self.permission_store = permission_store
+        self.require_permission_grants = (
+            durable_store is not None
+            if require_permission_grants is None
+            else bool(require_permission_grants)
+        )
         if self.permission_store is not None and self.durable_store is None:
             raise ValueError("permission grants require durable database orchestration")
+        if self.require_permission_grants and (
+            self.durable_store is None or self.permission_store is None
+        ):
+            raise ValueError("database-backed orchestration requires the durable permission store")
         self._claimant_id = claimant_id or f"pid-{os.getpid()}-{uuid.uuid4().hex}"
         self._claim_context = threading.local()
         self.storage_path = self._resolve_storage_path(storage_path)
@@ -206,7 +216,7 @@ class AgentOrchestrator:
         self, run_id: str, step_id: str, *, owner_id: str,
         principal_id: str, session_id: str,
     ) -> dict[str, Any]:
-        if self.permission_store is None:
+        if not self.require_permission_grants or self.permission_store is None:
             raise ValueError("durable per-step permission grants are unavailable")
         owner = str(owner_id or "").strip()
         principal = str(principal_id or "").strip()
@@ -352,7 +362,7 @@ class AgentOrchestrator:
             for step in run.steps:
                 if step.status in _FINAL_STEP_STATES | _WAITING_STEP_STATES:
                     continue
-                if self.permission_store is not None:
+                if self.require_permission_grants:
                     if not step.permission_grant_id:
                         step.status = "awaiting_permission"
                         step.error = "an explicit per-step permission grant is required"
@@ -422,7 +432,7 @@ class AgentOrchestrator:
                 attempt_number = step.attempt_count + 1
                 request_payload = self._permission_request_payload(run, step, attempt_number)
                 context = dict(request_payload["context"])
-                dispatch_confirmed = True if self.permission_store is not None else confirmed
+                dispatch_confirmed = True if self.require_permission_grants else confirmed
                 if self.permission_store is not None:
                     if not session_id or session_id != step.permission_session_id:
                         raise PermissionError("permission grant is bound to a different or missing session")
