@@ -4,7 +4,7 @@
 - Base: `main`
 - Base SHA: `0fd0874d8036663b8df41f314f111081a8230658` (PR #136 merge)
 - Work branch: `security/orchestration-durable-claims-wp02`
-- Status: **IMPLEMENTATION INTEGRATED — VALIDATION PENDING; NOT ACCEPTED**
+- Status: **EXACT-HEAD CI VALIDATED — FINAL REVIEW / ACCEPTANCE PENDING**
 - Date: 2026-11-30
 
 ## 1. Objective
@@ -15,8 +15,9 @@
 - Added canonical owner-scoped run rows with record versions, monotonically increasing fencing tokens, hashed opaque claim credentials, database-time lease expiry, conditional save/renew/release, and append-only claim audit.
 - Added a database-backed `AgentOrchestrator` mode. Lifecycle mutations acquire a DB claim; run reads/listing use canonical DB records; stale writes fail closed.
 - Local database mode is explicitly enabled with `RESEARCH_OS_ORCHESTRATION_BACKEND=database`; JSON remains the local default. Cloud/Render mode requires explicit RESEARCH_OS_ORCHESTRATION_BACKEND=database configuration and PostgreSQL; it fails closed when the flag or database is absent and cannot fall back to JSON or SQLite. Database mode does not import, rewrite, or owner-backfill legacy JSON. No deployment setting has been changed.
-- Added SQLite independent-process, process-termination recovery, transaction rollback, stale-fencing, lifecycle integration, owner-isolation, migration-idempotency, and cloud fail-closed tests plus an opt-in concurrent disposable PostgreSQL test. A dedicated PostgreSQL service job was added to the API spine CI workflow. These tests have been authored but have **not yet been executed** in this work session.
-- This remains a source implementation candidate. Exact-head CI/test results, PostgreSQL evidence (when a disposable URL is available), full adversarial audit and rollout review are still required.
+- Added SQLite independent-process, process-termination recovery, transaction rollback, stale-fencing, lifecycle integration, owner-isolation, migration-idempotency, and cloud fail-closed tests plus a concurrent disposable PostgreSQL test. A dedicated PostgreSQL service job was added to the API spine CI workflow.
+- Exact-head validation for `b7a7fb6d40a71e89d59c4a287ce2f188d63d2926` completed: 58 checks succeeded, 3 were skipped, and none failed or remained in progress. The dedicated PostgreSQL concurrency/fencing job and Owner installer validation also completed successfully.
+- This remains a source implementation candidate pending final review and explicit acceptance. CI success does not authorize cloud activation, production migration, deployment, or a production-readiness claim.
 
 
 Replace the process-local-only orchestration lifecycle lock with a durable, transactional, per-run claim protocol. Two independent API processes sharing the same supported database must never both hold an active claim for the same orchestration run. A worker whose lease/fencing generation is stale must not persist a state transition.
@@ -57,7 +58,7 @@ Introduce a canonical per-run transactional record and claim metadata with at le
 - A per-run uniqueness constraint so only one current claim can exist.
 - A monotonically increasing fencing generation on every successful new claim; never reset it on release or expiry.
 
-Never log raw claim credentials. Compare opaque credentials using constant-time comparison where they are checked in application code.
+Never log raw claim credentials. Persist only a SHA-256 digest of the high-entropy opaque credential; validate the digest in conditional database predicates. Do not claim application-level constant-time comparison because credentials are not compared in application memory.
 
 ## 5. Claim protocol
 
