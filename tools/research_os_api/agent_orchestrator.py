@@ -554,7 +554,7 @@ class AgentOrchestrator:
                 } or step.task_id:
                     step.status = "reconciliation_required"
                     step.error = (
-                        "cancellation requested but no matching executor acknowledgement was received"
+                        "cancellation requested: executor acknowledgement is unavailable or no matching executor acknowledgement was received"
                     )
                     unresolved = True
                     self._record_event(
