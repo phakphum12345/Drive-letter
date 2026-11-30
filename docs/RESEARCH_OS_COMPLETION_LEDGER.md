@@ -75,6 +75,7 @@ The following documents currently disagree or contain older baselines and must b
 - `docs/RESEARCH_OS_OWNER_EXPERIENCE_PLATFORM.md` — describes `apps/research_os_flutter/lib/src/ui/enterprise_navigation.dart` as the single canonical navigation registry and Owner Special shell as a compatibility surface.
 - `docs/FINAL_REMAINING_GAP_REGISTER.md` — older baseline and older WP-02/WP-01 statements need a dated reconciliation; do not erase historical evidence.
 - `docs/FINAL_E2E_RELEASE_READINESS_REPORT.md` — describes the prior PR #129 candidate and must remain historical, with a clear link to this current ledger.
+- `current/RESEARCH_OS_AUTH_QR_DEVICE_UI_AUDIT.md` — historical 2026-10-19 snapshot says 18 navigation destinations; current main registry has 19 (indices 0–18), so the historical count is explicitly annotated rather than silently rewritten.
 - Desktop setup/API README and release contract — must distinguish standalone app, local API/Friend runtime, Owner ServiceHost and the actual Windows install entrypoint.
 
 Historical reports should be append-only or clearly marked historical; do not rewrite old test evidence to imply it was run against the current SHA.
