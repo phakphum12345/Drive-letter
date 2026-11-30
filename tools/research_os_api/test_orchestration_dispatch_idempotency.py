@@ -137,6 +137,69 @@ class DurableDispatchIntentTests(unittest.TestCase):
             expected_status="dispatching", status="completed",
         ))
 
+    def _start_dispatch(self):
+        intent = self._prepare()
+        started = self.durable.transition_dispatch(
+            self.claim, intent["idempotency_key"],
+            expected_status="prepared", status="dispatching",
+        )
+        self.assertEqual("dispatching", started["status"])
+        return started
+
+    def _callback(self, intent, *, callback_id="callback-a", payload=None, authenticated=True):
+        return self.durable.record_executor_callback(
+            executor_id=intent["executor_id"],
+            callback_id=callback_id,
+            owner_id="owner-a",
+            run_id="run-a",
+            step_id="step-a",
+            attempt=1,
+            idempotency_key=intent["idempotency_key"],
+            request_fingerprint=intent["request_fingerprint"],
+            task_id="task-a",
+            status="completed",
+            payload=payload or {"status": "completed", "result": {"value": 1}},
+            authenticated=authenticated,
+        )
+
+    def test_callback_is_persisted_as_candidate_and_exact_duplicate_is_noop(self):
+        intent = self._start_dispatch()
+        first = self._callback(intent)
+        duplicate = self._callback(intent)
+        self.assertEqual("candidate", first["applicability"])
+        self.assertEqual("duplicate", duplicate["applicability"])
+        callbacks = self.durable.list_executor_callbacks("owner-a", "run-a")
+        self.assertEqual(1, len(callbacks))
+        self.assertEqual("verified", callbacks[0]["authentication_status"])
+
+    def test_conflicting_reuse_of_callback_id_is_quarantined(self):
+        intent = self._start_dispatch()
+        self.assertEqual("candidate", self._callback(intent)["applicability"])
+        conflict = self._callback(
+            intent, payload={"status": "completed", "result": {"value": 2}}
+        )
+        self.assertEqual("conflict", conflict["applicability"])
+        stored = self.durable.get_dispatch_intent("owner-a", "run-a", intent["idempotency_key"])
+        self.assertEqual("reconciliation_required", stored["status"])
+
+    def test_stale_fencing_generation_callback_is_retained_but_not_applied(self):
+        intent = self._start_dispatch()
+        old_claim = dict(self.claim)
+        self.assertTrue(self.durable.release_claim(self.claim))
+        self.claim = self.durable.acquire_claim("owner-a", "run-a", "worker-b")
+        result = self._callback(intent)
+        self.assertEqual("stale", result["applicability"])
+        callbacks = self.durable.list_executor_callbacks("owner-a", "run-a")
+        self.assertEqual("stale", callbacks[0]["applicability"])
+        self.assertNotEqual(old_claim["fencing_token"], self.claim["fencing_token"])
+
+    def test_unverified_callback_is_rejected(self):
+        intent = self._start_dispatch()
+        result = self._callback(intent, authenticated=False)
+        self.assertEqual("rejected", result["applicability"])
+        callbacks = self.durable.list_executor_callbacks("owner-a", "run-a")
+        self.assertEqual("rejected", callbacks[0]["applicability"])
+
     def test_stale_claim_cannot_create_or_advance_dispatch_intent(self):
         old_claim = dict(self.claim)
         self.assertTrue(self.durable.release_claim(self.claim))
