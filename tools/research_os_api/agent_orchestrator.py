@@ -99,6 +99,9 @@ class AgentOrchestrator:
         *,
         owner_id: str | None = None,
     ) -> dict[str, Any]:
+        normalized_owner = str(owner_id or "").strip() or None
+        if self.durable_store is not None and not normalized_owner:
+            raise ValueError("authenticated owner is required for durable orchestration")
         objective = objective.strip()
         if not objective:
             raise ValueError("objective is required")
@@ -135,7 +138,6 @@ class AgentOrchestrator:
             if missing:
                 raise ValueError(f"unknown dependencies for {step.step_id}: {', '.join(missing)}")
 
-        normalized_owner = str(owner_id or "").strip() or None
         run = OrchestrationRun(
             str(uuid.uuid4()), objective, delegated, owner_id=normalized_owner
         )
@@ -146,8 +148,6 @@ class AgentOrchestrator:
             detail={"step_count": len(delegated)},
         )
         if self.durable_store is not None:
-            if not normalized_owner:
-                raise ValueError("authenticated owner is required for durable orchestration")
             self.durable_store.create_run(normalized_owner, self._payload(run))
         else:
             self._persist()
@@ -160,9 +160,8 @@ class AgentOrchestrator:
         *,
         owner_id: str | None = None,
     ) -> dict[str, Any]:
-        # Serialize the complete lifecycle, including persistence and executor
-        # calls. This is deliberately process-local; WP-02 must replace it with
-        # a durable transactional claim before multi-process execution is safe.
+        # The process-local lock is an optimization. When database mode is
+        # enabled, the transactional claim below is the cross-process authority.
         with self._execution_lock:
             with self._claim_run(run_id, owner_id):
                 if run_id in self._active_runs:
