@@ -44,6 +44,9 @@ class DurableOrchestrationStoreTests(unittest.TestCase):
         self.db_path = Path(self.temp.name) / "orchestration.sqlite3"
         self.store = CloudLocalStore(sqlite_path=self.db_path)
         self.durable = DurableOrchestrationStore(self.store)
+        self.assertEqual(1, self.durable.schema_version())
+        DurableOrchestrationStore(self.store)  # idempotent schema initialization
+        self.assertEqual(1, self.durable.schema_version())
         self.durable.create_run("owner-a", {
             "run_id": "run-a", "owner_id": "owner-a", "status": "planned",
             "steps": [{"step_id": "one", "status": "planned"}], "events": [],
@@ -204,21 +207,71 @@ class DurableOrchestrationStoreTests(unittest.TestCase):
 @unittest.skipUnless(os.getenv("RESEARCH_OS_TEST_POSTGRES_URL"), "disposable PostgreSQL URL not configured")
 class DurableOrchestrationPostgresTests(unittest.TestCase):
     def test_postgres_backend_initializes_and_serializes_claims(self):
-        store = CloudLocalStore(database_url=os.environ["RESEARCH_OS_TEST_POSTGRES_URL"])
+        import threading
+
+        database_url = os.environ["RESEARCH_OS_TEST_POSTGRES_URL"]
+        setup = CloudLocalStore(database_url=database_url)
+        run_id = "postgres-test-" + os.urandom(8).hex()
         try:
-            durable = DurableOrchestrationStore(store)
-            run_id = "postgres-test-" + os.urandom(8).hex()
+            durable = DurableOrchestrationStore(setup)
             durable.create_run("wp02-test-owner", {
                 "run_id": run_id, "owner_id": "wp02-test-owner",
                 "status": "planned", "steps": [], "events": [],
             })
-            first = durable.acquire_claim("wp02-test-owner", run_id, "postgres-worker-one")
-            second = durable.acquire_claim("wp02-test-owner", run_id, "postgres-worker-two")
-            self.assertIsNotNone(first)
-            self.assertIsNone(second)
-            self.assertTrue(durable.release_claim(first))
         finally:
-            store.close()
+            setup.close()
+
+        barrier = threading.Barrier(2)
+        release_gate = threading.Event()
+        outcomes = []
+        failures = []
+
+        def attempt_claim(index):
+            store = CloudLocalStore(database_url=database_url)
+            try:
+                durable = DurableOrchestrationStore(store)
+                barrier.wait(timeout=15)
+                claim = durable.acquire_claim(
+                    "wp02-test-owner", run_id, f"postgres-worker-{index}"
+                )
+                outcomes.append(claim)
+                release_gate.wait(timeout=15)
+                if claim:
+                    durable.release_claim(claim)
+            except BaseException as exc:
+                failures.append(exc)
+            finally:
+                store.close()
+
+        workers = [
+            threading.Thread(target=attempt_claim, args=(index,))
+            for index in range(2)
+        ]
+        for worker in workers:
+            worker.start()
+        for worker in workers:
+            worker.join(timeout=25)
+        release_gate.set()
+        self.assertTrue(all(not worker.is_alive() for worker in workers))
+        self.assertEqual([], failures)
+        self.assertEqual(1, sum(item is not None for item in outcomes))
+
+        cleanup = CloudLocalStore(database_url=database_url)
+        try:
+            with cleanup._transaction() as db:
+                cleanup._execute(
+                    db,
+                    "DELETE FROM research_os_orchestration_claim_audit WHERE owner_id=? AND run_id=?",
+                    ("wp02-test-owner", run_id),
+                )
+                cleanup._execute(
+                    db,
+                    "DELETE FROM research_os_orchestration_runs WHERE owner_id=? AND run_id=?",
+                    ("wp02-test-owner", run_id),
+                )
+        finally:
+            cleanup.close()
+
 
 
 if __name__ == "__main__":
