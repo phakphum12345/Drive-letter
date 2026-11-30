@@ -71,6 +71,7 @@ class AgentOrchestrator:
         storage_path: str | Path | None = None,
         durable_store: Any | None = None,
         claimant_id: str | None = None,
+        load_existing: bool = True,
     ) -> None:
         self.runtime = runtime or AgentTaskQueue()
         self.router = router or self.runtime.router
@@ -81,7 +82,8 @@ class AgentOrchestrator:
         self._claimant_id = claimant_id or f"pid-{os.getpid()}-{uuid.uuid4().hex}"
         self._claim_context = threading.local()
         self.storage_path = self._resolve_storage_path(storage_path)
-        self._load_runs()
+        if load_existing:
+            self._load_runs()
 
     @staticmethod
     def _resolve_storage_path(storage_path: str | Path | None) -> Path | None:
@@ -966,4 +968,15 @@ class AgentOrchestrator:
             self.durable_store.close()
 
 
-ORCHESTRATOR = AgentOrchestrator()
+def _legacy_json_loading_allowed() -> bool:
+    backend = os.getenv("RESEARCH_OS_ORCHESTRATION_BACKEND", "").strip().casefold()
+    cloud_mode = (
+        os.getenv("RENDER", "").strip().casefold() == "true"
+        or os.getenv("RESEARCH_OS_RUNTIME_MODE", "").strip().casefold() == "cloud"
+    )
+    return backend not in {"database"} and not cloud_mode
+
+
+# Avoid even reading legacy JSON when database mode is selected or cloud mode
+# requires an explicit backend. agent_server constructs the authoritative store.
+ORCHESTRATOR = AgentOrchestrator(load_existing=_legacy_json_loading_allowed())
