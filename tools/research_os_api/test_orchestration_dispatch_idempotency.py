@@ -317,6 +317,10 @@ class DurableDispatchIntentTests(unittest.TestCase):
 
     def test_stale_claim_cannot_create_or_advance_dispatch_intent(self):
         old_claim = dict(self.claim)
+        stale_key = self.durable.derive_dispatch_idempotency_key(
+            owner_id="owner-a", run_id="run-a", step_id="step-a", attempt=1,
+            executor_id="research-os-test-executor", operation="agent_task.submit",
+        )
         self.assertTrue(self.durable.release_claim(self.claim))
         new_claim = self.durable.acquire_claim("owner-a", "run-a", "worker-b")
         with self.assertRaisesRegex(ValueError, "dispatch_claim_stale"):
@@ -324,12 +328,12 @@ class DurableDispatchIntentTests(unittest.TestCase):
                 old_claim,
                 step_id="step-a",
                 attempt=1,
-                idempotency_key="stale-idem",
+                idempotency_key=stale_key,
                 executor_id="research-os-test-executor",
                 operation="agent_task.submit",
                 request_payload={"objective": "must not dispatch"},
             )
-        self.assertIsNone(self.durable.get_dispatch_intent("owner-a", "run-a", "stale-idem"))
+        self.assertIsNone(self.durable.get_dispatch_intent("owner-a", "run-a", stale_key))
         self.assertEqual(2, new_claim["fencing_token"])
 
 
