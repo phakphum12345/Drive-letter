@@ -592,9 +592,24 @@ class AgentOrchestrator:
                     self._persist()
                     return self._payload(run)
 
+                executor_result = task.get("result")
+                if executor_result is not None and (
+                    not isinstance(executor_result, dict)
+                    or _contains_sensitive_fields(executor_result)
+                ):
+                    step.task_id = task.get("task_id") or step.task_id
+                    step.status = "reconciliation_required"
+                    step.error = "executor result failed safe persistence validation"
+                    run.status = "reconciliation_required"
+                    self._record_event(
+                        run, "step.reconciliation_required", step_id=step.step_id,
+                        detail={"attempt": step.attempt_count, "reason": "unsafe_executor_result"},
+                    )
+                    self._persist()
+                    return self._payload(run)
                 step.task_id = task["task_id"]
                 step.status = task["status"]
-                step.result = task.get("result")
+                step.result = executor_result
                 step.error = task.get("error")
                 run.updated_at = time.time()
                 progressed = True
