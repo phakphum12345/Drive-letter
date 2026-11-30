@@ -120,6 +120,32 @@ class AgentServerTests(unittest.TestCase):
                 agent_server._LEGACY_ORCHESTRATOR,
             )
 
+    def test_local_database_backend_factory_uses_configured_data_root(self) -> None:
+        from unittest.mock import patch
+
+        with tempfile.TemporaryDirectory() as directory:
+            with patch.dict(os.environ, {
+                "RENDER": "",
+                "RESEARCH_OS_RUNTIME_MODE": "local",
+                "RESEARCH_OS_ORCHESTRATION_BACKEND": "database",
+                "RESEARCH_OS_DATABASE_URL": "",
+                "RESEARCH_OS_DATA_DIR": directory,
+            }, clear=False):
+                orchestrator = agent_server._configured_orchestrator()
+                try:
+                    created = orchestrator.create_run(
+                        "configured local durable store",
+                        [{"step_id": "one", "objective": "persist locally"}],
+                        owner_id="configured-owner",
+                    )
+                    self.assertEqual(
+                        created["run_id"],
+                        orchestrator.get(created["run_id"], owner_id="configured-owner")["run_id"],
+                    )
+                    self.assertTrue((Path(directory) / "cloud_local.sqlite3").exists())
+                finally:
+                    orchestrator.close()
+
     def test_non_owner_cannot_control_workflow(self) -> None:
         non_owner = issue_session({"sub": "agent-test-user-2", "email": "user@example.test", "role": "user"})
         original = self.session
