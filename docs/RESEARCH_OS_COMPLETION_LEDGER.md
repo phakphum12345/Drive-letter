@@ -16,7 +16,7 @@ This ledger is the current status index. It supersedes older status statements o
 | Default branch | `main` | Baseline SHA above |
 | PR #136 — orchestration owner isolation / WP-01 | Merged | Main commit message records merge of PR #136 |
 | PR #137 — durable orchestration claims / WP-02 | Open, Draft | Current head `49c5a0f45469d43629c3ebf54cd4ef9fa10305a6`; not merged |
-| PR #138 — dedicated Research OS Flutter Windows app build | Open, Draft | Current head `dba333d3f54efdb32b4bdfe0466575d50752ab7d`; previous attempt passed analyze + 106 tests but failed Windows build because no Windows runner was configured; isolated bootstrap fix is pending exact-head CI |
+| PR #138 — dedicated Research OS Flutter Windows app build | Open, Draft | Current head `8ed15d48ad9a888a969ff598ac112d1b8a3e9754`; previous attempt passed analyze + 106 tests but failed Windows build because no Windows runner was configured; isolated bootstrap + five-second launch smoke fix is pending exact-head CI |
 | PR #137 exact-head workflow runs | 15 of 21 completed successfully; 6 pending/in progress; 0 failed at latest refresh | API Spine, including PostgreSQL concurrency/fencing, is green; full workflow set and review are still pending |
 | Main branch protection | Disabled | GitHub branch metadata reports `protected=false`, enforcement off, no required contexts |
 | Production readiness | Not ready | External staging, data, identity, operational and release gates remain open |
@@ -188,6 +188,6 @@ PR #137 head `49c5a0f45469d43629c3ebf54cd4ef9fa10305a6` now has **21/21 workflow
 
 PR #138 (`fix/research-os-flutter-windows-launch-acceptance`) adds a Windows-only workflow for `apps/research_os_flutter`. Its first exact-head attempt `518a379a14bd548b0e3e124b064ace8d5bc19950` passed dependency resolution, Flutter analyze and all 106 widget/regression tests, but failed at `flutter build windows` with `No Windows desktop project configured`. The workflow had attempted to build the repository checkout without a committed Windows runner.
 
-The fix on head `dba333d3f54efdb32b4bdfe0466575d50752ab7d` now prepares local path dependencies in an isolated workspace, bootstraps the Windows runner only in that workspace, applies/verifies Research OS product identity, enforces the lockfile, reruns analysis/tests/build, stages the complete Release directory and uploads it. This PR is still Draft and the new exact-head CI result is pending; do not claim it passes until the Windows build and artifact upload are green.
+The fix on head `8ed15d48ad9a888a969ff598ac112d1b8a3e9754` now prepares local path dependencies in an isolated workspace, bootstraps the Windows runner only in that workspace, applies/verifies Research OS product identity, enforces the lockfile, reruns analysis/tests/build, launches the EXE for a five-second process smoke test, stages the complete Release directory and uploads it. This PR is still Draft and the new exact-head CI result is pending; do not claim it passes until the Windows build, launch smoke and artifact upload are green.
 
 This component artifact is distinct from the canonical Phase-E unified installer. PR #137's unified installer E2E has already passed 21/21 workflow runs, but neither PR establishes an interactive authenticated journey on the user's own PC.
