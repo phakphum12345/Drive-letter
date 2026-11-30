@@ -193,6 +193,26 @@ class DurableDispatchIntentTests(unittest.TestCase):
         self.assertEqual("stale", callbacks[0]["applicability"])
         self.assertNotEqual(old_claim["fencing_token"], self.claim["fencing_token"])
 
+    def test_stale_callback_requires_explicit_reconciliation_and_same_attempt(self):
+        run = self.durable.get_run("owner-a", "run-a")
+        run["status"] = "reconciliation_required"
+        run["steps"][0]["status"] = "reconciliation_required"
+        run["steps"][0]["attempt_count"] = 1
+        self.durable.save_run(self.claim, run)
+        intent = self._start_dispatch()
+        old_claim = dict(self.claim)
+        self.assertTrue(self.durable.release_claim(self.claim))
+        new_claim = self.durable.acquire_claim("owner-a", "run-a", "operator-worker")
+        callback = self._callback(intent)
+        self.assertEqual("stale", callback["applicability"])
+        with self.assertRaisesRegex(ValueError, "not_a_reconciliation_candidate"):
+            self.durable.apply_executor_callback(new_claim, "callback-a")
+        applied = self.durable.apply_executor_callback(
+            new_claim, "callback-a", allow_stale=True
+        )
+        self.assertEqual("completed", applied["step_status"])
+        self.assertNotEqual(old_claim["fencing_token"], new_claim["fencing_token"])
+
     def test_unverified_callback_is_rejected(self):
         intent = self._start_dispatch()
         result = self._callback(intent, authenticated=False)
