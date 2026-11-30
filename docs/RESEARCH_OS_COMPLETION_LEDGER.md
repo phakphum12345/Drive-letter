@@ -13,9 +13,9 @@ This is the current status source of truth. Historical reports retain their orig
 
 | Item | State | Evidence |
 |---|---|---|
-| WP-01 owner isolation / lifecycle concurrency | <badge>MERGED + POST-MERGE TREE VERIFIED</badge> | PR #136 exact head passed 22/22 workflows; main merge tree matched tested tree |
-| WP-02 durable orchestration claims and fencing | <badge>MERGED + EXACT-HEAD CI VERIFIED</badge> | PR #137 merged at `dee889105292aadc5bd83a08ede08a9d68395f66`; exact PR head `49c5a0f45469d43629c3ebf54cd4ef9fa10305a6` passed 21/21 workflows |
-| Research OS Windows desktop component workflow | <badge>MERGED + EXACT-HEAD CI VERIFIED</badge> | PR #138 merged at `6ec0feed19f5ebe89ccab3a206aece3099faffa2`; exact head `8ed15d48ad9a888a969ff598ac112d1b8a3e9754` passed 25/25 workflows, including isolated Windows runner bootstrap, release build, five-second EXE launch smoke and artifact upload |
+| WP-01 owner isolation / lifecycle concurrency | **MERGED + POST-MERGE TREE VERIFIED** | PR #136 exact head passed 22/22 workflows; main merge tree matched tested tree |
+| WP-02 durable orchestration claims and fencing | **MERGED + EXACT-HEAD CI VERIFIED** | PR #137 merged at `dee889105292aadc5bd83a08ede08a9d68395f66`; exact PR head `49c5a0f45469d43629c3ebf54cd4ef9fa10305a6` passed 21/21 workflows |
+| Research OS Windows desktop component workflow | **MERGED + EXACT-HEAD CI VERIFIED** | PR #138 merged at `6ec0feed19f5ebe89ccab3a206aece3099faffa2`; exact head `8ed15d48ad9a888a969ff598ac112d1b8a3e9754` passed 25/25 workflows, including isolated Windows runner bootstrap, release build, five-second EXE launch smoke and artifact upload |
 | Documentation reconciliation | In progress | This ledger supersedes the older stale snapshot in PR #139; PR #139 is being replaced because its base predates the two merges above |
 
 ## 2. Open work packages
