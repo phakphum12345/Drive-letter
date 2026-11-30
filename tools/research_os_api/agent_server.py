@@ -384,7 +384,9 @@ class AgentResearchOSHandler(ResearchOSHandler):
                         owner_id=owner_id, session_id=session_id_value,
                     )
                 elif action == "confirm":
-                    run = ORCHESTRATOR.confirm(run_id, owner_id=owner_id)
+                    run = ORCHESTRATOR.confirm(
+                        run_id, owner_id=owner_id, session_id=session_id_value
+                    )
                 elif action == "retry":
                     step_id = body.get("step_id")
                     run = ORCHESTRATOR.retry(
