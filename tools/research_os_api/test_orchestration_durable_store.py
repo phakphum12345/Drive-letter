@@ -119,6 +119,21 @@ class DurableOrchestrationStoreTests(unittest.TestCase):
         self.assertNotIn(first["claim_token"], str(audit))
         self.assertNotIn(second["claim_token"], str(audit))
 
+    def test_record_version_compare_and_swap_rejects_stale_snapshot(self):
+        claim = self.durable.acquire_claim("owner-a", "run-a", "worker-one")
+        stale_snapshot = dict(claim)
+        first_payload = self.durable.get_run("owner-a", "run-a")
+        first_payload["status"] = "blocked"
+        self.assertEqual(2, self.durable.save_run(claim, first_payload))
+
+        stale_payload = self.durable.get_run("owner-a", "run-a")
+        stale_payload["status"] = "completed"
+        self.assertIsNone(self.durable.save_run(stale_snapshot, stale_payload))
+        self.assertEqual(
+            "blocked", self.durable.get_run("owner-a", "run-a")["status"]
+        )
+        self.assertTrue(self.durable.release_claim(claim))
+
     def test_claim_credential_is_not_persisted_and_owner_scope_is_enforced(self):
         claim = self.durable.acquire_claim("owner-a", "run-a", "worker-one")
         self.assertIsNotNone(claim)
