@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import hashlib
 import json
 import os
 import time
@@ -160,6 +161,23 @@ class AgentOrchestrator:
         else:
             self._persist()
         return self._payload(run)
+
+    @staticmethod
+    def _dispatch_idempotency_key(
+        *, owner_id: str, run_id: str, step_id: str, attempt: int,
+        executor_id: str, operation: str,
+    ) -> str:
+        identity = {
+            "schema": "research-os-dispatch-identity/v1",
+            "owner_id": str(owner_id),
+            "run_id": str(run_id),
+            "step_id": str(step_id),
+            "attempt": int(attempt),
+            "executor_id": str(executor_id),
+            "operation": str(operation),
+        }
+        canonical = json.dumps(identity, ensure_ascii=False, sort_keys=True, separators=(",", ":"))
+        return "ros-dispatch-v1-" + hashlib.sha256(canonical.encode("utf-8")).hexdigest()
 
     @staticmethod
     def _permission_request_payload(
@@ -385,16 +403,57 @@ class AgentOrchestrator:
                     self._persist()
                     continue
 
-                inherited = {
-                    dep.step_id: dep.result for dep in dependencies if dep.result is not None
-                }
-                context = {
-                    **step.context,
-                    "orchestration_run_id": run.run_id,
-                    "dependency_results": inherited,
-                    "attempt": step.attempt_count + 1,
-                    "max_attempts": step.max_attempts,
-                }
+                attempt_number = step.attempt_count + 1
+                request_payload = self._permission_request_payload(run, step, attempt_number)
+                context = dict(request_payload["context"])
+                dispatch_confirmed = False if self.permission_store is not None else confirmed
+                if self.permission_store is not None:
+                    if not session_id or session_id != step.permission_session_id:
+                        raise PermissionError("permission grant is bound to a different or missing session")
+                    claim = self._claim_context.claims.get(run.run_id)
+                    if claim is None or not step.permission_grant_id:
+                        raise PermissionError("approved per-step permission grant is required")
+                    dispatch_key = self._dispatch_idempotency_key(
+                        owner_id=run.owner_id,
+                        run_id=run.run_id,
+                        step_id=step.step_id,
+                        attempt=attempt_number,
+                        executor_id="research_os.agent_task_queue",
+                        operation="agent_task.submit",
+                    )
+                    try:
+                        consumed = self.permission_store.consume_grant(
+                            claim=claim,
+                            grant_id=step.permission_grant_id,
+                            principal_id=run.owner_id,
+                            session_id=session_id,
+                            step_id=step.step_id,
+                            attempt=attempt_number,
+                            executor_id="research_os.agent_task_queue",
+                            operation="agent_task.submit",
+                            request_payload=request_payload,
+                            dispatch_idempotency_key=dispatch_key,
+                        )
+                    except (PermissionError, ValueError):
+                        step.status = "awaiting_permission"
+                        step.permission_grant_id = None
+                        step.permission_session_id = None
+                        step.error = "permission grant is no longer usable; request a new grant"
+                        self._record_event(
+                            run, "step.permission_grant_rejected", step_id=step.step_id,
+                            detail={"attempt": attempt_number},
+                        )
+                        self._refresh_run_status(run)
+                        self._persist()
+                        return self._payload(run)
+                    if consumed is None:
+                        step.status = "awaiting_permission"
+                        step.permission_grant_id = None
+                        step.permission_session_id = None
+                        step.error = "permission grant is unavailable; request a new grant"
+                        self._refresh_run_status(run)
+                        self._persist()
+                        return self._payload(run)
                 step.attempt_count += 1
                 step.status = "running"
                 step.error = None
@@ -416,7 +475,7 @@ class AgentOrchestrator:
                         step.objective,
                         requested_agent=step.requested_agent,
                         context=context,
-                        confirmed=confirmed,
+                        confirmed=dispatch_confirmed,
                     )
                 except Exception as exc:
                     step.status = "reconciliation_required"
