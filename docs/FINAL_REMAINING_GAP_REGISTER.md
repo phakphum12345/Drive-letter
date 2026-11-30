@@ -100,3 +100,20 @@ A gap closes only with an exact code/config revision, exact tested SHA, environm
 - Persistence schema v3 records owner_id. Legacy records without owner_id remain hidden; no owner assignment/migration is performed.
 - Source/API regression: 524 tests / 5 skipped; focused owner-isolation, persistence migration, inventory and authenticated performance checks PASS.
 - Still BLOCKED: live OAuth with two independent staging principals; staging lifecycle and cross-tenant matrix; authoritative per-step permission grants. Recovery now persists a `running` step before dispatch, moves ambiguous queued/running/interrupted steps to `reconciliation_required` after restart, and refuses automatic replay. A per-process active-run guard prevents duplicate concurrent dispatch in one API process. This is a fail-closed safety mitigation, not durable idempotency: cross-process atomic claims/leases, executor-side idempotency or reconciliation protocol, crash-window fault-injection against a real side-effecting executor, and authoritative principal permission grants remain unimplemented/unverified. The signed session currently carries identity and role only; do not infer granular grants from client fields or agent declarations. Overall status remains **NOT_READY_FOR_PRODUCTION**.
+
+
+## Orchestration lifecycle concurrency — WP-01 in progress (2026-11-30)
+
+- Existing PR: [#136](https://github.com/phakphum12345/Drive-letter/pull/136); branch: `security/orchestration-owner-isolation`.
+- Latest implementation SHA at this update: `c58297f8cfc1eafa227c772fa8b85465493e3010`.
+- Execute, confirm, retry and cancel now share a process-local re-entrant lifecycle lock held across state validation, persistence and runtime calls.
+- Confirmation persists its in-flight state before runtime confirmation. If the task is unavailable or confirmation fails, the step becomes `reconciliation_required`; automatic fallback submission is removed to avoid duplicate side effects.
+- Submit exceptions now persist `reconciliation_required`. The orchestrator does not automatically replay the operation.
+- Cancellation does not claim success for an external task without executor acknowledgement. Since the current runtime exposes no cancellation acknowledgement contract, tasks with a task ID or ambiguous active state remain `reconciliation_required`.
+- Added deterministic tests for confirm-vs-confirm, cancel-vs-submit and duplicate confirm after completion. Existing execute-vs-execute and restart ambiguity tests remain.
+- **WP-01 remains OPEN** pending retry/cancel race matrix, foreign-owner action coverage, restart-transition coverage, full regression and exact-head required CI.
+- **WP-02 remains OPEN:** the current lock is process-local. Existing orchestration state is JSON-file persistence and is not an atomic cross-process claim store. No distributed lease/fencing guarantee is claimed.
+- **WP-03 remains OPEN:** no executor-side idempotency key, side-effect-boundary deduplication or authoritative operation lookup contract is verified.
+- **WP-04 remains OPEN:** current signed session provides identity/role only; no approved authoritative per-step grant source has been established.
+- **WP-05 remains BLOCKED:** live two-principal OAuth staging requires approved independent staging identities and credentials.
+- Production readiness remains **NOT READY**. No production data, credentials, GitHub Secrets, Render configuration, paid infrastructure or live services were changed.
