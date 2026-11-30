@@ -168,6 +168,16 @@ class OrchestrationPermissionStoreTests(unittest.TestCase):
         revoked = self.permissions.get_grant(owner_id="owner-a", grant_id=grant["grant_id"])
         self.assertEqual("revoked", revoked["state"])
 
+    def test_permission_grant_never_persists_secret_like_request_fields(self):
+        with self.assertRaisesRegex(ValueError, "secret_like_field"):
+            self.permissions.request_grant(
+                owner_id="owner-a", principal_id="principal-a", session_id="session-a",
+                run_id="run-a", step_id="step-a", attempt=1,
+                executor_id="research_os.agent_task_queue", operation="agent_task.submit",
+                risk_class="side_effect",
+                request_payload={"objective": "write", "context": {"api_key": "do-not-store"}},
+            )
+
     def test_pending_grant_is_not_authority_and_approval_is_required(self):
         grant = self._request()
         self.assertEqual("pending", grant["state"])
