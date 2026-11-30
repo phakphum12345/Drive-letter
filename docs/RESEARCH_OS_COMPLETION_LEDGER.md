@@ -23,7 +23,7 @@ This is the current status source of truth. Historical reports retain their orig
 | Work package | Current PR | State | Remaining acceptance |
 |---|---|---|---|
 | WP-03 executor idempotency and delayed callback reconciliation | [PR #140](https://github.com/phakphum12345/Drive-letter/pull/140) | Draft; implementation underway; exact-head CI not yet reported | Downstream provider idempotency contract/evidence, PostgreSQL multi-process tests, callback reconciliation tests, full exact-head CI and independent security review |
-| WP-04 authoritative per-step permission grants | [PR #141](https://github.com/phakphum12345/Drive-letter/pull/141) | Draft; durable grant store and tests added; API/dispatch enforcement integration remains | Authenticated session/principal wiring, server-owned risk classification, dispatch-time atomic consumption, API tests, PostgreSQL concurrency and independent authorization review |
+| WP-04 authoritative per-step permission grants | [PR #141](https://github.com/phakphum12345/Drive-letter/pull/141) | Draft; durable grant store plus owner-only API and dispatch-time consumption integration added; exact-head CI pending | PostgreSQL concurrency/revocation, session-revocation and forged-field adversarial tests, independent authorization review and post-merge verification |
 | WP-05 live two-principal OAuth staging | No implementation PR | Blocked on owner-provided staging | Approved OAuth test application and two independent staging principals; login/refresh/revoke and cross-tenant access matrix |
 
 ### WP-03 implementation snapshot
