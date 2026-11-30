@@ -77,8 +77,10 @@ class AgentExecutorCallbackApiTests(unittest.TestCase):
         }
         raw = json.dumps(body, separators=(",", ":")).encode("utf-8")
         timestamp = str(int(time.time()))
+        executor_id = "research_os.agent_task_queue"
         digest = hmac.new(
-            self.secret.encode("utf-8"), timestamp.encode("ascii") + b"." + raw,
+            self.secret.encode("utf-8"),
+            timestamp.encode("ascii") + b"." + executor_id.encode("utf-8") + b"." + raw,
             hashlib.sha256,
         ).hexdigest()
         headers = {
@@ -126,7 +128,12 @@ class AgentExecutorCallbackApiTests(unittest.TestCase):
         }
         raw = json.dumps(body, separators=(",", ":")).encode("utf-8")
         timestamp = str(int(time.time()))
-        digest = hmac.new(self.secret.encode(), timestamp.encode() + b"." + raw, hashlib.sha256).hexdigest()
+        executor_id = "forged.executor"
+        digest = hmac.new(
+            self.secret.encode(),
+            timestamp.encode() + b"." + executor_id.encode("utf-8") + b"." + raw,
+            hashlib.sha256,
+        ).hexdigest()
         request = urllib.request.Request(
             self.url, data=raw, method="POST",
             headers={
