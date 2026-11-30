@@ -334,7 +334,12 @@ class AgentResearchOSHandler(ResearchOSHandler):
                 message = str(exc)
                 if message.startswith("unknown orchestration run:"):
                     status = HTTPStatus.NOT_FOUND
-                elif "already claimed" in message or "reconciliation required" in message or "claim expired" in message:
+                elif (
+                    "already claimed" in message
+                    or "reconciliation required" in message
+                    or "operator reconciliation" in message
+                    or "claim expired" in message
+                ):
                     status = HTTPStatus.CONFLICT
                 else:
                     status = HTTPStatus.BAD_REQUEST
