@@ -15,7 +15,7 @@ except ImportError:  # pragma: no cover - direct unittest discovery
     from orchestration_durable_store import DurableOrchestrationStore
 
 
-def _claim_in_process(database_path: str, gate, results) -> None:
+def _claim_in_process(database_path: str, gate, release_gate, results) -> None:
     with patch.dict(os.environ, {
         "RESEARCH_OS_RUNTIME_MODE": "local",
         "RESEARCH_OS_DATABASE_URL": "",
@@ -26,6 +26,7 @@ def _claim_in_process(database_path: str, gate, results) -> None:
         gate.wait(timeout=15)
         claim = durable.acquire_claim("owner-a", "run-a", claimant=f"worker-{os.getpid()}")
         results.put(bool(claim))
+        release_gate.wait(timeout=15)
         if claim:
             durable.release_claim(claim)
         store.close()
@@ -56,15 +57,17 @@ class DurableOrchestrationStoreTests(unittest.TestCase):
     def test_two_independent_processes_obtain_exactly_one_live_claim(self):
         ctx = multiprocessing.get_context("spawn")
         gate = ctx.Event()
+        release_gate = ctx.Event()
         results = ctx.Queue()
         workers = [
-            ctx.Process(target=_claim_in_process, args=(str(self.db_path), gate, results))
+            ctx.Process(target=_claim_in_process, args=(str(self.db_path), gate, release_gate, results))
             for _ in range(2)
         ]
         for worker in workers:
             worker.start()
         gate.set()
         outcomes = [results.get(timeout=20) for _ in workers]
+        release_gate.set()
         for worker in workers:
             worker.join(timeout=20)
             self.assertEqual(worker.exitcode, 0)
