@@ -137,3 +137,6 @@ Implemented in the Draft WP-03 branch:
 - Added focused store, runtime and HTTP callback tests.
 
 Remaining limitations: provider-side idempotency at the actual external side-effect boundary is not yet demonstrated; this repository's built-in AgentTaskQueue is an in-process runtime. PostgreSQL multi-process callback tests, full API integration validation, observability redaction review and independent security review remain required. Green CI will not be treated as exactly-once proof for arbitrary external providers.
+
+
+Callback trust boundary: the current implementation uses one configured shared callback secret for the trusted executor boundary. The signed executor ID prevents an unsigned header substitution, but it is not a per-executor credential registry. Do not share this secret with mutually untrusted executors; per-executor key rotation/identity registration is required before onboarding multiple independent executor providers.
