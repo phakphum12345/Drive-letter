@@ -161,6 +161,118 @@ class AgentOrchestrator:
             self._persist()
         return self._payload(run)
 
+    @staticmethod
+    def _permission_request_payload(
+        run: OrchestrationRun, step: DelegatedStep, attempt: int
+    ) -> dict[str, Any]:
+        dependencies = [AgentOrchestrator._step(run, dep) for dep in step.depends_on]
+        inherited = {
+            dep.step_id: dep.result for dep in dependencies if dep.result is not None
+        }
+        context = {
+            **step.context,
+            "orchestration_run_id": run.run_id,
+            "dependency_results": inherited,
+            "attempt": attempt,
+            "max_attempts": step.max_attempts,
+        }
+        return {
+            "objective": step.objective,
+            "requested_agent": step.requested_agent,
+            "context": context,
+            # Durable permission grants never trust a client "confirmed" flag.
+            "confirmed": False,
+        }
+
+    def request_step_permission_grant(
+        self, run_id: str, step_id: str, *, owner_id: str,
+        principal_id: str, session_id: str,
+    ) -> dict[str, Any]:
+        if self.permission_store is None:
+            raise ValueError("durable per-step permission grants are unavailable")
+        owner = str(owner_id or "").strip()
+        principal = str(principal_id or "").strip()
+        session = str(session_id or "").strip()
+        if not owner or principal != owner or not session:
+            raise PermissionError("permission grant requires the current owner session")
+        with self._execution_lock:
+            with self._claim_run(run_id, owner):
+                run = self._require(run_id, owner_id=owner)
+                step = self._step(run, step_id)
+                if step.status in _FINAL_STEP_STATES or step.status in {"running", "queued"}:
+                    raise ValueError("permission grant cannot be requested for this step state")
+                dependencies = [self._step(run, dep) for dep in step.depends_on]
+                if any(dep.status != "completed" for dep in dependencies):
+                    raise ValueError("step dependencies must complete before requesting permission")
+                attempt = step.attempt_count + 1
+                if attempt > step.max_attempts:
+                    raise ValueError("step retry limit exhausted")
+                request_payload = self._permission_request_payload(run, step, attempt)
+                grant = self.permission_store.request_grant(
+                    owner_id=owner,
+                    principal_id=principal,
+                    session_id=session,
+                    run_id=run.run_id,
+                    step_id=step.step_id,
+                    attempt=attempt,
+                    executor_id="research_os.agent_task_queue",
+                    operation="agent_task.submit",
+                    risk_class="side_effect",
+                    request_payload=request_payload,
+                )
+                step.permission_grant_id = grant["grant_id"]
+                step.permission_session_id = session
+                step.status = "awaiting_permission"
+                step.error = None
+                self._record_event(
+                    run, "step.permission_grant_requested", step_id=step.step_id,
+                    detail={"grant_id": grant["grant_id"], "attempt": attempt,
+                            "request_fingerprint": grant["request_fingerprint"]},
+                )
+                self._refresh_run_status(run)
+                self._persist()
+                return grant
+
+    def decide_step_permission_grant(
+        self, run_id: str, grant_id: str, *, owner_id: str,
+        approver_id: str, approved: bool, reason: str = "",
+    ) -> dict[str, Any]:
+        if self.permission_store is None:
+            raise ValueError("durable per-step permission grants are unavailable")
+        owner = str(owner_id or "").strip()
+        approver = str(approver_id or "").strip()
+        if not owner or approver != owner:
+            raise PermissionError("only the current owner may decide this permission grant")
+        with self._execution_lock:
+            with self._claim_run(run_id, owner):
+                run = self._require(run_id, owner_id=owner)
+                grant = self.permission_store.get_grant(owner_id=owner, grant_id=grant_id)
+                if grant is None or grant["run_id"] != run.run_id:
+                    raise ValueError("permission grant not found")
+                return self.permission_store.decide_grant(
+                    owner_id=owner, grant_id=grant_id, approver_id=approver,
+                    approved=approved, reason=reason,
+                )
+
+    def revoke_step_permission_grant(
+        self, run_id: str, grant_id: str, *, owner_id: str, actor_id: str,
+        reason: str = "",
+    ) -> bool:
+        if self.permission_store is None:
+            raise ValueError("durable per-step permission grants are unavailable")
+        owner = str(owner_id or "").strip()
+        if not owner or str(actor_id or "").strip() != owner:
+            raise PermissionError("only the current owner may revoke this permission grant")
+        with self._execution_lock:
+            with self._claim_run(run_id, owner):
+                run = self._require(run_id, owner_id=owner)
+                grant = self.permission_store.get_grant(owner_id=owner, grant_id=grant_id)
+                if grant is None or grant["run_id"] != run.run_id:
+                    raise ValueError("permission grant not found")
+                return self.permission_store.revoke_grant(
+                    owner_id=owner, grant_id=grant_id, actor_id=owner, reason=reason
+                )
+
     def execute(
         self,
         run_id: str,
