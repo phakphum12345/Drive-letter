@@ -101,7 +101,8 @@ class AgentExecutorCallbackApiTests(unittest.TestCase):
         self.assertEqual("candidate", response["callback"]["applicability"])
         callbacks = self.store.list_executor_callbacks("owner-a", "run-a")
         self.assertEqual(1, len(callbacks))
-        self.assertEqual("run-a", callbacks[0]["idempotency_key"] and "run-a")
+        self.assertEqual("owner-a", callbacks[0]["owner_id"])
+        self.assertEqual("run-a", callbacks[0]["run_id"])
 
     def test_exact_duplicate_callback_is_idempotent(self):
         self.assertEqual(202, self._send_callback()[0])
