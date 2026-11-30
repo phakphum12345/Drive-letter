@@ -14,8 +14,8 @@
 - Added `tools/research_os_api/orchestration_durable_store.py`, reusing `CloudLocalStore` transactions and its SQLite/PostgreSQL backend policy.
 - Added canonical owner-scoped run rows with record versions, monotonically increasing fencing tokens, hashed opaque claim credentials, database-time lease expiry, conditional save/renew/release, and append-only claim audit.
 - Added a database-backed `AgentOrchestrator` mode. Lifecycle mutations acquire a DB claim; run reads/listing use canonical DB records; stale writes fail closed.
-- Added explicit opt-in via `RESEARCH_OS_ORCHESTRATION_BACKEND=database`. JSON remains the default. Database mode does not import, rewrite, or owner-backfill legacy JSON. No deployment setting has been changed.
-- Added SQLite independent-process, process-termination recovery, transaction rollback, stale-fencing, lifecycle integration, owner-isolation, and migration-idempotency tests plus an opt-in concurrent disposable PostgreSQL test. These tests have been authored but have **not yet been executed** in this work session.
+- Local database mode is explicitly enabled with `RESEARCH_OS_ORCHESTRATION_BACKEND=database`; JSON remains the local default. Cloud/Render mode requires the database backend and PostgreSQL and cannot fall back to JSON or SQLite. Database mode does not import, rewrite, or owner-backfill legacy JSON. No deployment setting has been changed.
+- Added SQLite independent-process, process-termination recovery, transaction rollback, stale-fencing, lifecycle integration, owner-isolation, migration-idempotency, and cloud fail-closed tests plus an opt-in concurrent disposable PostgreSQL test. A dedicated PostgreSQL service job was added to the API spine CI workflow. These tests have been authored but have **not yet been executed** in this work session.
 - This remains a source implementation candidate. Exact-head CI/test results, PostgreSQL evidence (when a disposable URL is available), full adversarial audit and rollout review are still required.
 
 
