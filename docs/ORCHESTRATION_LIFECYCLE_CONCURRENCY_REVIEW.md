@@ -106,3 +106,19 @@ Overall release status remains **NOT_READY_FOR_PRODUCTION**. No production data,
 - Run focused and full API regressions, then verify all required checks on the exact final PR head.
 
 Overall release status remains **NOT_READY**.
+
+
+## WP-01 exact-head acceptance result — 2026-11-30
+
+- Tested implementation SHA: `78fd95a85b38b4407fd47a072813e34b68ef07a5`.
+- Workflow: [Research OS Workspace and Orchestration Owner Isolation #46336139352](https://github.com/phakphum12345/Drive-letter/actions/runs/46336139352).
+- Result: **SUCCESS**. The focused lifecycle/V1/V2/validator steps passed, and the full API regression suite ran **534 tests, 5 skipped, 0 failures**.
+- Focused suite counts: workspace isolation 6; orchestration unit 5; orchestration persistence/lifecycle 19; V1 HTTP 8; V2 HTTP 11; package/function inventory 10.
+- Added deterministic coverage for confirm-vs-confirm, retry-vs-retry, retry-vs-execute, cancel-vs-execute, cancel-vs-submit, duplicate confirmation after completion, restart after execute/confirm/retry/cancel ambiguity, and stale submit completion after cancellation.
+- V1 and V2 foreign-owner tests exercise execute, confirm, retry and cancel in addition to owner-scoped reads.
+- A stale executor result is ignored after a newer reconciliation-required transition; the task identifier is retained for later operator investigation.
+- CONC-001, CONC-002, CONC-003: **MITIGATED IN-PROCESS AND TESTED**.
+- CONC-004: **OPEN** — the shared lock is process-local and does not prevent two independent processes from dispatching the same step.
+- External cancellation is still not acknowledged by the current runtime. Task-backed cancellation remains reconciliation-required.
+- WP-01 code/test acceptance is complete for the current in-process runtime; PR merge remains gated on all exact-head repository workflows and repository-required review/approval.
+- WP-02 through WP-05 remain open; production readiness remains **NOT READY**.
