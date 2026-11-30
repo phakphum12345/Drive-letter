@@ -662,6 +662,17 @@ class DurableOrchestrationStore:
             ).fetchone()
             return self._dispatch_payload(updated)
 
+    def get_dispatch_intent_by_key(self, idempotency_key: str) -> dict[str, Any] | None:
+        """Resolve a callback key to its server-owned dispatch identity."""
+        with self.store._reader() as db:
+            row = self.store._execute(
+                db,
+                """SELECT * FROM research_os_orchestration_dispatch_intents
+                   WHERE idempotency_key=?""",
+                (idempotency_key,),
+            ).fetchone()
+            return self._dispatch_payload(row) if row else None
+
     def get_dispatch_intent(
         self, owner_id: str, run_id: str, idempotency_key: str
     ) -> dict[str, Any] | None:
