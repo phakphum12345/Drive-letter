@@ -924,6 +924,8 @@ class AgentOrchestrator:
             active_runs = {}
             self._claim_context.runs = active_runs
         if run_id in claims:
+            if claims[run_id].get("owner_id") != owner:
+                raise ValueError(f"unknown orchestration run: {run_id}")
             yield
             return
         claim = self.durable_store.acquire_claim(
