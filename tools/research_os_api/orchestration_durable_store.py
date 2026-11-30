@@ -926,14 +926,10 @@ class DurableOrchestrationStore:
             step_status = {
                 "completed": "completed",
                 "failed": "failed",
-                "accepted": "running",
-                "blocked": "reconciliation_required",
             }.get(envelope_status)
             dispatch_status = {
                 "completed": "completed",
                 "failed": "failed",
-                "accepted": "accepted",
-                "blocked": "reconciliation_required",
             }.get(envelope_status)
             if step_status is None or dispatch_status is None:
                 raise ValueError("callback_status_not_applicable")
