@@ -106,3 +106,8 @@ The Draft WP-04 branch now also includes the first authenticated API/dispatch in
 - API regression tests cover create → blocked execute → request grant → owner approve → execute → consumed audit.
 
 Remaining acceptance: the API route suite, PostgreSQL concurrent consumption/revocation tests, cross-process race tests and full exact-head CI must pass. The current operation allowlist is intentionally narrow; no other executor or capability is implicitly authorized.
+
+
+### Database-mode boundary
+
+WP-04 enforcement is active when the orchestrator is configured with the WP-02 database-backed control plane. The legacy JSON/local path does not have the durable claim/grant transaction boundary and is not an acceptable execution mode for shared, remote or external side effects. This PR does not silently switch local installs into database mode; enabling it remains an explicit operator configuration decision. The UI must surface the configured backend and fail closed when a requested protected operation has no permission store.
