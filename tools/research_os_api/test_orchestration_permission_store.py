@@ -178,6 +178,23 @@ class OrchestrationPermissionStoreTests(unittest.TestCase):
                 request_payload={"objective": "write", "context": {"api_key": "do-not-store"}},
             )
 
+    def test_concurrent_identical_grant_requests_return_one_pending_grant(self):
+        barrier = threading.Barrier(2)
+        grants = []
+
+        def request():
+            barrier.wait(timeout=5)
+            grants.append(self._request())
+
+        workers = [threading.Thread(target=request) for _ in range(2)]
+        for worker in workers:
+            worker.start()
+        for worker in workers:
+            worker.join(timeout=10)
+        self.assertEqual(2, len(grants))
+        self.assertEqual(1, len({grant["grant_id"] for grant in grants}))
+        self.assertTrue(all(grant["state"] == "pending" for grant in grants))
+
     def test_pending_grant_is_not_authority_and_approval_is_required(self):
         grant = self._request()
         self.assertEqual("pending", grant["state"])
