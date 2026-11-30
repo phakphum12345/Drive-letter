@@ -786,6 +786,12 @@ class AgentOrchestrator:
                 run = self._runs.get(run_id)
                 if run is None:
                     continue
+                renewed = self.durable_store.renew_claim(claim, ttl_seconds=300)
+                if renewed is None:
+                    raise ValueError(
+                        "durable orchestration claim expired; operator reconciliation required"
+                    )
+                claim.update(renewed)
                 if self.durable_store.save_run(claim, self._payload(run)) is None:
                     raise ValueError(
                         "durable orchestration claim was lost; operator reconciliation required"
