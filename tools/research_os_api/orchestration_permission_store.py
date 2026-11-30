@@ -47,6 +47,12 @@ def _contains_sensitive_fields(value: Any) -> bool:
                 return True
     elif isinstance(value, (list, tuple)):
         return any(_contains_sensitive_fields(item) for item in value)
+    elif isinstance(value, str):
+        lowered = value.casefold()
+        return any(marker in lowered for marker in (
+            "bearer ", "-----begin", "ghp_", "github_pat_", "sk-proj-",
+            "sk-", "xoxb-", "xoxp-", "akia",
+        ))
     return False
 
 
