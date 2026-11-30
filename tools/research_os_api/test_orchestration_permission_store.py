@@ -1,7 +1,9 @@
 from __future__ import annotations
 
+import concurrent.futures
 import os
 import tempfile
+import uuid
 import threading
 import unittest
 from pathlib import Path
@@ -328,6 +330,76 @@ class OrchestrationPermissionStoreTests(unittest.TestCase):
             owner_id="owner-a", grant_id=grant["grant_id"]
         )]
         self.assertEqual(["grant.requested", "grant.approved", "grant.consumed"], events)
+
+
+@unittest.skipUnless(
+    os.getenv("RESEARCH_OS_TEST_POSTGRES_URL"),
+    "disposable PostgreSQL integration database is not configured",
+)
+class PostgresPermissionGrantConcurrencyTests(unittest.TestCase):
+    def setUp(self):
+        self.database_url = os.environ["RESEARCH_OS_TEST_POSTGRES_URL"]
+        self.store = CloudLocalStore(database_url=self.database_url)
+        self.durable = DurableOrchestrationStore(self.store)
+        self.permissions = OrchestrationPermissionStore(self.store)
+        self.owner_id = "wp04-pg-owner-" + uuid.uuid4().hex
+        self.run_id = "wp04-pg-run-" + uuid.uuid4().hex
+        self.durable.create_run(self.owner_id, {
+            "run_id": self.run_id, "owner_id": self.owner_id, "status": "planned",
+            "steps": [{"step_id": "step-a", "status": "planned"}], "events": [],
+        })
+        self.claim = self.durable.acquire_claim(self.owner_id, self.run_id, "pg-owner")
+        self.request_payload = {"objective": "postgres grant race"}
+        self.grant = self.permissions.request_grant(
+            owner_id=self.owner_id,
+            principal_id=self.owner_id,
+            session_id="pg-session",
+            run_id=self.run_id,
+            step_id="step-a",
+            attempt=1,
+            executor_id="research_os.agent_task_queue",
+            operation="agent_task.submit",
+            risk_class="side_effect",
+            request_payload=self.request_payload,
+        )
+        self.permissions.decide_grant(
+            owner_id=self.owner_id, grant_id=self.grant["grant_id"],
+            approver_id=self.owner_id, approved=True,
+        )
+
+    def tearDown(self):
+        self.store.close()
+
+    def test_postgres_concurrent_consumption_has_exactly_one_winner(self):
+        barrier = threading.Barrier(2)
+
+        def consume():
+            connection = CloudLocalStore(database_url=self.database_url)
+            try:
+                permissions = OrchestrationPermissionStore(connection)
+                barrier.wait(timeout=10)
+                try:
+                    result = permissions.consume_grant(
+                        claim=self.claim,
+                        grant_id=self.grant["grant_id"],
+                        principal_id=self.owner_id,
+                        session_id="pg-session",
+                        step_id="step-a",
+                        attempt=1,
+                        executor_id="research_os.agent_task_queue",
+                        operation="agent_task.submit",
+                        request_payload=self.request_payload,
+                        dispatch_idempotency_key="ros-dispatch-v1-postgres-race",
+                    )
+                    return "consumed" if result and result["state"] == "consumed" else "unexpected"
+                except PermissionError:
+                    return "rejected"
+            finally:
+                connection.close()
+
+        with concurrent.futures.ThreadPoolExecutor(max_workers=2) as pool:
+            outcomes = list(pool.map(lambda _: consume(), range(2)))
+        self.assertEqual(["consumed", "rejected"], sorted(outcomes))
 
 
 if __name__ == "__main__":
