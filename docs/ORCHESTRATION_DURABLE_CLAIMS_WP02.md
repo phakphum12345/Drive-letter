@@ -37,7 +37,7 @@ This work is limited to WP-02. It does not claim executor-side idempotency, proo
 - SQLite is supported for local same-host multi-process tests and local deployments only when the database resides on a supported local durable filesystem. Do not claim multi-host coordination from SQLite or from a network share.
 - PostgreSQL is the required backend for cloud/multi-host execution. Cloud mode must fail closed without the configured PostgreSQL database, consistent with the existing CloudLocalStore policy.
 - Do not provision a database, change Render settings, create secrets, or migrate existing user JSON state as part of this work.
-- Existing JSON orchestration records remain read-only compatibility input until an explicit, separately tested, owner-approved migration is designed. Never silently import ownerless records or assign ownership.
+- Existing JSON orchestration records remain preserved and untouched. Database mode does not read or import them; any future migration must be explicit, separately tested, and owner-approved. Never silently import ownerless records or assign ownership.
 
 ## 4. Required durable model
 
@@ -78,7 +78,7 @@ Never log raw claim credentials. Compare opaque credentials using constant-time 
 - Preserve the existing JSON file byte-for-byte during initial rollout; no implicit rewrite, deletion, or owner backfill.
 - New transactional-store mode must be explicitly configured and must fail closed if its configured backend is unavailable or incompatible.
 - Do not run dual-write without a documented consistency protocol; two competing authorities are prohibited.
-- Add read-only compatibility tests for schema-v3 JSON payloads and legacy ownerless records.
+- Verify schema-v3 JSON files remain byte-for-byte untouched and legacy ownerless records are not imported into database mode.
 
 ## 8. Required tests
 
