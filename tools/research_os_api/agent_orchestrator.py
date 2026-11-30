@@ -618,10 +618,22 @@ class AgentOrchestrator:
                     )
                     self._persist()
                     return self._payload(run)
+                executor_error = task.get("error")
+                if executor_error is not None and _contains_sensitive_fields(str(executor_error)):
+                    step.task_id = task.get("task_id") or step.task_id
+                    step.status = "reconciliation_required"
+                    step.error = "executor error omitted because it contained credential-like values"
+                    run.status = "reconciliation_required"
+                    self._record_event(
+                        run, "step.reconciliation_required", step_id=step.step_id,
+                        detail={"attempt": step.attempt_count, "reason": "unsafe_executor_error"},
+                    )
+                    self._persist()
+                    return self._payload(run)
                 step.task_id = task["task_id"]
                 step.status = task["status"]
                 step.result = executor_result
-                step.error = task.get("error")
+                step.error = executor_error
                 run.updated_at = time.time()
                 progressed = True
                 self._record_event(
