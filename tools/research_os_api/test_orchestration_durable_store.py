@@ -1,0 +1,169 @@
+from __future__ import annotations
+
+import multiprocessing
+import os
+import tempfile
+import unittest
+from pathlib import Path
+from unittest.mock import patch
+
+try:
+    from .cloud_local_store import CloudLocalStore
+    from .orchestration_durable_store import DurableOrchestrationStore
+except ImportError:  # pragma: no cover - direct unittest discovery
+    from cloud_local_store import CloudLocalStore
+    from orchestration_durable_store import DurableOrchestrationStore
+
+
+def _claim_in_process(database_path: str, gate, results) -> None:
+    with patch.dict(os.environ, {
+        "RESEARCH_OS_RUNTIME_MODE": "local",
+        "RESEARCH_OS_DATABASE_URL": "",
+        "RENDER": "",
+    }, clear=False):
+        store = CloudLocalStore(sqlite_path=database_path)
+        durable = DurableOrchestrationStore(store)
+        gate.wait(timeout=15)
+        claim = durable.acquire_claim("owner-a", "run-a", claimant=f"worker-{os.getpid()}")
+        results.put(bool(claim))
+        if claim:
+            durable.release_claim(claim)
+        store.close()
+
+
+class DurableOrchestrationStoreTests(unittest.TestCase):
+    def setUp(self):
+        self.temp = tempfile.TemporaryDirectory()
+        self.env = patch.dict(os.environ, {
+            "RESEARCH_OS_RUNTIME_MODE": "local",
+            "RESEARCH_OS_DATABASE_URL": "",
+            "RENDER": "",
+        }, clear=False)
+        self.env.start()
+        self.db_path = Path(self.temp.name) / "orchestration.sqlite3"
+        self.store = CloudLocalStore(sqlite_path=self.db_path)
+        self.durable = DurableOrchestrationStore(self.store)
+        self.durable.create_run("owner-a", {
+            "run_id": "run-a", "owner_id": "owner-a", "status": "planned",
+            "steps": [{"step_id": "one", "status": "planned"}], "events": [],
+        })
+
+    def tearDown(self):
+        self.store.close()
+        self.env.stop()
+        self.temp.cleanup()
+
+    def test_two_independent_processes_obtain_exactly_one_live_claim(self):
+        ctx = multiprocessing.get_context("spawn")
+        gate = ctx.Event()
+        results = ctx.Queue()
+        workers = [
+            ctx.Process(target=_claim_in_process, args=(str(self.db_path), gate, results))
+            for _ in range(2)
+        ]
+        for worker in workers:
+            worker.start()
+        gate.set()
+        outcomes = [results.get(timeout=20) for _ in workers]
+        for worker in workers:
+            worker.join(timeout=20)
+            self.assertEqual(worker.exitcode, 0)
+        self.assertEqual(sum(outcomes), 1)
+
+    def test_fencing_is_monotonic_and_stale_claim_cannot_save_or_release(self):
+        first = self.durable.acquire_claim("owner-a", "run-a", "worker-one", ttl_seconds=30)
+        self.assertIsNotNone(first)
+        with self.store._transaction() as db:
+            self.store._execute(
+                db,
+                "UPDATE research_os_orchestration_runs SET lease_expires_at_ms=0 WHERE owner_id=? AND run_id=?",
+                ("owner-a", "run-a"),
+            )
+        second = self.durable.acquire_claim("owner-a", "run-a", "worker-two", ttl_seconds=30)
+        self.assertIsNotNone(second)
+        self.assertGreater(second["fencing_token"], first["fencing_token"])
+        payload = self.durable.get_run("owner-a", "run-a")
+        payload["status"] = "completed"
+        self.assertIsNone(self.durable.save_run(first, payload))
+        self.assertFalse(self.durable.release_claim(first))
+        self.assertEqual(2, self.durable.save_run(second, payload))
+        self.assertTrue(self.durable.release_claim(second))
+        self.assertEqual("completed", self.durable.get_run("owner-a", "run-a")["status"])
+
+    def test_claim_credential_is_not_persisted_and_owner_scope_is_enforced(self):
+        claim = self.durable.acquire_claim("owner-a", "run-a", "worker-one")
+        self.assertIsNotNone(claim)
+        with self.store._reader() as db:
+            row = self.store._execute(
+                db,
+                "SELECT claim_token_hash FROM research_os_orchestration_runs WHERE owner_id=? AND run_id=?",
+                ("owner-a", "run-a"),
+            ).fetchone()
+        self.assertNotEqual(claim["claim_token"], row["claim_token_hash"])
+        self.assertIsNone(self.durable.get_run("owner-b", "run-a"))
+        with self.assertRaisesRegex(ValueError, "scope_mismatch"):
+            self.durable.save_run(claim, {
+                "run_id": "run-a", "owner_id": "owner-b", "status": "completed",
+            })
+
+    def test_expired_claim_with_running_work_fails_closed_to_reconciliation(self):
+        claim = self.durable.acquire_claim("owner-a", "run-a", "worker-one")
+        self.assertIsNotNone(claim)
+        payload = self.durable.get_run("owner-a", "run-a")
+        payload["status"] = "running"
+        payload["steps"][0]["status"] = "running"
+        next_version = self.durable.save_run(claim, payload)
+        self.assertEqual(2, next_version)
+        claim["record_version"] = next_version
+        with self.store._transaction() as db:
+            self.store._execute(
+                db,
+                "UPDATE research_os_orchestration_runs SET lease_expires_at_ms=0 WHERE owner_id=? AND run_id=?",
+                ("owner-a", "run-a"),
+            )
+        self.assertIsNone(self.durable.acquire_claim("owner-a", "run-a", "worker-two"))
+        recovered = self.durable.get_run("owner-a", "run-a")
+        self.assertEqual("reconciliation_required", recovered["status"])
+        self.assertEqual("reconciliation_required", recovered["steps"][0]["status"])
+        self.assertIn(
+            "run.claim_expired_reconciliation_required",
+            [event["event_type"] for event in recovered["events"]],
+        )
+
+    def test_renewal_and_save_require_current_unexpired_claim(self):
+        claim = self.durable.acquire_claim("owner-a", "run-a", "worker-one")
+        renewed = self.durable.renew_claim(claim, ttl_seconds=45)
+        self.assertIsNotNone(renewed)
+        self.assertGreater(renewed["lease_expires_at_ms"], claim["lease_expires_at_ms"])
+        with self.store._transaction() as db:
+            self.store._execute(
+                db,
+                "UPDATE research_os_orchestration_runs SET lease_expires_at_ms=0 WHERE owner_id=? AND run_id=?",
+                ("owner-a", "run-a"),
+            )
+        self.assertIsNone(self.durable.renew_claim(renewed))
+        self.assertIsNone(self.durable.save_run(renewed, self.durable.get_run("owner-a", "run-a")))
+
+
+@unittest.skipUnless(os.getenv("RESEARCH_OS_TEST_POSTGRES_URL"), "disposable PostgreSQL URL not configured")
+class DurableOrchestrationPostgresTests(unittest.TestCase):
+    def test_postgres_backend_initializes_and_serializes_claims(self):
+        store = CloudLocalStore(database_url=os.environ["RESEARCH_OS_TEST_POSTGRES_URL"])
+        try:
+            durable = DurableOrchestrationStore(store)
+            run_id = "postgres-test-" + os.urandom(8).hex()
+            durable.create_run("wp02-test-owner", {
+                "run_id": run_id, "owner_id": "wp02-test-owner",
+                "status": "planned", "steps": [], "events": [],
+            })
+            first = durable.acquire_claim("wp02-test-owner", run_id, "postgres-worker-one")
+            second = durable.acquire_claim("wp02-test-owner", run_id, "postgres-worker-two")
+            self.assertIsNotNone(first)
+            self.assertIsNone(second)
+            self.assertTrue(durable.release_claim(first))
+        finally:
+            store.close()
+
+
+if __name__ == "__main__":
+    unittest.main()
