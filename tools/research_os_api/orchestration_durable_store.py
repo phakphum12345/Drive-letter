@@ -854,7 +854,7 @@ class DurableOrchestrationStore:
             }
 
     def apply_executor_callback(
-        self, claim: dict[str, Any], callback_id: str
+        self, claim: dict[str, Any], callback_id: str, *, allow_stale: bool = False
     ) -> dict[str, Any] | None:
         """Apply one verified candidate callback under a fresh current run claim."""
         owner, run_id = claim["owner_id"], claim["run_id"]
@@ -885,7 +885,9 @@ class DurableOrchestrationStore:
             ).fetchone()
             if callback is None or callback["authentication_status"] != "verified":
                 return None
-            if callback["applicability"] != "candidate":
+            if callback["applicability"] != "candidate" and not (
+                allow_stale and callback["applicability"] == "stale"
+            ):
                 raise ValueError("callback_is_not_a_reconciliation_candidate")
             intent = self.store._execute(
                 db,
@@ -895,7 +897,6 @@ class DurableOrchestrationStore:
             ).fetchone()
             if (
                 intent is None
-                or int(intent["fencing_token"]) != int(claim["fencing_token"])
                 or intent["request_fingerprint"] != callback["request_fingerprint"]
                 or intent["step_id"] != callback["step_id"]
                 or int(intent["attempt"]) != int(callback["attempt"])
@@ -904,6 +905,12 @@ class DurableOrchestrationStore:
             ):
                 raise ValueError("callback_dispatch_binding_mismatch")
             payload = json.loads(run["payload"])
+            stale_generation = int(intent["fencing_token"]) != int(claim["fencing_token"])
+            if stale_generation and not (
+                allow_stale and callback["applicability"] == "stale"
+                and payload.get("status") == "reconciliation_required"
+            ):
+                raise ValueError("callback_fencing_generation_is_stale")
             if payload.get("status") in _TERMINAL_RUN_STATES:
                 raise ValueError("callback_run_is_terminal")
             steps = payload.get("steps", [])
@@ -950,8 +957,9 @@ class DurableOrchestrationStore:
                  result_payload, now, owner, run_id, callback["idempotency_key"]),
             )
             self._audit_claim(
-                db, owner, run_id, "callback.applied", claim["claimant"],
-                int(claim["fencing_token"]), now,
+                db, owner, run_id,
+                "callback.applied_after_operator_reconciliation" if stale_generation else "callback.applied",
+                claim["claimant"], int(claim["fencing_token"]), now,
                 {"callback_id": callback_id, "step_id": callback["step_id"],
                  "attempt": int(callback["attempt"]), "status": envelope_status},
             )
