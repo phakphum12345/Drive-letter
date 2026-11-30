@@ -211,8 +211,17 @@ class OrchestrationPermissionStore:
             ).fetchone()
             if existing is not None:
                 if existing["state"] in {"pending", "approved"}:
-                    return self._payload(existing)
-                if existing["state"] not in {"expired", "revoked", "denied"}:
+                    if int(existing["expires_at_ms"]) > now:
+                        return self._payload(existing)
+                    self.store._execute(
+                        db,
+                        """UPDATE research_os_orchestration_permission_grants
+                           SET state='expired' WHERE owner_id=? AND grant_id=?
+                             AND state IN ('pending','approved') AND expires_at_ms<=?""",
+                        (owner, existing["grant_id"], now),
+                    )
+                    self._audit(db, existing["grant_id"], owner, "grant.expired", None, now)
+                elif existing["state"] not in {"expired", "revoked", "denied"}:
                     raise PermissionError("permission_grant_attempt_already_decided")
             grant_id = str(uuid.uuid4())
             expires = now + ttl * 1000
