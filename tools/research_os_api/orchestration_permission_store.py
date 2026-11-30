@@ -212,7 +212,7 @@ class OrchestrationPermissionStore:
             if existing is not None:
                 if existing["state"] in {"pending", "approved"}:
                     return self._payload(existing)
-                if existing["state"] not in {"expired", "revoked"}:
+                if existing["state"] not in {"expired", "revoked", "denied"}:
                     raise PermissionError("permission_grant_attempt_already_decided")
             grant_id = str(uuid.uuid4())
             expires = now + ttl * 1000
