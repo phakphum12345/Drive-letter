@@ -91,6 +91,12 @@ class OrchestrationPermissionStoreTests(unittest.TestCase):
             dispatch_idempotency_key="ros-dispatch-v1-test",
         )
 
+    def test_database_orchestrator_fails_closed_without_permission_store(self):
+        from agent_orchestrator import AgentOrchestrator
+
+        with self.assertRaisesRegex(ValueError, "requires the durable permission store"):
+            AgentOrchestrator(durable_store=self.durable)
+
     def test_durable_orchestrator_does_not_dispatch_until_exact_step_grant_is_approved(self):
         from agent_orchestrator import AgentOrchestrator
 
