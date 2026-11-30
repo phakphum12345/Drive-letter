@@ -321,6 +321,48 @@ class AgentResearchOSHandler(ResearchOSHandler):
         if path.startswith(self._prefix + "/"):
             relative = path[len(self._prefix) + 1:].strip("/")
             parts = relative.split("/") if relative else []
+            if len(parts) == 4 and parts[1] == "steps" and parts[3] == "permission-grant":
+                principal = self._require_owner()
+                if not principal:
+                    return
+                owner = str(principal.get("user_id") or "").strip()
+                session = str(principal.get("session_id") or "").strip()
+                try:
+                    grant = ORCHESTRATOR.request_step_permission_grant(
+                        parts[0], parts[2], owner_id=owner,
+                        principal_id=owner, session_id=session,
+                    )
+                    self._send(HTTPStatus.CREATED, {"grant": grant})
+                except PermissionError as exc:
+                    self._send(HTTPStatus.FORBIDDEN, {"error": "permission_denied", "detail": str(exc)})
+                except ValueError as exc:
+                    self._send(HTTPStatus.BAD_REQUEST, {"error": "bad_request", "detail": str(exc)})
+                return
+            if len(parts) == 4 and parts[1] == "permission-grants" and parts[3] in {"approve", "deny", "revoke"}:
+                principal = self._require_owner()
+                if not principal:
+                    return
+                owner = str(principal.get("user_id") or "").strip()
+                try:
+                    if parts[3] == "revoke":
+                        revoked = ORCHESTRATOR.revoke_step_permission_grant(
+                            parts[0], parts[2], owner_id=owner, actor_id=owner,
+                            reason=str((self._read_json() or {}).get("reason") or ""),
+                        )
+                        self._send(HTTPStatus.OK, {"revoked": revoked})
+                    else:
+                        body = self._read_json()
+                        grant = ORCHESTRATOR.decide_step_permission_grant(
+                            parts[0], parts[2], owner_id=owner, approver_id=owner,
+                            approved=parts[3] == "approve",
+                            reason=str(body.get("reason") or ""),
+                        )
+                        self._send(HTTPStatus.OK, {"grant": grant})
+                except PermissionError as exc:
+                    self._send(HTTPStatus.FORBIDDEN, {"error": "permission_denied", "detail": str(exc)})
+                except ValueError as exc:
+                    self._send(HTTPStatus.BAD_REQUEST, {"error": "bad_request", "detail": str(exc)})
+                return
             if len(parts) != 2 or parts[1] not in {"execute", "confirm", "retry", "cancel"}:
                 self._send(HTTPStatus.NOT_FOUND, {"error": "not_found", "path": path})
                 return
@@ -331,20 +373,30 @@ class AgentResearchOSHandler(ResearchOSHandler):
                     if not principal:
                         return
                     owner_id = str(principal.get("user_id") or "").strip()
+                    session_id_value = str(principal.get("session_id") or "").strip()
                     if not owner_id:
                         self._send(HTTPStatus.UNAUTHORIZED, {"error": "invalid_session_identity", "detail": "Verified session identity is incomplete."})
                         return
                 body = self._read_json()
                 if action == "execute":
-                    run = ORCHESTRATOR.execute(run_id, confirmed=bool(body.get("confirmed", False)), owner_id=owner_id)
+                    run = ORCHESTRATOR.execute(
+                        run_id, confirmed=bool(body.get("confirmed", False)),
+                        owner_id=owner_id, session_id=session_id_value,
+                    )
                 elif action == "confirm":
                     run = ORCHESTRATOR.confirm(run_id, owner_id=owner_id)
                 elif action == "retry":
                     step_id = body.get("step_id")
-                    run = ORCHESTRATOR.retry(run_id, step_id=str(step_id).strip() if step_id else None, owner_id=owner_id)
+                    run = ORCHESTRATOR.retry(
+                        run_id, step_id=str(step_id).strip() if step_id else None,
+                        owner_id=owner_id, session_id=session_id_value,
+                    )
                 else:
                     run = ORCHESTRATOR.cancel(run_id, owner_id=owner_id)
                 self._send(HTTPStatus.OK, {"run": run})
+            except PermissionError as exc:
+                self._send(HTTPStatus.FORBIDDEN, {"error": "permission_denied", "detail": str(exc)})
+                return
             except ValueError as exc:
                 message = str(exc)
                 if message.startswith("unknown orchestration run:"):
