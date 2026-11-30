@@ -1,0 +1,160 @@
+from __future__ import annotations
+
+import os
+import tempfile
+import threading
+import unittest
+from pathlib import Path
+from unittest.mock import patch
+
+from cloud_local_store import CloudLocalStore
+from orchestration_durable_store import DurableOrchestrationStore
+from orchestration_permission_store import OrchestrationPermissionStore
+
+
+class OrchestrationPermissionStoreTests(unittest.TestCase):
+    def setUp(self):
+        self.temp = tempfile.TemporaryDirectory()
+        self.env = patch.dict(os.environ, {
+            "RESEARCH_OS_RUNTIME_MODE": "local",
+            "RESEARCH_OS_DATABASE_URL": "",
+            "RENDER": "",
+        }, clear=False)
+        self.env.start()
+        self.db_path = Path(self.temp.name) / "permissions.sqlite3"
+        self.store = CloudLocalStore(sqlite_path=self.db_path)
+        self.durable = DurableOrchestrationStore(self.store)
+        self.permissions = OrchestrationPermissionStore(self.store)
+        self.durable.create_run("owner-a", {
+            "run_id": "run-a", "owner_id": "owner-a", "status": "planned",
+            "steps": [{"step_id": "step-a", "status": "planned"}], "events": [],
+        })
+        self.claim = self.durable.acquire_claim("owner-a", "run-a", "worker-a")
+
+    def tearDown(self):
+        self.store.close()
+        self.env.stop()
+        self.temp.cleanup()
+
+    def _request(self, *, step_id="step-a", attempt=1, payload=None):
+        return self.permissions.request_grant(
+            owner_id="owner-a",
+            principal_id="principal-a",
+            session_id="session-a",
+            run_id="run-a",
+            step_id=step_id,
+            attempt=attempt,
+            executor_id="research_os.agent_task_queue",
+            operation="agent_task.submit",
+            risk_class="side_effect",
+            request_payload=payload or {"objective": "write data"},
+        )
+
+    def _approve(self, grant):
+        return self.permissions.decide_grant(
+            owner_id="owner-a",
+            grant_id=grant["grant_id"],
+            approver_id="approver-a",
+            approved=True,
+            reason="explicit user approval",
+        )
+
+    def _consume(self, grant, *, step_id="step-a", attempt=1, payload=None):
+        return self.permissions.consume_grant(
+            claim=self.claim,
+            grant_id=grant["grant_id"],
+            principal_id="principal-a",
+            session_id="session-a",
+            step_id=step_id,
+            attempt=attempt,
+            executor_id="research_os.agent_task_queue",
+            operation="agent_task.submit",
+            request_payload=payload or {"objective": "write data"},
+            dispatch_idempotency_key="ros-dispatch-v1-test",
+        )
+
+    def test_pending_grant_is_not_authority_and_approval_is_required(self):
+        grant = self._request()
+        self.assertEqual("pending", grant["state"])
+        with self.assertRaisesRegex(PermissionError, "not_usable"):
+            self._consume(grant)
+
+    def test_approved_grant_is_bound_and_single_use(self):
+        grant = self._approve(self._request())
+        consumed = self._consume(grant)
+        self.assertEqual("consumed", consumed["state"])
+        self.assertEqual("ros-dispatch-v1-test", consumed["dispatch_idempotency_key"])
+        with self.assertRaisesRegex(PermissionError, "not_usable"):
+            self._consume(grant)
+
+    def test_changed_step_or_request_cannot_reuse_grant(self):
+        grant = self._approve(self._request())
+        with self.assertRaisesRegex(PermissionError, "binding_mismatch"):
+            self._consume(grant, step_id="step-b")
+        with self.assertRaisesRegex(PermissionError, "binding_mismatch"):
+            self._consume(grant, payload={"objective": "different write"})
+
+    def test_revoked_grant_cannot_be_consumed(self):
+        grant = self._approve(self._request())
+        self.assertTrue(self.permissions.revoke_grant(
+            owner_id="owner-a", grant_id=grant["grant_id"],
+            actor_id="owner-a", reason="owner revoked",
+        ))
+        with self.assertRaisesRegex(PermissionError, "not_usable"):
+            self._consume(grant)
+
+    def test_stale_fencing_claim_cannot_consume_grant(self):
+        grant = self._approve(self._request())
+        old_claim = dict(self.claim)
+        self.assertTrue(self.durable.release_claim(self.claim))
+        self.claim = self.durable.acquire_claim("owner-a", "run-a", "worker-b")
+        self.assertNotEqual(old_claim["fencing_token"], self.claim["fencing_token"])
+        with self.assertRaisesRegex(PermissionError, "claim_stale"):
+            self.permissions.consume_grant(
+                claim=old_claim, grant_id=grant["grant_id"],
+                principal_id="principal-a", session_id="session-a",
+                step_id="step-a", attempt=1,
+                executor_id="research_os.agent_task_queue",
+                operation="agent_task.submit", request_payload={"objective": "write data"},
+                dispatch_idempotency_key="ros-dispatch-v1-test",
+            )
+
+    def test_concurrent_consumption_has_one_winner(self):
+        grant = self._approve(self._request())
+        outcomes = []
+        barrier = threading.Barrier(2)
+
+        def consume():
+            barrier.wait(timeout=5)
+            try:
+                outcomes.append(self._consume(grant)["state"])
+            except PermissionError:
+                outcomes.append("rejected")
+
+        workers = [threading.Thread(target=consume) for _ in range(2)]
+        for worker in workers:
+            worker.start()
+        for worker in workers:
+            worker.join(timeout=10)
+        self.assertEqual(["consumed", "rejected"], sorted(outcomes))
+
+    def test_non_side_effect_risk_cannot_create_a_grant(self):
+        with self.assertRaisesRegex(PermissionError, "risk_class_not_authorized"):
+            self.permissions.request_grant(
+                owner_id="owner-a", principal_id="principal-a", session_id="session-a",
+                run_id="run-a", step_id="step-a", attempt=1,
+                executor_id="research_os.agent_task_queue", operation="agent_task.submit",
+                risk_class="read_only", request_payload={"objective": "read"},
+            )
+
+    def test_audit_is_append_only_for_request_approval_and_consumption(self):
+        grant = self._approve(self._request())
+        self._consume(grant)
+        events = [item["event_type"] for item in self.permissions.list_audit(
+            owner_id="owner-a", grant_id=grant["grant_id"]
+        )]
+        self.assertEqual(["grant.requested", "grant.approved", "grant.consumed"], events)
+
+
+if __name__ == "__main__":
+    unittest.main()
