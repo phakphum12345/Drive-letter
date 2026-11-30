@@ -124,16 +124,37 @@ class AgentTaskQueue:
         self.events = event_bus or AgentEventBus()
         self.context_store = context_store or SharedContextStore()
         self._tasks: dict[str, RuntimeTask] = {}
+        self._idempotency_index: dict[str, tuple[str, str]] = {}
         self._lock = threading.RLock()
 
     def submit(self, objective: str, requested_agent: str | None = None, context: dict[str, Any] | None = None, confirmed: bool = False) -> dict[str, Any]:
         objective = objective.strip()
         if not objective:
             raise ValueError("objective is required")
+        task_context = dict(context or {})
+        idempotency_key = self._text(task_context.get("idempotency_key"))
+        request_fingerprint = self._text(task_context.get("request_fingerprint"))
+        if bool(idempotency_key) != bool(request_fingerprint):
+            raise ValueError("idempotency key and request fingerprint must be supplied together")
+        if idempotency_key and (
+            len(idempotency_key) > 255
+            or len(request_fingerprint) != 64
+            or any(char not in "0123456789abcdef" for char in request_fingerprint.lower())
+        ):
+            raise ValueError("invalid executor idempotency identity")
+        if idempotency_key:
+            with self._lock:
+                existing = self._idempotency_index.get(idempotency_key)
+                if existing is not None:
+                    if existing[0] != request_fingerprint:
+                        raise ValueError("executor idempotency key reused with different request")
+                    prior = self._tasks.get(existing[1])
+                    if prior is None:
+                        raise RuntimeError("executor idempotency record is incomplete")
+                    return self._task_payload(prior)
         route = self.router.route(objective, requested_agent=requested_agent)
         agent = route["agent"]
         task_id = str(uuid.uuid4())
-        task_context = dict(context or {})
         run_id = self._text(task_context.get("orchestration_run_id"))
         correlation = self._text(task_context.get("correlation_id")) or run_id or task_id
         task = RuntimeTask(
@@ -150,7 +171,18 @@ class AgentTaskQueue:
             run_id=run_id,
         )
         with self._lock:
+            if idempotency_key:
+                existing = self._idempotency_index.get(idempotency_key)
+                if existing is not None:
+                    if existing[0] != request_fingerprint:
+                        raise ValueError("executor idempotency key reused with different request")
+                    prior = self._tasks.get(existing[1])
+                    if prior is None:
+                        raise RuntimeError("executor idempotency record is incomplete")
+                    return self._task_payload(prior)
             self._tasks[task.task_id] = task
+            if idempotency_key:
+                self._idempotency_index[idempotency_key] = (request_fingerprint, task.task_id)
         self._publish(task, "task.queued", objective=objective)
         return self.execute(task.task_id)
 
