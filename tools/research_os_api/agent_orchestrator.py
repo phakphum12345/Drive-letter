@@ -265,7 +265,7 @@ class AgentOrchestrator:
         self, run_id: str, grant_id: str, *, owner_id: str,
         approver_id: str, approved: bool, reason: str = "",
     ) -> dict[str, Any]:
-        if self.permission_store is None:
+        if not self.require_permission_grants or self.permission_store is None:
             raise ValueError("durable per-step permission grants are unavailable")
         owner = str(owner_id or "").strip()
         approver = str(approver_id or "").strip()
@@ -433,7 +433,7 @@ class AgentOrchestrator:
                 request_payload = self._permission_request_payload(run, step, attempt_number)
                 context = dict(request_payload["context"])
                 dispatch_confirmed = True if self.require_permission_grants else confirmed
-                if self.permission_store is not None:
+                if self.require_permission_grants:
                     if not session_id or session_id != step.permission_session_id:
                         raise PermissionError("permission grant is bound to a different or missing session")
                     claim = self._claim_context.claims.get(run.run_id)
