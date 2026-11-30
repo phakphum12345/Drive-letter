@@ -99,6 +99,21 @@ class DurableDispatchIntentTests(unittest.TestCase):
         self.assertEqual(first["request_fingerprint"], repeated["request_fingerprint"])
         self.assertEqual("prepared", repeated["status"])
 
+    def test_dispatch_request_and_result_reject_secret_like_fields(self):
+        with self.assertRaisesRegex(ValueError, "secret_like_field"):
+            self._prepare(request={"objective": "work", "context": {"api_key": "must-not-persist"}})
+        intent = self._prepare(key="idem-safe-result")
+        self.durable.transition_dispatch(
+            self.claim, intent["idempotency_key"],
+            expected_status="prepared", status="dispatching",
+        )
+        with self.assertRaisesRegex(ValueError, "secret_like_field"):
+            self.durable.transition_dispatch(
+                self.claim, intent["idempotency_key"],
+                expected_status="dispatching", status="completed",
+                task_id="task-a", result={"access_token": "must-not-persist"},
+            )
+
     def test_same_attempt_with_changed_request_is_a_hard_conflict(self):
         self._prepare()
         with self.assertRaisesRegex(ValueError, "dispatch_idempotency_conflict"):
