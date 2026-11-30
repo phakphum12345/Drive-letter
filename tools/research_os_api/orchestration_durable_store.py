@@ -73,6 +73,15 @@ class DurableOrchestrationStore:
                 ("durable_orchestration", 1, str(self._db_now_ms(db))),
             )
 
+    def schema_version(self) -> int:
+        with self.store._reader() as db:
+            row = self.store._execute(
+                db,
+                "SELECT MAX(version) AS version FROM research_os_schema_migrations WHERE component=?",
+                ("durable_orchestration",),
+            ).fetchone()
+            return int(row["version"] or 0)
+
     def _db_now_ms(self, db) -> int:
         if self.store.backend == "postgres":
             row = self.store._execute(
