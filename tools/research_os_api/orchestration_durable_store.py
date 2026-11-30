@@ -824,14 +824,14 @@ class DurableOrchestrationStore:
                 db,
                 """INSERT INTO research_os_orchestration_callback_inbox
                    (inbox_id,executor_id,callback_id,owner_id,run_id,step_id,attempt,
-                    idempotency_key,request_fingerprint,task_id,payload_fingerprint,payload,
+                    idempotency_key,request_fingerprint,task_id,status,payload_fingerprint,payload,
                     authentication_status,applicability,received_at_ms)
-                   VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",
+                   VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",
                 (str(uuid.uuid4()), fields["executor_id"], fields["callback_id"],
                  fields["owner_id"], fields["run_id"], fields["step_id"], attempt_number,
                  fields["idempotency_key"], fields["request_fingerprint"], task_id,
-                 payload_fingerprint, encoded, "verified" if authenticated else "rejected",
-                 applicability, now),
+                 fields["status"], payload_fingerprint, encoded,
+                 "verified" if authenticated else "rejected", applicability, now),
             )
             if applicability == "conflict" and intent is not None:
                 self.store._execute(
