@@ -1,0 +1,79 @@
+name: Research OS Flutter Windows App
+
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - "apps/research_os_flutter/**"
+      - "packages/research_os_contracts/**"
+      - ".github/actions/flutter-setup/**"
+      - ".github/workflows/research-os-flutter-windows-app.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: research-os-flutter-windows-app-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  windows-app:
+    name: Analyze, test, and build Research OS desktop app
+    runs-on: windows-latest
+    timeout-minutes: 45
+    steps:
+      - name: Checkout exact source
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+
+      - name: Set up Flutter
+        uses: ./.github/actions/flutter-setup
+        with:
+          flutter-version: "3.50.1"
+          channel: stable
+          cache: true
+
+      - name: Verify Flutter and Dart toolchain
+        shell: pwsh
+        run: |
+          flutter --version
+          dart --version
+
+      - name: Resolve locked dependencies
+        working-directory: apps/research_os_flutter
+        shell: pwsh
+        run: |
+          flutter pub get --enforce-lockfile
+          if ($LASTEXITCODE -ne 0) { throw "Flutter dependency resolution failed." }
+
+      - name: Analyze desktop application
+        working-directory: apps/research_os_flutter
+        shell: pwsh
+        run: |
+          flutter analyze
+          if ($LASTEXITCODE -ne 0) { throw "Research OS Flutter analysis failed." }
+
+      - name: Run application widget and regression tests
+        working-directory: apps/research_os_flutter
+        shell: pwsh
+        run: |
+          flutter test --reporter expanded
+          if ($LASTEXITCODE -ne 0) { throw "Research OS Flutter tests failed." }
+
+      - name: Build Windows desktop application
+        working-directory: apps/research_os_flutter
+        shell: pwsh
+        run: |
+          flutter build windows --release
+          if ($LASTEXITCODE -ne 0) { throw "Research OS Windows desktop build failed." }
+          $exe = Join-Path $PWD "build\windows\x64\runner\Release\research_os_flutter.exe"
+          if (-not (Test-Path $exe)) { throw "Expected Windows executable was not produced: $exe" }
+          Get-Item $exe | Select-Object FullName, Length
+
+      - name: Upload Windows desktop build
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: research-os-windows-desktop-${{ github.sha }}
+          path: apps/research_os_flutter/build/windows/x64/runner/Release/
+          if-no-files-found: error
+          retention-days: 14
