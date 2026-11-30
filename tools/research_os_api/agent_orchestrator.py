@@ -15,6 +15,7 @@ from agent_runtime import AgentTaskQueue
 _FINAL_STEP_STATES = {"completed", "failed", "cancelled"}
 _WAITING_STEP_STATES = {"awaiting_confirmation"}
 _RECOVERABLE_STEP_STATES = {"planned", "queued", "running", "blocked", "interrupted"}
+_RECONCILIATION_STEP_STATES = {"reconciliation_required"}
 _TERMINAL_RUN_STATES = {"completed", "failed", "cancelled"}
 _MAX_HISTORY_LIMIT = 200
 _DEFAULT_MAX_ATTEMPTS = 3
@@ -148,6 +149,11 @@ class AgentOrchestrator:
         run = self._require(run_id, owner_id=owner_id)
         if run.status == "cancelled":
             raise ValueError("orchestration run is cancelled")
+        if any(step.status in _RECONCILIATION_STEP_STATES for step in run.steps):
+            raise ValueError(
+                "orchestration requires operator reconciliation before execution; "
+                "an interrupted step may have completed an external side effect"
+            )
 
         previous_status = run.status
         run.status = "running"
@@ -451,7 +457,9 @@ class AgentOrchestrator:
     def _refresh_run_status(self, run: OrchestrationRun) -> None:
         previous_status = run.status
         statuses = {step.status for step in run.steps}
-        if "cancelled" in statuses and statuses <= {"completed", "cancelled"}:
+        if statuses & _RECONCILIATION_STEP_STATES:
+            run.status = "reconciliation_required"
+        elif "cancelled" in statuses and statuses <= {"completed", "cancelled"}:
             run.status = "cancelled"
         elif "failed" in statuses:
             run.status = "failed"
@@ -488,7 +496,9 @@ class AgentOrchestrator:
             for raw_step in item.get("steps", []):
                 status = str(raw_step.get("status") or "planned")
                 if status in _RECOVERABLE_STEP_STATES and status != "planned":
-                    status = "interrupted"
+                    # A queued/running task may already have performed an external
+                    # side effect. Never replay it automatically after a restart.
+                    status = "reconciliation_required"
                     recovered_any = True
                 max_attempts = int(raw_step.get("max_attempts", _DEFAULT_MAX_ATTEMPTS))
                 max_attempts = max(1, min(max_attempts, _MAX_ALLOWED_ATTEMPTS))
@@ -531,15 +541,19 @@ class AgentOrchestrator:
             )
             if run.status not in _TERMINAL_RUN_STATES and (
                 run.status in {"running", "blocked"}
-                or any(step.status == "interrupted" for step in run.steps)
+                or any(step.status in _RECONCILIATION_STEP_STATES for step in run.steps)
             ):
                 previous_status = run.status
-                run.status = "interrupted"
+                run.status = "reconciliation_required"
                 recovered_any = True
                 self._record_event(
                     run,
                     "run.recovered_after_restart",
-                    detail={"from": previous_status, "to": "interrupted"},
+                    detail={
+                        "from": previous_status,
+                        "to": "reconciliation_required",
+                        "reason": "execution outcome is ambiguous; automatic replay is disabled",
+                    },
                 )
             if run.run_id:
                 self._runs[run.run_id] = run
