@@ -146,6 +146,26 @@ class AgentServerTests(unittest.TestCase):
                 finally:
                     orchestrator.close()
 
+    def test_invalid_orchestration_steps_are_rejected_before_run_creation(self) -> None:
+        status, rejected = self.request(
+            "/v1/agents/orchestrations",
+            method="POST",
+            body={
+                "objective": "invalid request must not create a run",
+                "steps": [
+                    {"step_id": "valid", "objective": "valid step"},
+                    "not-an-object",
+                ],
+            },
+        )
+        self.assertEqual(status, 400)
+        self.assertEqual(rejected["error"], "bad_request")
+
+        status, listed = self.request("/v1/agents/orchestrations")
+        self.assertEqual(status, 200)
+        self.assertEqual(listed["count"], 0)
+        self.assertEqual(listed["runs"], [])
+
     def test_non_owner_cannot_control_workflow(self) -> None:
         non_owner = issue_session({"sub": "agent-test-user-2", "email": "user@example.test", "role": "user"})
         original = self.session
