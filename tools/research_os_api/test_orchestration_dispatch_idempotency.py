@@ -187,6 +187,22 @@ class DurableDispatchIntentTests(unittest.TestCase):
         self.assertEqual(1, len(callbacks))
         self.assertEqual("verified", callbacks[0]["authentication_status"])
 
+    def test_concurrent_duplicate_callback_delivery_has_one_candidate(self):
+        intent = self._start_dispatch()
+        barrier = threading.Barrier(2)
+        outcomes = []
+
+        def deliver():
+            barrier.wait(timeout=5)
+            outcomes.append(self._callback(intent)["applicability"])
+
+        workers = [threading.Thread(target=deliver) for _ in range(2)]
+        for worker in workers:
+            worker.start()
+        for worker in workers:
+            worker.join(timeout=10)
+        self.assertEqual(["candidate", "duplicate"], sorted(outcomes))
+
     def test_conflicting_reuse_of_callback_id_is_quarantined(self):
         intent = self._start_dispatch()
         self.assertEqual("candidate", self._callback(intent)["applicability"])
