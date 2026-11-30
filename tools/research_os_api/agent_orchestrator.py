@@ -279,6 +279,7 @@ class AgentOrchestrator:
         confirmed: bool = False,
         *,
         owner_id: str | None = None,
+        session_id: str | None = None,
     ) -> dict[str, Any]:
         # The process-local lock is an optimization. When database mode is
         # enabled, the transactional claim below is the cross-process authority.
@@ -289,7 +290,8 @@ class AgentOrchestrator:
                 self._active_runs.add(run_id)
                 try:
                     return self._execute_claimed(
-                        run_id, confirmed=confirmed, owner_id=owner_id
+                        run_id, confirmed=confirmed, owner_id=owner_id,
+                        session_id=session_id,
                     )
                 finally:
                     self._active_runs.discard(run_id)
@@ -300,6 +302,7 @@ class AgentOrchestrator:
         confirmed: bool = False,
         *,
         owner_id: str | None = None,
+        session_id: str | None = None,
     ) -> dict[str, Any]:
         run = self._require(run_id, owner_id=owner_id)
         if run.status == "cancelled":
@@ -331,6 +334,25 @@ class AgentOrchestrator:
             for step in run.steps:
                 if step.status in _FINAL_STEP_STATES | _WAITING_STEP_STATES:
                     continue
+                if self.permission_store is not None:
+                    if not step.permission_grant_id:
+                        step.status = "awaiting_permission"
+                        step.error = "an explicit per-step permission grant is required"
+                        self._record_event(
+                            run, "step.awaiting_permission", step_id=step.step_id,
+                            detail={"attempt": step.attempt_count + 1},
+                        )
+                        self._refresh_run_status(run)
+                        self._persist()
+                        return self._payload(run)
+                    grant = self.permission_store.get_grant(
+                        owner_id=run.owner_id, grant_id=step.permission_grant_id
+                    )
+                    if grant is None or grant["state"] != "approved":
+                        step.status = "awaiting_permission"
+                        continue
+                    if not session_id or session_id != step.permission_session_id:
+                        raise PermissionError("permission grant is bound to a different or missing session")
 
                 dependencies = [self._step(run, dep) for dep in step.depends_on]
                 if any(dep.status in {"failed", "cancelled"} for dep in dependencies):
@@ -799,6 +821,8 @@ class AgentOrchestrator:
             run.status = "failed"
         elif "awaiting_confirmation" in statuses:
             run.status = "awaiting_confirmation"
+        elif "awaiting_permission" in statuses:
+            run.status = "awaiting_permission"
         elif statuses == {"completed"}:
             run.status = "completed"
         elif "interrupted" in statuses:
@@ -1002,6 +1026,8 @@ class AgentOrchestrator:
                 error=item.get("error"),
                 attempt_count=int(item.get("attempt_count", 0)),
                 max_attempts=int(item.get("max_attempts", _DEFAULT_MAX_ATTEMPTS)),
+                permission_grant_id=item.get("permission_grant_id"),
+                permission_session_id=item.get("permission_session_id"),
             )
             for item in payload.get("steps", [])
         ]
