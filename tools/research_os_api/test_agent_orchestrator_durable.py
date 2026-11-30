@@ -7,6 +7,7 @@ import unittest
 from pathlib import Path
 from unittest.mock import patch
 
+import agent_orchestrator
 from agent_orchestrator import AgentOrchestrator
 from agent_platform import AgentRouter
 from cloud_local_store import CloudLocalStore
@@ -68,6 +69,28 @@ class DurableAgentOrchestratorTests(unittest.TestCase):
         self.store_two.close()
         self.env.stop()
         self.temp.cleanup()
+
+    def test_legacy_json_loader_is_disabled_for_database_and_cloud_modes(self):
+        with patch.dict(os.environ, {
+            "RENDER": "",
+            "RESEARCH_OS_RUNTIME_MODE": "local",
+            "RESEARCH_OS_ORCHESTRATION_BACKEND": "database",
+        }, clear=False):
+            self.assertFalse(agent_orchestrator._legacy_json_loading_allowed())
+
+        with patch.dict(os.environ, {
+            "RENDER": "true",
+            "RESEARCH_OS_RUNTIME_MODE": "local",
+            "RESEARCH_OS_ORCHESTRATION_BACKEND": "",
+        }, clear=False):
+            self.assertFalse(agent_orchestrator._legacy_json_loading_allowed())
+
+        with patch.dict(os.environ, {
+            "RENDER": "",
+            "RESEARCH_OS_RUNTIME_MODE": "local",
+            "RESEARCH_OS_ORCHESTRATION_BACKEND": "json",
+        }, clear=False):
+            self.assertTrue(agent_orchestrator._legacy_json_loading_allowed())
 
     def test_lifecycle_uses_database_as_canonical_state_across_instances(self):
         first_runtime = BlockingRuntime()
