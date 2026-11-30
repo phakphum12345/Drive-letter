@@ -117,3 +117,21 @@ A gap closes only with an exact code/config revision, exact tested SHA, environm
 - **WP-04 remains OPEN:** current signed session provides identity/role only; no approved authoritative per-step grant source has been established.
 - **WP-05 remains BLOCKED:** live two-principal OAuth staging requires approved independent staging identities and credentials.
 - Production readiness remains **NOT READY**. No production data, credentials, GitHub Secrets, Render configuration, paid infrastructure or live services were changed.
+
+
+## WP-01 lifecycle concurrency — exact-head acceptance passed (2026-11-30)
+
+- PR: [#136](https://github.com/phakphum12345/Drive-letter/pull/136)
+- Tested SHA: `78fd95a85b38b4407fd47a072813e34b68ef07a5`
+- Workflow: [#46336139352](https://github.com/phakphum12345/Drive-letter/actions/runs/46336139352) — **SUCCESS**
+- Full API regression: **534 passed, 5 skipped, 0 failures**.
+- Focused suite counts: workspace isolation 6; orchestration unit 5; persistence/lifecycle 19; V1 HTTP 8; V2 HTTP 11; package/function inventory 10.
+- Execute/confirm/retry/cancel now serialize across the complete in-process lifecycle. Submit and confirmation state is persisted before runtime interaction. Ambiguous results are reconciliation-required and are never automatically replayed.
+- Stale executor completion after cancellation/reconciliation is ignored; the task identifier is retained for later operator reconciliation.
+- Foreign-owner V1/V2 lifecycle actions execute/confirm/retry/cancel are covered by regression tests.
+- **WP-01 implementation/test acceptance: COMPLETE for the current single-process runtime. PR merge remains pending exact-head repository-wide workflows and required review/approval.**
+- **WP-02 OPEN:** the lock remains process-local. The existing `CloudLocalStore` is the canonical transactional persistence boundary (SQLite local/test; PostgreSQL cloud), but orchestration-specific claims, monotonic fencing, independent-process tests and deployment acceptance are not yet implemented.
+- **WP-03 OPEN:** `AgentTaskQueue` remains in-memory/synchronous and does not expose executor-side idempotency, authoritative operation lookup, or cancellation acknowledgement. Do not treat it as a production side-effect executor.
+- **WP-04 OPEN/BLOCKED ON AUTHORITY:** `OwnerPolicy` is owner/tool-boundary policy, not a principal/resource/action/capability grant source with expiry/revocation/version. Production per-step execution remains deny-by-default until an authoritative source is approved.
+- **WP-05 BLOCKED:** live two-principal OAuth staging requires approved independent identities and credentials; local synthetic tests do not substitute for staging acceptance.
+- Production readiness remains **NOT READY**.
