@@ -142,6 +142,7 @@ class AgentServerTests(unittest.TestCase):
                         created["run_id"],
                         orchestrator.get(created["run_id"], owner_id="configured-owner")["run_id"],
                     )
+                    self.assertIsNotNone(orchestrator.permission_store)
                     self.assertTrue((Path(directory) / "cloud_local.sqlite3").exists())
                 finally:
                     orchestrator.close()
