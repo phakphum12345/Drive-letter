@@ -505,9 +505,9 @@ class AgentOrchestrator:
             return self.execute(run_id, owner_id=owner_id)
 
     def cancel(self, run_id: str, *, owner_id: str | None = None) -> dict[str, Any]:
-        # Cancellation serializes with dispatch. Since the current runtime has
-        # no executor cancellation acknowledgement contract, active/uncertain
-        # tasks are NOT reported cancelled; they require reconciliation.
+        # Cancellation is successful only when the executor returns an explicit,
+        # task-bound acknowledgement. Unknown or unsupported outcomes remain
+        # reconciliation-required; they are never inferred from a timeout.
         with self._execution_lock:
             run = self._require(run_id, owner_id=owner_id)
             if run.status == "cancelled":
@@ -520,27 +520,58 @@ class AgentOrchestrator:
             for step in run.steps:
                 if step.status in _FINAL_STEP_STATES:
                     continue
-                if step.status in {
+
+                acknowledgement = None
+                cancel_task = getattr(self.runtime, "cancel", None)
+                if step.task_id and callable(cancel_task):
+                    try:
+                        acknowledgement = cancel_task(step.task_id)
+                    except Exception:
+                        acknowledgement = None
+
+                acknowledged = (
+                    isinstance(acknowledgement, dict)
+                    and acknowledgement.get("task_id") == step.task_id
+                    and acknowledgement.get("acknowledged") is True
+                    and acknowledgement.get("status") == "cancelled"
+                )
+                if acknowledged:
+                    step.status = "cancelled"
+                    step.error = None
+                    self._record_event(
+                        run,
+                        "step.cancelled",
+                        step_id=step.step_id,
+                        detail={
+                            "task_id": step.task_id,
+                            "executor_acknowledged": True,
+                            "acknowledgement_reason": acknowledgement.get("reason"),
+                        },
+                    )
+                elif step.status in {
                     "awaiting_confirmation", "queued", "running", "blocked",
                     "interrupted", "reconciliation_required",
                 } or step.task_id:
                     step.status = "reconciliation_required"
                     step.error = (
-                        "cancellation requested but executor acknowledgement is unavailable"
+                        "cancellation requested but no matching executor acknowledgement was received"
                     )
                     unresolved = True
                     self._record_event(
                         run,
                         "step.cancellation_unconfirmed",
                         step_id=step.step_id,
-                        detail={"task_id": step.task_id},
+                        detail={
+                            "task_id": step.task_id,
+                            "executor_acknowledged": False,
+                        },
                     )
                 else:
                     step.status = "cancelled"
                     step.error = "cancelled before dispatch"
                     self._record_event(
                         run, "step.cancelled", step_id=step.step_id,
-                        detail={"task_id": step.task_id},
+                        detail={"task_id": None, "executor_acknowledged": False},
                     )
 
             run.status = "reconciliation_required" if unresolved else "cancelled"
@@ -548,7 +579,10 @@ class AgentOrchestrator:
             self._record_event(
                 run,
                 "run.cancellation_requested" if unresolved else "run.cancelled",
-                detail={"from": previous_status, "executor_acknowledged": False},
+                detail={
+                    "from": previous_status,
+                    "executor_acknowledged": not unresolved,
+                },
             )
             self._persist()
             return self._payload(run)
