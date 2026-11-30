@@ -353,6 +353,7 @@ def main() -> int:
         pass
     finally:
         server.server_close()
+        ORCHESTRATOR.close()
     return 0
 
 
