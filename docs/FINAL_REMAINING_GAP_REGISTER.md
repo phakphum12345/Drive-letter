@@ -1,5 +1,8 @@
 # Research OS — Final Remaining Gap Register
 
+> **Current-status pointer (2026-11-30):** This file preserves a dated historical evidence snapshot. The current repository baseline, open work packages, desktop acceptance status and owner-blocked gates are tracked in [Research OS Completion Ledger](RESEARCH_OS_COMPLETION_LEDGER.md). Preserve the historical SHA and test evidence below; do not interpret it as the latest mainline status when it differs from the ledger.
+
+
 - Reviewed PR head: `d1a6a7272f51c6dd73540c5fc20782f98f56e0de`
 - Main merge commit: `3faca55e0afd017c7970c576339d0af3b16ae977`
 - Date: 2026-11-29
