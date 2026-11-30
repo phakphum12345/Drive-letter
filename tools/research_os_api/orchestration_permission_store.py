@@ -196,8 +196,6 @@ class OrchestrationPermissionStore:
             raise ValueError("permission_grant_identity_too_long")
         if risk_class != "side_effect":
             raise PermissionError("permission_grant_risk_class_not_authorized")
-        if attempt_number < 1:
-            raise ValueError("permission_grant_attempt_invalid")
         if not isinstance(request_payload, dict):
             raise ValueError("permission_grant_request_must_be_object")
         if _contains_sensitive_fields(request_payload):
@@ -356,6 +354,8 @@ class OrchestrationPermissionStore:
             attempt_number = int(attempt)
         except (TypeError, ValueError) as exc:
             raise ValueError("permission_grant_attempt_invalid") from exc
+        if attempt_number < 1:
+            raise ValueError("permission_grant_attempt_invalid")
         if not isinstance(request_payload, dict):
             raise ValueError("permission_grant_request_must_be_object")
         if _contains_sensitive_fields(request_payload):
