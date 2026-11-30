@@ -222,11 +222,18 @@ class AgentServerTests(unittest.TestCase):
             status, requested = self.request(
                 f"/v1/agents/orchestrations/{run_id}/steps/write/permission-grant",
                 method="POST",
-                body={},
+                body={
+                    "owner_id": "forged-owner",
+                    "session_id": "forged-session",
+                    "risk_class": "read_only",
+                    "principal_id": "forged-principal",
+                },
             )
             self.assertEqual(201, status)
             grant_id = requested["grant"]["grant_id"]
             self.assertEqual("pending", requested["grant"]["state"])
+            self.assertEqual("agent-test-user", requested["grant"]["owner_id"])
+            self.assertEqual("agent-test-user", requested["grant"]["principal_id"])
 
             status, approved = self.request(
                 f"/v1/agents/orchestrations/{run_id}/permission-grants/{grant_id}/approve",
