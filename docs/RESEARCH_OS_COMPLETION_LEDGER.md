@@ -121,3 +121,15 @@ During independent review of PR #137, two additional fail-closed issues were fou
 - The orchestration-create HTTP route previously filtered non-object step entries, created a run from the remaining entries, and only then returned HTTP 400. The branch now validates every step before persistence; a regression test verifies malformed requests create no run.
 
 Latest observed PR #137 head after these changes: `49c5a0f45469d43629c3ebf54cd4ef9fa10305a6`. The new exact-head workflow runs had not yet appeared in the GitHub Actions query at the time of this ledger update. These changes are therefore **PATCHED — CI NOT YET VERIFIED**, not accepted or merged. Re-run the full required suite and PostgreSQL concurrency/fencing job on this exact head before review or merge.
+
+
+## 8. Additional runtime capability finding
+
+The current `tools/research_os_api/agent_runtime.py` implementation is a local orchestration/demo runtime, not a production tool executor:
+
+- `AgentTaskQueue.submit` creates an in-memory task record, routes it to an agent definition, and calls its own synchronous `execute` method.
+- `execute` assembles a context/result object with `execution: "runtime_ready"`; it does not dispatch to a real provider/tool side-effect executor or persist the task record in a durable task store.
+- The only persistent side effect shown in this implementation is updating the local shared-context JSON file.
+- The task dictionary and event bus are process-memory state and are lost on process restart.
+
+Therefore WP-03 cannot be closed by adding a deduplication key to this placeholder queue. A real executor interface and operation-status contract must be defined first; until then, orchestration responses must not be represented as completed external research, code changes, provider calls, or other real-world side effects. The UI must label runtime/demo capability truthfully and keep unbound actions disabled.
