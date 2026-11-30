@@ -23,7 +23,14 @@ def _configured_orchestrator() -> AgentOrchestrator:
     Legacy JSON remains the default until operators choose and validate the
     database backend; database mode never silently falls back to JSON.
     """
-    backend = os.getenv("RESEARCH_OS_ORCHESTRATION_BACKEND", "json").strip().casefold()
+    configured_backend = os.getenv("RESEARCH_OS_ORCHESTRATION_BACKEND", "").strip().casefold()
+    cloud_mode = (
+        os.getenv("RENDER", "").strip().casefold() == "true"
+        or os.getenv("RESEARCH_OS_RUNTIME_MODE", "").strip().casefold() == "cloud"
+    )
+    backend = configured_backend or ("database" if cloud_mode else "json")
+    if cloud_mode and backend in {"json", "legacy"}:
+        raise RuntimeError("cloud mode requires the database orchestration backend")
     if backend in {"", "json", "legacy"}:
         return _LEGACY_ORCHESTRATOR
     if backend != "database":
