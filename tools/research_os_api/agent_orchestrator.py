@@ -386,14 +386,37 @@ class AgentOrchestrator:
                         "queued": "accepted",
                         "running": "accepted",
                     }.get(executor_status, "reconciliation_required")
-                    updated_intent = self.durable_store.transition_dispatch(
-                        claim,
-                        dispatch_key,
-                        expected_status="dispatching",
-                        status=intent_status,
-                        task_id=task.get("task_id"),
-                        result=task if intent_status != "reconciliation_required" else None,
-                    ) if claim is not None else None
+                    dispatch_snapshot = {
+                        "task_id": task.get("task_id"),
+                        "status": executor_status,
+                        "result": task.get("result"),
+                        "error": task.get("error"),
+                    }
+                    try:
+                        updated_intent = self.durable_store.transition_dispatch(
+                            claim,
+                            dispatch_key,
+                            expected_status="dispatching",
+                            status=intent_status,
+                            task_id=task.get("task_id"),
+                            result=dispatch_snapshot if intent_status != "reconciliation_required" else None,
+                        ) if claim is not None else None
+                    except ValueError:
+                        if claim is not None:
+                            self.durable_store.transition_dispatch(
+                                claim, dispatch_key,
+                                expected_status="dispatching",
+                                status="reconciliation_required",
+                            )
+                        step.status = "reconciliation_required"
+                        step.error = "executor result failed safe persistence validation; operator reconciliation required"
+                        run.status = "reconciliation_required"
+                        self._record_event(
+                            run, "step.reconciliation_required", step_id=step.step_id,
+                            detail={"attempt": context["attempt"], "reason": "executor_result_persistence_rejected"},
+                        )
+                        self._persist()
+                        return self._payload(run)
                     if updated_intent is None:
                         step.status = "reconciliation_required"
                         step.error = "executor result could not be bound to the active dispatch generation"
