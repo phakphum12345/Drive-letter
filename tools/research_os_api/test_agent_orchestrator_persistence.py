@@ -971,5 +971,278 @@ class DurableOrchestrationTests(unittest.TestCase):
             self.assertEqual(rejected["status"], "running")
 
 
+    def test_execute_vs_confirm_serializes_submit_before_confirmation(self) -> None:
+        class BlockingSubmitRuntime:
+            def __init__(self) -> None:
+                self.router = AgentRouter()
+                self.submit_entered = threading.Event()
+                self.release_submit = threading.Event()
+                self.submit_calls = 0
+                self.confirm_calls = 0
+
+            def submit(self, objective, requested_agent=None, context=None, confirmed=False):
+                self.submit_calls += 1
+                self.submit_entered.set()
+                if not self.release_submit.wait(timeout=5):
+                    raise RuntimeError("execute-vs-confirm submit timed out")
+                return {
+                    "task_id": "execute-confirm-task",
+                    "status": "awaiting_confirmation",
+                    "result": None,
+                    "error": None,
+                }
+
+            def confirm(self, task_id):
+                self.confirm_calls += 1
+                return {
+                    "task_id": task_id,
+                    "status": "completed",
+                    "result": {"confirmed": True},
+                    "error": None,
+                }
+
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            runtime = BlockingSubmitRuntime()
+            orchestrator = AgentOrchestrator(
+                runtime=runtime, storage_path=root / "agents" / "orchestrations.json"
+            )
+            created = orchestrator.create_run(
+                "execute races confirmation",
+                [{"step_id": "work", "objective": "await confirmation"}],
+            )
+            outcomes: list[dict] = []
+            errors: list[BaseException] = []
+
+            def execute_once() -> None:
+                try:
+                    outcomes.append(orchestrator.execute(created["run_id"]))
+                except BaseException as exc:
+                    errors.append(exc)
+
+            def confirm_once() -> None:
+                try:
+                    outcomes.append(orchestrator.confirm(created["run_id"]))
+                except BaseException as exc:
+                    errors.append(exc)
+
+            executor = threading.Thread(target=execute_once)
+            executor.start()
+            self.assertTrue(runtime.submit_entered.wait(timeout=5))
+            confirmer = threading.Thread(target=confirm_once)
+            confirmer.start()
+            runtime.release_submit.set()
+            executor.join(timeout=5)
+            confirmer.join(timeout=5)
+
+            self.assertFalse(executor.is_alive())
+            self.assertFalse(confirmer.is_alive())
+            self.assertEqual(errors, [])
+            self.assertEqual(runtime.submit_calls, 1)
+            self.assertEqual(runtime.confirm_calls, 1)
+            self.assertEqual(orchestrator.get(created["run_id"])["status"], "completed")
+
+    def test_confirm_vs_cancel_preserves_confirmed_terminal_result(self) -> None:
+        class BlockingConfirmRuntime:
+            def __init__(self) -> None:
+                self.router = AgentRouter()
+                self.confirm_entered = threading.Event()
+                self.release_confirm = threading.Event()
+                self.cancel_calls = 0
+
+            def submit(self, objective, requested_agent=None, context=None, confirmed=False):
+                return {
+                    "task_id": "confirm-cancel-task",
+                    "status": "awaiting_confirmation",
+                    "result": None,
+                    "error": None,
+                }
+
+            def confirm(self, task_id):
+                self.confirm_entered.set()
+                if not self.release_confirm.wait(timeout=5):
+                    raise RuntimeError("confirm-vs-cancel timed out")
+                return {
+                    "task_id": task_id,
+                    "status": "completed",
+                    "result": {"completed": True},
+                    "error": None,
+                }
+
+            def cancel(self, task_id):
+                self.cancel_calls += 1
+                return {
+                    "task_id": task_id,
+                    "acknowledged": True,
+                    "status": "cancelled",
+                    "reason": "cancelled_before_execution",
+                }
+
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            runtime = BlockingConfirmRuntime()
+            orchestrator = AgentOrchestrator(
+                runtime=runtime, storage_path=root / "agents" / "orchestrations.json"
+            )
+            created = orchestrator.create_run(
+                "confirmation races cancellation",
+                [{"step_id": "work", "objective": "await confirmation"}],
+            )
+            orchestrator.execute(created["run_id"])
+            confirm_results: list[dict] = []
+            cancel_errors: list[BaseException] = []
+
+            confirmer = threading.Thread(
+                target=lambda: confirm_results.append(orchestrator.confirm(created["run_id"]))
+            )
+            confirmer.start()
+            self.assertTrue(runtime.confirm_entered.wait(timeout=5))
+
+            def cancel_once() -> None:
+                try:
+                    orchestrator.cancel(created["run_id"])
+                except BaseException as exc:
+                    cancel_errors.append(exc)
+
+            canceller = threading.Thread(target=cancel_once)
+            canceller.start()
+            runtime.release_confirm.set()
+            confirmer.join(timeout=5)
+            canceller.join(timeout=5)
+
+            self.assertFalse(confirmer.is_alive())
+            self.assertFalse(canceller.is_alive())
+            self.assertEqual(runtime.cancel_calls, 0)
+            self.assertEqual(len(confirm_results), 1)
+            self.assertEqual(confirm_results[0]["status"], "completed")
+            self.assertEqual(len(cancel_errors), 1)
+            self.assertIsInstance(cancel_errors[0], ValueError)
+            self.assertEqual(orchestrator.get(created["run_id"])["status"], "completed")
+
+    def test_retry_vs_cancel_preserves_retry_terminal_result(self) -> None:
+        class BlockingRetryRuntime:
+            def __init__(self) -> None:
+                self.router = AgentRouter()
+                self.calls = 0
+                self.retry_entered = threading.Event()
+                self.release_retry = threading.Event()
+
+            def submit(self, objective, requested_agent=None, context=None, confirmed=False):
+                self.calls += 1
+                if self.calls == 1:
+                    return {
+                        "task_id": "first-failed-attempt",
+                        "status": "failed",
+                        "result": None,
+                        "error": "retryable test failure",
+                    }
+                self.retry_entered.set()
+                if not self.release_retry.wait(timeout=5):
+                    raise RuntimeError("retry-vs-cancel timed out")
+                return {
+                    "task_id": "retry-completed-task",
+                    "status": "completed",
+                    "result": {"retried": True},
+                    "error": None,
+                }
+
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            runtime = BlockingRetryRuntime()
+            orchestrator = AgentOrchestrator(
+                runtime=runtime, storage_path=root / "agents" / "orchestrations.json"
+            )
+            created = orchestrator.create_run(
+                "retry races cancellation",
+                [{"step_id": "work", "objective": "retry once", "max_attempts": 2}],
+            )
+            self.assertEqual(orchestrator.execute(created["run_id"])["status"], "failed")
+            retry_results: list[dict] = []
+            cancel_errors: list[BaseException] = []
+
+            retrier = threading.Thread(
+                target=lambda: retry_results.append(
+                    orchestrator.retry(created["run_id"], "work")
+                )
+            )
+            retrier.start()
+            self.assertTrue(runtime.retry_entered.wait(timeout=5))
+
+            def cancel_once() -> None:
+                try:
+                    orchestrator.cancel(created["run_id"])
+                except BaseException as exc:
+                    cancel_errors.append(exc)
+
+            canceller = threading.Thread(target=cancel_once)
+            canceller.start()
+            runtime.release_retry.set()
+            retrier.join(timeout=5)
+            canceller.join(timeout=5)
+
+            self.assertFalse(retrier.is_alive())
+            self.assertFalse(canceller.is_alive())
+            self.assertEqual(runtime.calls, 2)
+            self.assertEqual(len(retry_results), 1)
+            self.assertEqual(retry_results[0]["status"], "completed")
+            self.assertEqual(len(cancel_errors), 1)
+            self.assertIsInstance(cancel_errors[0], ValueError)
+            self.assertEqual(orchestrator.get(created["run_id"])["status"], "completed")
+
+    def test_cancel_vs_cancel_is_idempotent_and_acknowledges_once(self) -> None:
+        class AcknowledgingRuntime:
+            def __init__(self) -> None:
+                self.router = AgentRouter()
+                self.cancel_calls = 0
+
+            def submit(self, objective, requested_agent=None, context=None, confirmed=False):
+                return {
+                    "task_id": "cancel-twice-task",
+                    "status": "awaiting_confirmation",
+                    "result": None,
+                    "error": None,
+                }
+
+            def cancel(self, task_id):
+                self.cancel_calls += 1
+                return {
+                    "task_id": task_id,
+                    "acknowledged": True,
+                    "status": "cancelled",
+                    "reason": "cancelled_before_execution",
+                }
+
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            runtime = AcknowledgingRuntime()
+            orchestrator = AgentOrchestrator(
+                runtime=runtime, storage_path=root / "agents" / "orchestrations.json"
+            )
+            created = orchestrator.create_run(
+                "cancel the same run twice",
+                [{"step_id": "work", "objective": "await confirmation"}],
+            )
+            orchestrator.execute(created["run_id"])
+            results: list[dict] = []
+            barrier = threading.Barrier(2)
+
+            def cancel_once() -> None:
+                barrier.wait(timeout=5)
+                results.append(orchestrator.cancel(created["run_id"]))
+
+            first = threading.Thread(target=cancel_once)
+            second = threading.Thread(target=cancel_once)
+            first.start()
+            second.start()
+            first.join(timeout=5)
+            second.join(timeout=5)
+
+            self.assertFalse(first.is_alive())
+            self.assertFalse(second.is_alive())
+            self.assertEqual(runtime.cancel_calls, 1)
+            self.assertEqual(len(results), 2)
+            self.assertEqual([item["status"] for item in results], ["cancelled", "cancelled"])
+
+
 if __name__ == "__main__":
     unittest.main()
