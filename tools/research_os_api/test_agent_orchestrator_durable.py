@@ -95,8 +95,8 @@ class DurableAgentOrchestratorTests(unittest.TestCase):
     def test_lifecycle_uses_database_as_canonical_state_across_instances(self):
         first_runtime = BlockingRuntime()
         second_runtime = CountingRuntime()
-        first = AgentOrchestrator(runtime=first_runtime, durable_store=self.durable_one)
-        second = AgentOrchestrator(runtime=second_runtime, durable_store=self.durable_two)
+        first = AgentOrchestrator(runtime=first_runtime, durable_store=self.durable_one, require_permission_grants=False)
+        second = AgentOrchestrator(runtime=second_runtime, durable_store=self.durable_two, require_permission_grants=False)
         created = first.create_run(
             "serialize cross-process orchestration",
             [{"step_id": "work", "objective": "perform one durable dispatch"}],
@@ -141,7 +141,8 @@ class DurableAgentOrchestratorTests(unittest.TestCase):
         legacy_bytes = b'{"schema_version":3,"runs":[{"run_id":"legacy","owner_id":null,"status":"completed","steps":[],"events":[]}]}'
         legacy_path.write_bytes(legacy_bytes)
         orchestrator = AgentOrchestrator(
-            storage_path=legacy_path, durable_store=self.durable_one
+            storage_path=legacy_path, durable_store=self.durable_one,
+            require_permission_grants=False,
         )
         with self.assertRaisesRegex(ValueError, "authenticated owner"):
             orchestrator.create_run("missing owner", [{"objective": "step"}])
@@ -150,7 +151,7 @@ class DurableAgentOrchestratorTests(unittest.TestCase):
         self.assertEqual(legacy_bytes, legacy_path.read_bytes())
 
     def test_owner_isolation_applies_to_database_reads_and_lists(self):
-        orchestrator = AgentOrchestrator(durable_store=self.durable_one)
+        orchestrator = AgentOrchestrator(durable_store=self.durable_one, require_permission_grants=False)
         created = orchestrator.create_run(
             "owner scoped durable run",
             [{"step_id": "one", "objective": "private"}],
