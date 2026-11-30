@@ -4,10 +4,20 @@
 - Base: `main`
 - Base SHA: `0fd0874d8036663b8df41f314f111081a8230658` (PR #136 merge)
 - Work branch: `security/orchestration-durable-claims-wp02`
-- Status: **DESIGN BASELINE — IMPLEMENTATION NOT YET ACCEPTED**
+- Status: **IMPLEMENTATION IN PROGRESS — NOT YET ACCEPTED; exact-head tests pending**
 - Date: 2026-11-30
 
 ## 1. Objective
+
+### Implementation progress (2026-11-30)
+
+- Added `tools/research_os_api/orchestration_durable_store.py`, reusing `CloudLocalStore` transactions and its SQLite/PostgreSQL backend policy.
+- Added canonical owner-scoped run rows with record versions, monotonically increasing fencing tokens, hashed opaque claim credentials, database-time lease expiry, conditional save/renew/release, and append-only claim audit.
+- Added a database-backed `AgentOrchestrator` mode. Lifecycle mutations acquire a DB claim; run reads/listing use canonical DB records; stale writes fail closed.
+- Added explicit opt-in via `RESEARCH_OS_ORCHESTRATION_BACKEND=database`. JSON remains the default. Database mode does not import, rewrite, or owner-backfill legacy JSON. No deployment setting has been changed.
+- Added SQLite independent-process and lifecycle integration tests plus an opt-in disposable PostgreSQL test. These tests have been authored but have **not yet been executed** in this work session.
+- This remains a source implementation candidate. Full audit, CI results, process-kill tests, PostgreSQL evidence and rollout review are still required.
+
 
 Replace the process-local-only orchestration lifecycle lock with a durable, transactional, per-run claim protocol. Two independent API processes sharing the same supported database must never both hold an active claim for the same orchestration run. A worker whose lease/fencing generation is stale must not persist a state transition.
 
