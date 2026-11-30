@@ -809,5 +809,50 @@ class DurableOrchestrationTests(unittest.TestCase):
             self.assertEqual(restarted_runtime.calls, 0)
 
 
+    def test_stale_submit_completion_cannot_overwrite_cancellation_reconciliation(self) -> None:
+        class ReentrantCancellationRuntime:
+            def __init__(self) -> None:
+                self.router = AgentRouter()
+                self.orchestrator = None
+                self.cancel_result = None
+                self.calls = 0
+
+            def submit(self, objective, requested_agent=None, context=None, confirmed=False):
+                self.calls += 1
+                self.cancel_result = self.orchestrator.cancel(
+                    context["orchestration_run_id"]
+                )
+                return {
+                    "task_id": "late-completion-task",
+                    "status": "completed",
+                    "result": {"side_effect": "may-have-completed"},
+                    "error": None,
+                }
+
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            runtime = ReentrantCancellationRuntime()
+            orchestrator = AgentOrchestrator(
+                runtime=runtime, storage_path=root / "agents" / "orchestrations.json"
+            )
+            runtime.orchestrator = orchestrator
+            created = orchestrator.create_run(
+                "late completion after cancellation",
+                [{"step_id": "dispatch", "objective": "complete after cancel request"}],
+            )
+
+            result = orchestrator.execute(created["run_id"])
+
+            self.assertEqual(runtime.calls, 1)
+            self.assertEqual(runtime.cancel_result["status"], "reconciliation_required")
+            self.assertEqual(result["status"], "reconciliation_required")
+            self.assertEqual(result["steps"][0]["status"], "reconciliation_required")
+            self.assertEqual(result["steps"][0]["task_id"], "late-completion-task")
+            self.assertIsNone(result["steps"][0]["result"])
+            event_types = [event["event_type"] for event in result["events"]]
+            self.assertIn("step.cancellation_unconfirmed", event_types)
+            self.assertIn("step.stale_executor_result_ignored", event_types)
+
+
 if __name__ == "__main__":
     unittest.main()
