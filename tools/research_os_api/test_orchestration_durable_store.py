@@ -92,6 +92,13 @@ class DurableOrchestrationStoreTests(unittest.TestCase):
         self.assertEqual(2, self.durable.save_run(second, payload))
         self.assertTrue(self.durable.release_claim(second))
         self.assertEqual("completed", self.durable.get_run("owner-a", "run-a")["status"])
+        audit = self.durable.list_claim_audit("owner-a", "run-a")
+        self.assertEqual(
+            ["claim.acquired", "claim.acquired", "claim.released"],
+            [item["event_type"] for item in audit],
+        )
+        self.assertNotIn(first["claim_token"], str(audit))
+        self.assertNotIn(second["claim_token"], str(audit))
 
     def test_claim_credential_is_not_persisted_and_owner_scope_is_enforced(self):
         claim = self.durable.acquire_claim("owner-a", "run-a", "worker-one")
@@ -132,6 +139,8 @@ class DurableOrchestrationStoreTests(unittest.TestCase):
             "run.claim_expired_reconciliation_required",
             [event["event_type"] for event in recovered["events"]],
         )
+        audit = self.durable.list_claim_audit("owner-a", "run-a")
+        self.assertEqual("claim.expired_ambiguous", audit[-1]["event_type"])
 
     def test_renewal_and_save_require_current_unexpired_claim(self):
         claim = self.durable.acquire_claim("owner-a", "run-a", "worker-one")
