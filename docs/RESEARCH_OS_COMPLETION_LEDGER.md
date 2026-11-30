@@ -1,0 +1,113 @@
+# Research OS — Completion Ledger
+
+**Ledger ID:** ROS-COMPLETION-2026-11-30  
+**Repository:** `phakphum12345/Drive-letter`  
+**Baseline branch:** `main`  
+**Baseline SHA:** `0fd0874d8036663b8df41f314f111081a8230658`  
+**Reviewed:** 2026-11-30  
+**Disposition:** `IMPLEMENTATION IN PROGRESS — DESKTOP APP NOT ACCEPTED — NOT READY FOR PRODUCTION`
+
+This ledger is the current status index. It supersedes older status statements only where it explicitly records newer evidence. It does not convert skipped checks, source inspection, synthetic tests, or CI smoke tests into runtime acceptance.
+
+## 1. Authoritative repository state
+
+| Item | Observed state | Evidence / consequence |
+|---|---|---|
+| Default branch | `main` | Baseline SHA above |
+| PR #136 — orchestration owner isolation / WP-01 | Merged | Main commit message records merge of PR #136 |
+| PR #137 — durable orchestration claims / WP-02 | Open, Draft | Head `1322fe8a9f1c7f44bbe030576db32483101f47c8`; not merged |
+| PR #137 exact-head workflow runs | 21 completed, all successful in the returned first page | This is CI evidence only; no review submissions or inline review threads were returned |
+| Main branch protection | Disabled | GitHub branch metadata reports `protected=false`, enforcement off, no required contexts |
+| Production readiness | Not ready | External staging, data, identity, operational and release gates remain open |
+
+**Governance consequence:** do not merge PR #137 based on green CI alone. Required review/approval and an enforced required-check policy have not been evidenced. Do not push directly to `main`. Repository owner action is required to enable the intended branch protection/ruleset; this ledger does not change repository settings.
+
+## 2. Work-package status
+
+| Work package | Status | What is evidenced | Remaining acceptance |
+|---|---|---|---|
+| WP-01 lifecycle concurrency and owner isolation | `IMPLEMENTATION MERGED` | PR #136 merged to main; lifecycle serialization, fail-closed ambiguous-state handling, cancellation acknowledgement and owner-scoped lifecycle tests are recorded in the merge commit | Post-merge exact-main verification and any newly introduced regressions |
+| WP-02 durable claims and fencing | `IMPLEMENTED IN OPEN DRAFT PR` | PR #137 contains transactional owner-scoped claims, monotonic fencing, hashed claim credentials, lease handling, append-only claim audit, SQLite process tests and PostgreSQL concurrency tests; returned exact-head workflow runs succeeded | Independent source/security audit, review/approval, required-check enforcement, merge authorization and post-merge verification |
+| WP-03 executor idempotency and external-operation reconciliation | `OPEN` | Existing runtime must not be treated as a production side-effect executor; recovery runbook requires HOLD/manual review for ambiguous outcomes | Stable idempotency key at the side-effect boundary, authoritative operation lookup, duplicate suppression, cancellation acknowledgement semantics, crash-window fault injection and stale callback tests against a contract-compliant executor |
+| WP-04 authoritative per-step grants | `OPEN / AUTHORITY BLOCKED` | Signed session currently supplies identity/role; owner/tool policy is not a principal-resource-action-capability grant authority | Approved server-side grant source with scope, expiry, revocation and version; deny-by-default enforcement and negative/positive tests. Do not infer grants from client fields or agent declarations |
+| WP-05 live two-principal OAuth staging | `BLOCKED ON OWNER-PROVIDED STAGING` | Synthetic/local tests do not establish live identity or cross-tenant acceptance | Owner-approved OAuth test application and two independent staging principals; login/refresh/revoke and cross-tenant read/write/delete/export matrix |
+| Product function inventory | `PARTIAL` | Prior release report records 18 packages, 76 declared functions, 16 verified executor bindings, 1 partial binding and 59 without verified executor bindings | Reconcile inventory against current main; implement only functions with approved server executor, authorization, validation, audit and idempotency contracts; keep unbound actions locked |
+| Data durability / migration | `EXTERNAL GATE OPEN` | Disposable PostgreSQL and volume tests are recorded in prior release evidence | Owner-approved non-production database/volume, restart/reconnect, checksums, backup/restore, legacy mapping rehearsal and rollback |
+| Agent / worker deployment | `EXTERNAL GATE OPEN` | Component CI exists | Disposable staging API and Windows VM; enrollment, long-running execution, lease renewal, partition/reconnect, restart, checkpoint resume and duplicate suppression |
+| Observability / operations | `EXTERNAL GATE OPEN` | Source health summaries and bounded local counters exist | Correlated logs, metrics, traces, alert delivery, retention, ownership and tested runbooks |
+| Signing / supply chain | `OPEN` | Windows artifact workflow creates a SHA-256 checksum and build-info file | Internal-only release policy, authorized signing decision, signature trust validation where signing is approved, SBOM and reproducible provenance. Do not create self-signed public-distribution trust or change secrets without approval |
+
+## 3. Desktop application acceptance — currently NOT ACCEPTED
+
+### Existing source and tests
+
+- Main Flutter source: `apps/research_os_flutter`.
+- Entry point: `lib/main.dart` → `ResearchOSApp`.
+- The app loads a configured API endpoint, checks authentication status, then presents Login or the Research OS shell.
+- The shared shell has a navigation registry and desktop/narrow-layout widget coverage.
+- Windows artifact workflow runs Flutter dependency resolution, analyze, tests, desktop-shell tests, isolated Windows bootstrap, branding and a release build.
+- The workflow starts the EXE and checks that it remains alive for five seconds. This is a process-launch smoke test, not a full application journey.
+
+### Blocking integration gaps verified from source
+
+1. **Artifact/runtime boundary:** the Windows artifact workflow stages the Flutter release directory under `app/`; it does not stage the repository's `scripts/`, API Python runtime, Friend Service entrypoint, or ServiceHost installer/runtime.
+2. **Local API manager dependency:** `local_api_manager_io.dart` searches for `scripts/start-research-os-local.ps1` from the current directory and executable parent. A standalone app artifact without the repository cannot satisfy that lookup.
+3. **Endpoint default:** `ApiEndpointStore.buildDefault` defaults to the configured Tailscale endpoint, not the local loopback API. Local and remote connection setup must be explicit, visible and health-checked.
+4. **Local service startup:** `start-research-os-local.ps1` requests Administrator elevation and configures Tailscale Serve. This is a combined local-service/network-access workflow, not a least-privilege desktop-only startup path.
+5. **Insufficient launch acceptance:** a five-second process-alive check does not verify API readiness, authentication, Friend health, navigation data, primary actions, error handling or clean shutdown.
+
+### Required desktop completion gates
+
+- Decide and document one canonical UI root and reconcile the conflicting platform/convergence documents before retiring or duplicating any shell.
+- Define separate, explicit modes: (a) standalone desktop client connecting to an existing API, and (b) local all-in-one runtime with API + Friend dependencies. Do not silently start network exposure when the user only wants a desktop client.
+- Package every approved runtime dependency or remove repository-checkout assumptions from the installed app. Verify clean-machine behavior.
+- Make endpoint selection and connection state clear; verify health/auth before presenting a connected state.
+- Test first launch, login/session, shell navigation, primary API-backed actions, offline/API-down/Friend-down states, restart and shutdown.
+- Test the actual Windows package on a clean Windows runner/VM, not only an isolated EXE process start.
+- Keep browser, iPhone and VS Code access supported through their explicit clients/API boundary; do not disable browser access to solve desktop packaging.
+
+## 4. Documentation reconciliation required
+
+The following documents currently disagree or contain older baselines and must be reconciled against current source and exact evidence:
+
+- `docs/RESEARCH_OS_SYSTEM_PLATFORM_MATRIX.md` — currently calls `owner_special/flutter_app` the target canonical UI and `apps/research_os_flutter` a feature source to incorporate.
+- `docs/RESEARCH_OS_OWNER_EXPERIENCE_PLATFORM.md` — describes `apps/research_os_flutter/lib/src/ui/enterprise_navigation.dart` as the single canonical navigation registry and Owner Special shell as a compatibility surface.
+- `docs/FINAL_REMAINING_GAP_REGISTER.md` — older baseline and older WP-02/WP-01 statements need a dated reconciliation; do not erase historical evidence.
+- `docs/FINAL_E2E_RELEASE_READINESS_REPORT.md` — describes the prior PR #129 candidate and must remain historical, with a clear link to this current ledger.
+- Desktop setup/API README and release contract — must distinguish standalone app, local API/Friend runtime, Owner ServiceHost and the actual Windows install entrypoint.
+
+Historical reports should be append-only or clearly marked historical; do not rewrite old test evidence to imply it was run against the current SHA.
+
+## 5. External owner actions — not authorized by this implementation task
+
+These are blockers, not tasks that can be fabricated by code or CI:
+
+- Provision and approve disposable staging identities/OAuth test configuration.
+- Approve a non-production hosted database and file-storage target.
+- Approve staging Windows VM/Agent enrollment and runtime testing.
+- Decide whether any artifact signing is required for this internal-only workflow and provide an approved trust/signing process if needed.
+- Enable main-branch required checks/reviews through repository settings.
+- Approve any deployment, production data migration, service restart, secrets change, paid infrastructure or external publication.
+
+No credentials, secrets, production data, hosted services, paid infrastructure or deployment settings were changed as part of this ledger.
+
+## 6. Definition of complete
+
+The repository must not be marked complete until each applicable item has a status of PASS, explicitly BLOCKED with its owner action, or NOT APPLICABLE with a reason:
+
+- [ ] Canonical UI/runtime/install architecture reconciled.
+- [ ] WP-01 post-merge verification complete.
+- [ ] WP-02 reviewed, approved, merged under enforced required checks, and post-merge verified.
+- [ ] WP-03 implemented and adversarially tested against a defined executor contract.
+- [ ] WP-04 authoritative grant model approved, implemented and tested.
+- [ ] WP-05 staging acceptance completed, or explicitly remains blocked by owner-provided identities.
+- [ ] Package/function inventory reconciled and unsafe/unbound mutations remain locked.
+- [ ] Desktop artifact includes or cleanly connects to every required runtime dependency.
+- [ ] Clean-machine Windows install, launch, API/Friend readiness, login, primary journey and shutdown pass.
+- [ ] Browser/iPhone/VS Code client contracts remain intact and tested.
+- [ ] Data migration, backup/restore, Agent deployment and observability gates have evidence or explicit owner-blocked disposition.
+- [ ] Security audit, SBOM/provenance, release notes, user guide, developer guide and operations/recovery runbooks are current.
+- [ ] Exact candidate SHA, environment, commands, outcomes, skipped tests, evidence links, reviewers and residual risks are recorded.
+- [ ] No required check is missing, pending or failing; merge/release authority is verified independently.
+
+**Current final decision:** `NOT READY`. A green CI result, a merged PR, a generated ZIP/EXE, or a successful five-second process launch is not sufficient to close the desktop product or production-readiness gates.
