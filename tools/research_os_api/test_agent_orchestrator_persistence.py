@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import json
 import tempfile
+import threading
 import unittest
 import uuid
 from pathlib import Path
@@ -133,6 +134,60 @@ class DurableOrchestrationTests(unittest.TestCase):
             unchanged = restarted.get(created["run_id"])
             self.assertEqual(unchanged["status"], "reconciliation_required")
             self.assertEqual(unchanged["steps"][0]["status"], "reconciliation_required")
+
+    def test_duplicate_in_process_execute_is_rejected_while_dispatch_is_active(self) -> None:
+        class BlockingRuntime:
+            def __init__(self) -> None:
+                self.router = AgentRouter()
+                self.entered = threading.Event()
+                self.release = threading.Event()
+                self.calls = 0
+
+            def submit(self, objective, requested_agent=None, context=None, confirmed=False):
+                self.calls += 1
+                self.entered.set()
+                if not self.release.wait(timeout=5):
+                    raise RuntimeError("test dispatch timed out")
+                return {
+                    "task_id": "single-dispatch",
+                    "status": "completed",
+                    "result": {"objective": objective},
+                    "error": None,
+                }
+
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            runtime = BlockingRuntime()
+            orchestrator = AgentOrchestrator(
+                runtime=runtime,
+                storage_path=root / "agents" / "orchestrations.json",
+            )
+            created = orchestrator.create_run(
+                "serialize duplicate dispatch",
+                [{"step_id": "research", "objective": "inspect safely", "requested_agent": "research"}],
+            )
+            result: list[dict] = []
+            failure: list[BaseException] = []
+
+            def execute_once() -> None:
+                try:
+                    result.append(orchestrator.execute(created["run_id"]))
+                except BaseException as exc:
+                    failure.append(exc)
+
+            worker = threading.Thread(target=execute_once)
+            worker.start()
+            self.assertTrue(runtime.entered.wait(timeout=5))
+            with self.assertRaisesRegex(ValueError, "already executing"):
+                orchestrator.execute(created["run_id"])
+            runtime.release.set()
+            worker.join(timeout=5)
+
+            self.assertFalse(worker.is_alive())
+            self.assertEqual(failure, [])
+            self.assertEqual(len(result), 1)
+            self.assertEqual(result[0]["status"], "completed")
+            self.assertEqual(runtime.calls, 1)
 
     def test_dispatch_crash_window_is_persisted_before_runtime_submit(self) -> None:
         class AmbiguousRuntime:
