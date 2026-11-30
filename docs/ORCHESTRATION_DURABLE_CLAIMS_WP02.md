@@ -14,7 +14,7 @@
 - Added `tools/research_os_api/orchestration_durable_store.py`, reusing `CloudLocalStore` transactions and its SQLite/PostgreSQL backend policy.
 - Added canonical owner-scoped run rows with record versions, monotonically increasing fencing tokens, hashed opaque claim credentials, database-time lease expiry, conditional save/renew/release, and append-only claim audit.
 - Added a database-backed `AgentOrchestrator` mode. Lifecycle mutations acquire a DB claim; run reads/listing use canonical DB records; stale writes fail closed.
-- Local database mode is explicitly enabled with `RESEARCH_OS_ORCHESTRATION_BACKEND=database`; JSON remains the local default. Cloud/Render mode requires the database backend and PostgreSQL and cannot fall back to JSON or SQLite. Database mode does not import, rewrite, or owner-backfill legacy JSON. No deployment setting has been changed.
+- Local database mode is explicitly enabled with `RESEARCH_OS_ORCHESTRATION_BACKEND=database`; JSON remains the local default. Cloud/Render mode requires explicit RESEARCH_OS_ORCHESTRATION_BACKEND=database configuration and PostgreSQL; it fails closed when the flag or database is absent and cannot fall back to JSON or SQLite. Database mode does not import, rewrite, or owner-backfill legacy JSON. No deployment setting has been changed.
 - Added SQLite independent-process, process-termination recovery, transaction rollback, stale-fencing, lifecycle integration, owner-isolation, migration-idempotency, and cloud fail-closed tests plus an opt-in concurrent disposable PostgreSQL test. A dedicated PostgreSQL service job was added to the API spine CI workflow. These tests have been authored but have **not yet been executed** in this work session.
 - This remains a source implementation candidate. Exact-head CI/test results, PostgreSQL evidence (when a disposable URL is available), full adversarial audit and rollout review are still required.
 
@@ -35,7 +35,7 @@ This work is limited to WP-02. It does not claim executor-side idempotency, proo
 
 - Reuse the existing `CloudLocalStore` connection/transaction abstraction where appropriate; add dedicated orchestration tables and methods rather than creating a competing database pool or weakening the existing job contract.
 - SQLite is supported for local same-host multi-process tests and local deployments only when the database resides on a supported local durable filesystem. Do not claim multi-host coordination from SQLite or from a network share.
-- PostgreSQL is the required backend for cloud/multi-host execution. Cloud mode must fail closed without the configured PostgreSQL database, consistent with the existing CloudLocalStore policy.
+- PostgreSQL is the required backend for cloud/multi-host execution. Cloud mode must require explicit database-backend activation and fail closed without the configured PostgreSQL database, consistent with the existing CloudLocalStore policy.
 - Do not provision a database, change Render settings, create secrets, or migrate existing user JSON state as part of this work.
 - Existing JSON orchestration records remain preserved and untouched. Database mode does not read or import them; any future migration must be explicit, separately tested, and owner-approved. Never silently import ownerless records or assign ownership.
 
