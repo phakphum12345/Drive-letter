@@ -99,7 +99,7 @@ class DurableOrchestrationTests(unittest.TestCase):
             self.assertIn("step.completed", event_types)
             self.assertIn("run.status_changed", event_types)
 
-    def test_interrupted_run_is_recovered_and_can_resume(self) -> None:
+    def test_ambiguous_interrupted_step_requires_reconciliation_and_is_not_replayed(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
             first = self._orchestrator(root)
@@ -121,16 +121,18 @@ class DurableOrchestrationTests(unittest.TestCase):
 
             restarted = self._orchestrator(root)
             restored = restarted.get(created["run_id"])
-            self.assertEqual(restored["status"], "interrupted")
-            self.assertEqual(restored["steps"][0]["status"], "interrupted")
+            self.assertEqual(restored["status"], "reconciliation_required")
+            self.assertEqual(restored["steps"][0]["status"], "reconciliation_required")
             self.assertIn(
                 "run.recovered_after_restart",
                 [event["event_type"] for event in restarted.timeline(created["run_id"])],
             )
 
-            resumed = restarted.execute(created["run_id"])
-            self.assertEqual(resumed["status"], "completed")
-            self.assertEqual(resumed["steps"][0]["status"], "completed")
+            with self.assertRaisesRegex(ValueError, "operator reconciliation"):
+                restarted.execute(created["run_id"])
+            unchanged = restarted.get(created["run_id"])
+            self.assertEqual(unchanged["status"], "reconciliation_required")
+            self.assertEqual(unchanged["steps"][0]["status"], "reconciliation_required")
 
     def test_confirmation_can_resume_after_restart(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
