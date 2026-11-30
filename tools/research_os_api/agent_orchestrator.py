@@ -281,6 +281,45 @@ class AgentOrchestrator:
                         "executor submission outcome is ambiguous; operator reconciliation required"
                     ) from exc
 
+                if (
+                    step.status != "running"
+                    or step.attempt_count != context["attempt"]
+                    or run.status == "reconciliation_required"
+                    or run.status in _TERMINAL_RUN_STATES
+                ):
+                    # A re-entrant cancellation or newer lifecycle transition
+                    # won while the executor call was in flight. Preserve that
+                    # state and retain only the returned task reference for
+                    # operator reconciliation; never apply a stale completion.
+                    step.task_id = task.get("task_id") or step.task_id
+                    self._record_event(
+                        run,
+                        "step.stale_executor_result_ignored",
+                        step_id=step.step_id,
+                        detail={
+                            "attempt": context["attempt"],
+                            "executor_status": task.get("status"),
+                            "task_id": step.task_id,
+                        },
+                    )
+                    self._persist()
+                    return self._payload(run)
+
+                if (
+                    step.status != "running"
+                    or run.status == "reconciliation_required"
+                    or run.status in _TERMINAL_RUN_STATES
+                ):
+                    step.task_id = task.get("task_id") or step.task_id
+                    self._record_event(
+                        run,
+                        "step.stale_confirmation_result_ignored",
+                        step_id=step.step_id,
+                        detail={"task_id": step.task_id, "executor_status": task.get("status")},
+                    )
+                    self._persist()
+                    return self._payload(run)
+
                 step.task_id = task["task_id"]
                 step.status = task["status"]
                 step.result = task.get("result")
