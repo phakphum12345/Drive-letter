@@ -511,6 +511,11 @@ class DurableOrchestrationTests(unittest.TestCase):
                 "executor acknowledgement is unavailable",
                 cancel_result[0]["steps"][0]["error"],
             )
+            cancellation_event = next(
+                event for event in cancel_result[0]["events"]
+                if event["event_type"] == "run.cancellation_requested"
+            )
+            self.assertFalse(cancellation_event["detail"]["executor_acknowledged"])
             restarted = AgentOrchestrator(
                 runtime=AgentTaskQueue(context_store=SharedContextStore(root)),
                 storage_path=root / "agents" / "orchestrations.json",
