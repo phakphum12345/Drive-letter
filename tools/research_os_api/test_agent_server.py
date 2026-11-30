@@ -82,6 +82,27 @@ class AgentServerTests(unittest.TestCase):
         self.assertEqual(discovered["agents"][0]["agent_id"], "developer")
         self.assertTrue(discovered["filters"]["ready_only"])
 
+    def test_cloud_mode_cannot_fall_back_to_legacy_json_orchestration(self) -> None:
+        from unittest.mock import patch
+
+        with patch.dict(os.environ, {
+            "RENDER": "true",
+            "RESEARCH_OS_RUNTIME_MODE": "local",
+            "RESEARCH_OS_ORCHESTRATION_BACKEND": "json",
+        }, clear=False):
+            with self.assertRaisesRegex(RuntimeError, "cloud mode requires the database"):
+                agent_server._configured_orchestrator()
+
+        with patch.dict(os.environ, {
+            "RENDER": "",
+            "RESEARCH_OS_RUNTIME_MODE": "local",
+            "RESEARCH_OS_ORCHESTRATION_BACKEND": "json",
+        }, clear=False):
+            self.assertIs(
+                agent_server._configured_orchestrator(),
+                agent_server._LEGACY_ORCHESTRATOR,
+            )
+
     def test_non_owner_cannot_control_workflow(self) -> None:
         non_owner = issue_session({"sub": "agent-test-user-2", "email": "user@example.test", "role": "user"})
         original = self.session
