@@ -270,3 +270,8 @@ API:
 - `POST /v1/platform/work-checkpoints/resume`
 
 > Chat is an interface. Research OS Platform state and evidence are the continuity source.
+
+
+## Current implementation and completion status
+
+The dated, evidence-backed completion ledger is maintained at [docs/RESEARCH_OS_COMPLETION_LEDGER.md](docs/RESEARCH_OS_COMPLETION_LEDGER.md). It records the current baseline, open work packages, desktop integration acceptance gaps, external owner actions, and the conditions required before Research OS can be considered ready. Historical release reports remain historical; a green CI run or generated artifact alone does not establish runtime or production readiness.
