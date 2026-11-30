@@ -209,11 +209,11 @@ class DurableOrchestrationTests(unittest.TestCase):
                 [{"step_id": "write", "objective": "perform external write", "requested_agent": "developer"}],
             )
 
-            with self.assertRaisesRegex(RuntimeError, "ambiguous executor outcome"):
+            with self.assertRaisesRegex(RuntimeError, "operator reconciliation"):
                 first.execute(created["run_id"], confirmed=True)
 
             persisted = json.loads(state_path.read_text(encoding="utf-8"))
-            self.assertEqual(persisted["runs"][0]["steps"][0]["status"], "running")
+            self.assertEqual(persisted["runs"][0]["steps"][0]["status"], "reconciliation_required")
             self.assertEqual(persisted["runs"][0]["steps"][0]["attempt_count"], 1)
             self.assertEqual(runtime.calls, 1)
 
@@ -226,7 +226,7 @@ class DurableOrchestrationTests(unittest.TestCase):
                 restarted.execute(created["run_id"], confirmed=True)
             self.assertEqual(restarted_runtime.calls, 0)
 
-    def test_confirmation_can_resume_after_restart(self) -> None:
+    def test_confirmation_after_restart_fails_closed_when_runtime_task_is_missing(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
             first = self._orchestrator(root)
@@ -247,9 +247,13 @@ class DurableOrchestrationTests(unittest.TestCase):
             restored = restarted.get(created["run_id"])
             self.assertEqual(restored["status"], "awaiting_confirmation")
 
-            confirmed = restarted.confirm(created["run_id"])
-            self.assertEqual(confirmed["status"], "completed")
-            self.assertEqual(confirmed["steps"][0]["status"], "completed")
+            with self.assertRaisesRegex(ValueError, "operator reconciliation"):
+                restarted.confirm(created["run_id"])
+            restored_after = restarted.get(created["run_id"])
+            self.assertEqual(restored_after["status"], "reconciliation_required")
+            self.assertEqual(
+                restored_after["steps"][0]["status"], "reconciliation_required"
+            )
 
     def test_bounded_retry_succeeds_before_limit(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
@@ -381,6 +385,170 @@ class DurableOrchestrationTests(unittest.TestCase):
         self.assertIn("max_attempts:", contract)
         self.assertIn("maximum: 5", contract)
         self.assertIn("maximum: 200", contract)
+
+
+    def test_confirm_vs_confirm_serializes_confirmation_and_prevents_duplicate_submit(self) -> None:
+        class ConfirmationRuntime:
+            def __init__(self) -> None:
+                self.router = AgentRouter()
+                self.confirm_entered = threading.Event()
+                self.release_confirm = threading.Event()
+                self.confirm_calls = 0
+
+            def submit(self, objective, requested_agent=None, context=None, confirmed=False):
+                return {
+                    "task_id": "confirmation-task",
+                    "status": "awaiting_confirmation",
+                    "result": None,
+                    "error": None,
+                }
+
+            def confirm(self, task_id):
+                self.confirm_calls += 1
+                self.confirm_entered.set()
+                if not self.release_confirm.wait(timeout=5):
+                    raise RuntimeError("confirmation test timed out")
+                return {
+                    "task_id": task_id,
+                    "status": "completed",
+                    "result": {"ok": True},
+                    "error": None,
+                }
+
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            runtime = ConfirmationRuntime()
+            orchestrator = AgentOrchestrator(
+                runtime=runtime, storage_path=root / "agents" / "orchestrations.json"
+            )
+            created = orchestrator.create_run(
+                "confirm concurrently",
+                [{"step_id": "confirm", "objective": "wait for approval"}],
+            )
+            self.assertEqual(
+                orchestrator.execute(created["run_id"])["status"],
+                "awaiting_confirmation",
+            )
+            outcomes: list[dict] = []
+            errors: list[BaseException] = []
+
+            def confirm_once() -> None:
+                try:
+                    outcomes.append(orchestrator.confirm(created["run_id"]))
+                except BaseException as exc:
+                    errors.append(exc)
+
+            first = threading.Thread(target=confirm_once)
+            second = threading.Thread(target=confirm_once)
+            first.start()
+            self.assertTrue(runtime.confirm_entered.wait(timeout=5))
+            second.start()
+            runtime.release_confirm.set()
+            first.join(timeout=5)
+            second.join(timeout=5)
+
+            self.assertFalse(first.is_alive())
+            self.assertFalse(second.is_alive())
+            self.assertEqual(runtime.confirm_calls, 1)
+            self.assertEqual(len(outcomes), 2)
+            self.assertEqual(errors, [])
+            self.assertEqual(orchestrator.get(created["run_id"])["status"], "completed")
+
+    def test_cancel_during_pending_submit_does_not_claim_executor_cancellation(self) -> None:
+        class PendingRuntime:
+            def __init__(self) -> None:
+                self.router = AgentRouter()
+                self.entered = threading.Event()
+                self.release = threading.Event()
+                self.calls = 0
+
+            def submit(self, objective, requested_agent=None, context=None, confirmed=False):
+                self.calls += 1
+                self.entered.set()
+                if not self.release.wait(timeout=5):
+                    raise RuntimeError("submit test timed out")
+                return {
+                    "task_id": "pending-task",
+                    "status": "queued",
+                    "result": None,
+                    "error": None,
+                }
+
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            runtime = PendingRuntime()
+            orchestrator = AgentOrchestrator(
+                runtime=runtime, storage_path=root / "agents" / "orchestrations.json"
+            )
+            created = orchestrator.create_run(
+                "cancel pending submit",
+                [{"step_id": "dispatch", "objective": "dispatch safely"}],
+            )
+            execution_result: list[dict] = []
+            cancel_result: list[dict] = []
+
+            worker = threading.Thread(
+                target=lambda: execution_result.append(orchestrator.execute(created["run_id"]))
+            )
+            worker.start()
+            self.assertTrue(runtime.entered.wait(timeout=5))
+            canceller = threading.Thread(
+                target=lambda: cancel_result.append(orchestrator.cancel(created["run_id"]))
+            )
+            canceller.start()
+            runtime.release.set()
+            worker.join(timeout=5)
+            canceller.join(timeout=5)
+
+            self.assertFalse(worker.is_alive())
+            self.assertFalse(canceller.is_alive())
+            self.assertEqual(runtime.calls, 1)
+            self.assertEqual(cancel_result[0]["status"], "reconciliation_required")
+            self.assertEqual(cancel_result[0]["steps"][0]["status"], "reconciliation_required")
+            self.assertIn(
+                "executor acknowledgement is unavailable",
+                cancel_result[0]["steps"][0]["error"],
+            )
+
+    def test_duplicate_confirm_after_completion_is_idempotent(self) -> None:
+        class ImmediateConfirmationRuntime:
+            def __init__(self) -> None:
+                self.router = AgentRouter()
+                self.confirm_calls = 0
+
+            def submit(self, objective, requested_agent=None, context=None, confirmed=False):
+                return {
+                    "task_id": "completed-confirmation-task",
+                    "status": "awaiting_confirmation",
+                    "result": None,
+                    "error": None,
+                }
+
+            def confirm(self, task_id):
+                self.confirm_calls += 1
+                return {
+                    "task_id": task_id,
+                    "status": "completed",
+                    "result": {"ok": True},
+                    "error": None,
+                }
+
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            runtime = ImmediateConfirmationRuntime()
+            orchestrator = AgentOrchestrator(
+                runtime=runtime, storage_path=root / "agents" / "orchestrations.json"
+            )
+            created = orchestrator.create_run(
+                "duplicate confirmation",
+                [{"step_id": "confirm", "objective": "complete once"}],
+            )
+            orchestrator.execute(created["run_id"])
+            first = orchestrator.confirm(created["run_id"])
+            second = orchestrator.confirm(created["run_id"])
+            self.assertEqual(first["status"], "completed")
+            self.assertEqual(second["status"], "completed")
+            self.assertEqual(runtime.confirm_calls, 1)
 
 
 if __name__ == "__main__":
