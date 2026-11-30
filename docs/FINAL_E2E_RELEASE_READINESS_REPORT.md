@@ -133,3 +133,17 @@ API-key lifecycle remains PARTIAL because credential digest storage and manageme
 - Deterministic tests now cover confirmation, retry and cancellation races; V1/V2 foreign-owner tests cover every lifecycle action.
 - Remaining WP-01 blockers: exact-head full regression, complete process-restart transition matrix, and an explicit stale external callback contract. Cross-process claims (WP-02), executor-side idempotency/reconciliation (WP-03), authoritative per-step grants (WP-04), and live OAuth two-principal staging (WP-05) remain open.
 - Release decision: **NOT READY**.
+
+
+## Orchestration security WP-01 — exact-head result (2026-11-30)
+
+- Existing PR: [#136](https://github.com/phakphum12345/Drive-letter/pull/136).
+- Tested SHA: `78fd95a85b38b4407fd47a072813e34b68ef07a5`.
+- Exact-head workflow: [#46336139352](https://github.com/phakphum12345/Drive-letter/actions/runs/46336139352) — **SUCCESS**.
+- Full API regression: **534 passed, 5 skipped, 0 failures**.
+- Focused workspace/orchestration/V1/V2/inventory test groups: 59 tests passed.
+- Execute/confirm/retry/cancel are serialized in-process. In-flight state is persisted before executor interaction. Ambiguous outcomes require reconciliation. Stale executor results cannot overwrite a newer reconciliation-required state. Foreign-owner lifecycle actions are denied on V1 and V2.
+- WP-01 code/test acceptance is complete for the current runtime; PR merge remains subject to the remaining exact-head repository checks and required review/approval.
+- WP-02 durable cross-process claims/fencing, WP-03 executor-side idempotency/reconciliation/cancellation acknowledgement, WP-04 authoritative per-step grants, and WP-05 live two-principal OAuth staging remain open.
+- The current AgentTaskQueue is in-memory/synchronous and does not establish production external side-effect guarantees. The current OwnerPolicy does not supply granular step grants.
+- **Release decision: NOT READY.**
