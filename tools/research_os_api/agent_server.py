@@ -43,15 +43,21 @@ def _configured_orchestrator() -> AgentOrchestrator:
     try:
         from cloud_local_store import CloudLocalStore
         from orchestration_durable_store import DurableOrchestrationStore
+        from orchestration_permission_store import OrchestrationPermissionStore
     except ImportError:  # pragma: no cover - package import fallback
         from .cloud_local_store import CloudLocalStore
         from .orchestration_durable_store import DurableOrchestrationStore
+        from .orchestration_permission_store import OrchestrationPermissionStore
     # CloudLocalStore enforces PostgreSQL in cloud/Render mode. No JSON or
     # ephemeral SQLite fallback is permitted there.
     store = CloudLocalStore()
     try:
         durable_store = DurableOrchestrationStore(store)
-        return AgentOrchestrator(durable_store=durable_store)
+        permission_store = OrchestrationPermissionStore(store)
+        return AgentOrchestrator(
+            durable_store=durable_store,
+            permission_store=permission_store,
+        )
     except Exception:
         store.close()
         raise
