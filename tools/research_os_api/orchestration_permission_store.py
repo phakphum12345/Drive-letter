@@ -210,6 +210,16 @@ class OrchestrationPermissionStore:
             ).fetchone()
             return self._payload(row)
 
+    def get_grant(self, *, owner_id: str, grant_id: str) -> dict[str, Any] | None:
+        with self.store._reader() as db:
+            row = self.store._execute(
+                db,
+                """SELECT * FROM research_os_orchestration_permission_grants
+                   WHERE owner_id=? AND grant_id=?""",
+                (owner_id, grant_id),
+            ).fetchone()
+            return self._payload(row) if row else None
+
     def decide_grant(
         self, *, owner_id: str, grant_id: str, approver_id: str,
         approved: bool, reason: str = "",
