@@ -18,10 +18,11 @@ from server import ResearchOSHandler
 
 
 def _configured_orchestrator() -> AgentOrchestrator:
-    """Enable DB-backed orchestration only through an explicit deployment flag.
+    """Select the orchestration backend without unsafe cloud fallback.
 
-    Legacy JSON remains the default until operators choose and validate the
-    database backend; database mode never silently falls back to JSON.
+    Local mode keeps legacy JSON unless database mode is explicitly enabled.
+    Cloud/Render mode always requires PostgreSQL-backed orchestration.
+    Database mode never silently falls back to JSON.
     """
     configured_backend = os.getenv("RESEARCH_OS_ORCHESTRATION_BACKEND", "").strip().casefold()
     cloud_mode = (
