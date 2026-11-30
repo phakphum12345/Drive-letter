@@ -133,3 +133,12 @@ The current `tools/research_os_api/agent_runtime.py` implementation is a local o
 - The task dictionary and event bus are process-memory state and are lost on process restart.
 
 Therefore WP-03 cannot be closed by adding a deduplication key to this placeholder queue. A real executor interface and operation-status contract must be defined first; until then, orchestration responses must not be represented as completed external research, code changes, provider calls, or other real-world side effects. The UI must label runtime/demo capability truthfully and keep unbound actions disabled.
+
+
+## 9. Canonical unified installer clarification
+
+The separate `research-os-windows-artifact.yml` workflow produces a Flutter-only component artifact; it is not the canonical install package. The canonical Phase-E distribution workflow stages the Research OS Flutter EXE, Owner Special compatibility EXE, Friend runtime, API source, bundled Python, both ServiceHosts, local service scripts, manifests and the Owner Special Platform Setup installer. The installer launches the main `app/research_os_flutter.exe` after installation.
+
+The Phase-E Windows installer E2E is stronger than the five-second standalone artifact smoke test: it validates package hashes/provenance, installs the package, starts both Windows services, verifies Friend and API health (including `ui=true`), checks Friend memory persistence across service reinstall, verifies API PID/health stability, launches the Research OS EXE for five seconds, and uninstalls while checking services and ports are removed.
+
+**Still not proven by that E2E:** an authenticated user login, real UI rendering/interaction on a clean machine, all navigation destinations in the installed EXE, API-backed product actions, live provider operation, iPhone/browser/VS Code journeys, or local service health on the user's own PC. The installed-app acceptance gate therefore remains open, but the unified installer does package the runtime dependencies required by its documented architecture.
