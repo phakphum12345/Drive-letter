@@ -761,7 +761,20 @@ class DurableOrchestrationStore:
         encoded = self._canonical_json(payload)
         if len(encoded.encode("utf-8")) > 65536:
             raise ValueError("executor_callback_payload_too_large")
-        payload_fingerprint = hashlib.sha256(encoded.encode("utf-8")).hexdigest()
+        payload_fingerprint = self._fingerprint({
+            "executor_id": fields["executor_id"],
+            "callback_id": fields["callback_id"],
+            "owner_id": fields["owner_id"],
+            "run_id": fields["run_id"],
+            "step_id": fields["step_id"],
+            "attempt": attempt_number,
+            "idempotency_key": fields["idempotency_key"],
+            "request_fingerprint": fields["request_fingerprint"],
+            "task_id": task_id,
+            "status": fields["status"],
+            "payload": payload,
+            "authenticated": bool(authenticated),
+        })
         with self.store._transaction() as db:
             now = self._db_now_ms(db)
             existing = self.store._execute(
@@ -978,7 +991,7 @@ class DurableOrchestrationStore:
                    SET status=?,task_id=COALESCE(?,task_id),result_fingerprint=?,
                        result_payload=?,updated_at_ms=?
                    WHERE owner_id=? AND run_id=? AND idempotency_key=?""",
-                (dispatch_status, callback["task_id"], callback["payload_fingerprint"],
+                (dispatch_status, callback["task_id"], self._fingerprint(callback_payload),
                  result_payload, now, owner, run_id, callback["idempotency_key"]),
             )
             self._audit_claim(
