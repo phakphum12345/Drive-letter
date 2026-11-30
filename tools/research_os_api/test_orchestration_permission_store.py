@@ -223,6 +223,24 @@ class OrchestrationPermissionStoreTests(unittest.TestCase):
         self.assertNotEqual(first["grant_id"], second["grant_id"])
         self.assertEqual("pending", second["state"])
 
+    def test_approved_grant_expiring_before_dispatch_is_audited_and_denied(self):
+        grant = self._approve(self._request())
+        with self.store._transaction() as db:
+            self.store._execute(
+                db,
+                """UPDATE research_os_orchestration_permission_grants
+                   SET expires_at_ms=0 WHERE owner_id=? AND grant_id=?""",
+                ("owner-a", grant["grant_id"]),
+            )
+        with self.assertRaisesRegex(PermissionError, "not_usable"):
+            self._consume(grant)
+        expired = self.permissions.get_grant(owner_id="owner-a", grant_id=grant["grant_id"])
+        self.assertEqual("expired", expired["state"])
+        events = [item["event_type"] for item in self.permissions.list_audit(
+            owner_id="owner-a", grant_id=grant["grant_id"]
+        )]
+        self.assertIn("grant.expired", events)
+
     def test_revoked_grant_cannot_be_consumed(self):
         grant = self._approve(self._request())
         self.assertTrue(self.permissions.revoke_grant(
