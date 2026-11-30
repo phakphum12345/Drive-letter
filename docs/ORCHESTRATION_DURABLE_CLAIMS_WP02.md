@@ -44,7 +44,7 @@ This work is limited to WP-02. It does not claim executor-side idempotency, proo
 - Local opt-in: set `RESEARCH_OS_ORCHESTRATION_BACKEND=database`; keep `RESEARCH_OS_RUNTIME_MODE=local`. The existing CloudLocalStore default local database path is used unless its documented database path configuration is supplied.
 - Cloud/Render: explicitly set `RESEARCH_OS_ORCHESTRATION_BACKEND=database` and configure `RESEARCH_OS_DATABASE_URL` to PostgreSQL. Missing flag, missing PostgreSQL URL, or missing PostgreSQL driver fails startup; there is no JSON/SQLite fallback.
 - Do not activate this backend against existing JSON state until an owner-approved migration plan exists. The flag changes the canonical store and existing JSON records will not appear in DB mode.
-- Rollback is non-destructive: unset the local opt-in to return to legacy local behavior, leaving the additive DB tables untouched. Cloud/Render intentionally fails closed if the flag is removed; do not use a JSON fallback as a rollback.
+- Rollback is non-destructive at the storage layer: disabling local DB mode leaves the additive DB tables untouched, but switches the app back to JSON, so DB-backed runs become unavailable through that mode until re-enabled or explicitly migrated. Cloud/Render intentionally fails closed if the flag is removed; do not use a JSON fallback as a rollback.
 
 ## 4. Required durable model
 
