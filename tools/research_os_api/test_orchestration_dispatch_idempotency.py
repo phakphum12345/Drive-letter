@@ -10,6 +10,24 @@ from cloud_local_store import CloudLocalStore
 from orchestration_durable_store import DurableOrchestrationStore
 
 
+class CountingRuntime:
+    def __init__(self):
+        from agent_platform import AgentRouter
+        self.router = AgentRouter()
+        self.calls = 0
+        self.last_context = None
+
+    def submit(self, objective, requested_agent=None, context=None, confirmed=False):
+        self.calls += 1
+        self.last_context = dict(context or {})
+        return {
+            "task_id": "durable-task-1",
+            "status": "completed",
+            "result": {"objective": objective},
+            "error": None,
+        }
+
+
 class DurableDispatchIntentTests(unittest.TestCase):
     def setUp(self):
         self.temp = tempfile.TemporaryDirectory()
@@ -46,6 +64,32 @@ class DurableDispatchIntentTests(unittest.TestCase):
             operation="agent_task.submit",
             request_payload=request or {"objective": "perform one operation"},
         )
+
+    def test_durable_orchestrator_persists_intent_before_single_executor_dispatch(self):
+        from agent_orchestrator import AgentOrchestrator
+
+        runtime = CountingRuntime()
+        orchestrator = AgentOrchestrator(runtime=runtime, durable_store=self.durable)
+        created = orchestrator.create_run(
+            "dispatch once",
+            [{"step_id": "step-a", "objective": "perform one operation"}],
+            owner_id="owner-a",
+        )
+        completed = orchestrator.execute(created["run_id"], owner_id="owner-a")
+        key = self.durable.derive_dispatch_idempotency_key(
+            owner_id="owner-a",
+            run_id=created["run_id"],
+            step_id="step-a",
+            attempt=1,
+            executor_id="research_os.agent_task_queue",
+            operation="agent_task.submit",
+        )
+        intent = self.durable.get_dispatch_intent("owner-a", created["run_id"], key)
+        self.assertEqual("completed", completed["status"])
+        self.assertEqual(1, runtime.calls)
+        self.assertEqual(key, runtime.last_context["idempotency_key"])
+        self.assertEqual("completed", intent["status"])
+        self.assertEqual("durable-task-1", intent["task_id"])
 
     def test_schema_v2_and_identical_intent_are_idempotent(self):
         self.assertEqual(2, self.durable.schema_version())
