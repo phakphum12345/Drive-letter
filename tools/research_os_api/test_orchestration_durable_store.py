@@ -223,6 +223,7 @@ class DurableOrchestrationPostgresTests(unittest.TestCase):
 
         barrier = threading.Barrier(2)
         release_gate = threading.Event()
+        outcomes_ready = threading.Event()
         outcomes = []
         failures = []
 
@@ -235,6 +236,8 @@ class DurableOrchestrationPostgresTests(unittest.TestCase):
                     "wp02-test-owner", run_id, f"postgres-worker-{index}"
                 )
                 outcomes.append(claim)
+                if len(outcomes) == 2:
+                    outcomes_ready.set()
                 release_gate.wait(timeout=15)
                 if claim:
                     durable.release_claim(claim)
@@ -249,9 +252,10 @@ class DurableOrchestrationPostgresTests(unittest.TestCase):
         ]
         for worker in workers:
             worker.start()
-        for worker in workers:
-            worker.join(timeout=25)
+        self.assertTrue(outcomes_ready.wait(timeout=20))
         release_gate.set()
+        for worker in workers:
+            worker.join(timeout=10)
         self.assertTrue(all(not worker.is_alive() for worker in workers))
         self.assertEqual([], failures)
         self.assertEqual(1, sum(item is not None for item in outcomes))
