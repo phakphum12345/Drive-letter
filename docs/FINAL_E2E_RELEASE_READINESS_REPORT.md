@@ -121,3 +121,15 @@ API-key lifecycle remains PARTIAL because credential digest storage and manageme
 - Persistence schema v3 records owner_id; legacy runs without an owner remain hidden and are not auto-assigned.
 - CI: full API suite 524 tests / 5 skipped; focused persistence, two-principal V1/V2 HTTP, inventory and authenticated performance checks PASS.
 - This does not close live OAuth/two-tenant staging, full user journey, idempotency/recovery or per-step authorization. Release decision remains **NOT_READY_FOR_PRODUCTION**.
+
+
+## Orchestration lifecycle security — WP-01 implementation in progress (2026-11-30)
+
+- Existing PR: [#136](https://github.com/phakphum12345/Drive-letter/pull/136).
+- Branch: `security/orchestration-owner-isolation`.
+- Latest code/test revision before this report update: `083d2ec6e8a5d6861ec66a3ff0452441045a7571`; final exact-head evidence is pending.
+- Execute/confirm/retry/cancel are serialized in-process. Confirmation fallback resubmission has been removed; unknown confirmation outcomes require reconciliation. Submit exceptions persist reconciliation-required state.
+- Cancellation does not claim an external task was cancelled without executor acknowledgement. The current runtime has no cancellation-acknowledgement contract, so active/unknown task states remain reconciliation-required.
+- Deterministic tests now cover confirmation, retry and cancellation races; V1/V2 foreign-owner tests cover every lifecycle action.
+- Remaining WP-01 blockers: exact-head full regression, complete process-restart transition matrix, and an explicit stale external callback contract. Cross-process claims (WP-02), executor-side idempotency/reconciliation (WP-03), authoritative per-step grants (WP-04), and live OAuth two-principal staging (WP-05) remain open.
+- Release decision: **NOT READY**.
