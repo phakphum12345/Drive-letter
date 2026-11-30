@@ -111,10 +111,8 @@ class DurableAgentOrchestratorTests(unittest.TestCase):
     def test_database_mode_requires_owner_scope_and_does_not_import_legacy_json(self):
         legacy_path = Path(self.temp.name) / "agents" / "orchestrations.json"
         legacy_path.parent.mkdir(parents=True, exist_ok=True)
-        legacy_path.write_text(
-            '{"schema_version":3,"runs":[{"run_id":"legacy","owner_id":null,"status":"completed","steps":[],"events":[]}]}',
-            encoding="utf-8",
-        )
+        legacy_bytes = b'{"schema_version":3,"runs":[{"run_id":"legacy","owner_id":null,"status":"completed","steps":[],"events":[]}]}'
+        legacy_path.write_bytes(legacy_bytes)
         orchestrator = AgentOrchestrator(
             storage_path=legacy_path, durable_store=self.durable_one
         )
@@ -122,7 +120,7 @@ class DurableAgentOrchestratorTests(unittest.TestCase):
             orchestrator.create_run("missing owner", [{"objective": "step"}])
         with self.assertRaisesRegex(ValueError, "unknown orchestration run"):
             orchestrator.get("legacy", owner_id="owner-a")
-        self.assertIn('"run_id":"legacy"', legacy_path.read_text(encoding="utf-8"))
+        self.assertEqual(legacy_bytes, legacy_path.read_bytes())
 
     def test_owner_isolation_applies_to_database_reads_and_lists(self):
         orchestrator = AgentOrchestrator(durable_store=self.durable_one)
