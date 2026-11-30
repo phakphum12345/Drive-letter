@@ -119,3 +119,17 @@ The latest exact-head CI does not close external staging gates. E2E-021, E2E-024
 - Orchestration persistence schema v3 stores owner_id. Schema-v1/v2 records without an owner remain unowned and hidden; no owner mapping is inferred or migrated.
 - V1 and V2 two-principal regression tests verify foreign read and action denial. OpenAPI now describes owner_id as server-derived and nullable for legacy records.
 - This is source/API CI acceptance only. Live OAuth with two independently provisioned staging principals, durable production log retention, and the complete staging journey remain BLOCKED/UNKNOWN. Overall status remains **NOT_READY_FOR_PRODUCTION**.
+
+
+## E2E-028 — Orchestration lifecycle concurrency and fail-closed cancellation
+
+- Scope: WP-01 in PR [#136](https://github.com/phakphum12345/Drive-letter/pull/136), branch `security/orchestration-owner-isolation`.
+- Implementation revision at catalog update: `083d2ec6e8a5d6861ec66a3ff0452441045a7571` (subsequent documentation/workflow commits may advance the head; final evidence must bind to the final exact SHA).
+- In-process coordination: execute, confirm, retry and cancel are serialized across validation, state changes, persistence and runtime calls.
+- Confirmation: in-flight state is persisted before runtime confirmation. Missing task IDs or confirmation exceptions require reconciliation; no replacement submit is attempted.
+- Dispatch: state is persisted before submit; submit exceptions become `reconciliation_required`.
+- Cancellation: the current runtime has no cancellation acknowledgement interface. An active or task-backed step therefore remains reconciliation-required; the API must not report external cancellation as successful.
+- Deterministic tests added: confirm-vs-confirm; retry-vs-retry; retry-vs-execute; cancel-vs-execute; cancel-vs-submit; duplicate confirmation after completion; execute-vs-execute; submit exception and restart recovery; confirmation after restart with missing runtime task.
+- V1/V2 HTTP owner-isolation tests now exercise foreign-owner execute, confirm, retry and cancel, in addition to list/get/timeline.
+- **Acceptance status: IN PROGRESS.** The stale external completion callback case cannot be established by the current synchronous in-memory runtime contract; it remains an executor protocol acceptance item for WP-03. Cross-process serialization remains WP-02.
+- Exact-head CI and full API regression results must be appended only after the final PR head completes.
