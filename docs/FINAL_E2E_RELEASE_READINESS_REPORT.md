@@ -1,5 +1,8 @@
 # Research OS — Final E2E Release Readiness Report
 
+> **Current-status pointer (2026-11-30):** This file preserves a dated historical evidence snapshot. The current repository baseline, open work packages, desktop acceptance status and owner-blocked gates are tracked in [Research OS Completion Ledger](RESEARCH_OS_COMPLETION_LEDGER.md). Preserve the historical SHA and test evidence below; do not interpret it as the latest mainline status when it differs from the ledger.
+
+
 - Repository: `phakphum12345/Drive-letter`
 - Branch: `e2e/full-system-implementation`
 - Exact PR head: `d1a6a7272f51c6dd73540c5fc20782f98f56e0de`
