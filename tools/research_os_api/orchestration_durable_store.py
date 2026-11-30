@@ -859,7 +859,7 @@ class DurableOrchestrationStore:
         with self.store._reader() as db:
             rows = self.store._execute(
                 db,
-                """SELECT executor_id,callback_id,step_id,attempt,idempotency_key,
+                """SELECT executor_id,callback_id,owner_id,run_id,step_id,attempt,idempotency_key,
                           request_fingerprint,task_id,payload_fingerprint,payload,
                           authentication_status,applicability,received_at_ms
                    FROM research_os_orchestration_callback_inbox
@@ -869,6 +869,8 @@ class DurableOrchestrationStore:
             return [{
                 "executor_id": row["executor_id"],
                 "callback_id": row["callback_id"],
+                "owner_id": row["owner_id"],
+                "run_id": row["run_id"],
                 "step_id": row["step_id"],
                 "attempt": int(row["attempt"]),
                 "idempotency_key": row["idempotency_key"],
