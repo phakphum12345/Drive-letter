@@ -39,6 +39,13 @@ This work is limited to WP-02. It does not claim executor-side idempotency, proo
 - Do not provision a database, change Render settings, create secrets, or migrate existing user JSON state as part of this work.
 - Existing JSON orchestration records remain preserved and untouched. Database mode does not read or import them; any future migration must be explicit, separately tested, and owner-approved. Never silently import ownerless records or assign ownership.
 
+### Backend activation
+
+- Local opt-in: set `RESEARCH_OS_ORCHESTRATION_BACKEND=database`; keep `RESEARCH_OS_RUNTIME_MODE=local`. The existing CloudLocalStore default local database path is used unless its documented database path configuration is supplied.
+- Cloud/Render: explicitly set `RESEARCH_OS_ORCHESTRATION_BACKEND=database` and configure `RESEARCH_OS_DATABASE_URL` to PostgreSQL. Missing flag, missing PostgreSQL URL, or missing PostgreSQL driver fails startup; there is no JSON/SQLite fallback.
+- Do not activate this backend against existing JSON state until an owner-approved migration plan exists. The flag changes the canonical store and existing JSON records will not appear in DB mode.
+- Rollback is non-destructive: unset the local opt-in to return to legacy local behavior, leaving the additive DB tables untouched. Cloud/Render intentionally fails closed if the flag is removed; do not use a JSON fallback as a rollback.
+
 ## 4. Required durable model
 
 Introduce a canonical per-run transactional record and claim metadata with at least:
