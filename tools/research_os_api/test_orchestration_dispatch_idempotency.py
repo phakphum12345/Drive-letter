@@ -161,7 +161,7 @@ class DurableDispatchIntentTests(unittest.TestCase):
         self.assertEqual("dispatching", started["status"])
         return started
 
-    def _callback(self, intent, *, callback_id="callback-a", payload=None, authenticated=True):
+    def _callback(self, intent, *, callback_id="callback-a", payload=None, authenticated=True, task_id="task-a"):
         return self.durable.record_executor_callback(
             executor_id=intent["executor_id"],
             callback_id=callback_id,
@@ -171,7 +171,7 @@ class DurableDispatchIntentTests(unittest.TestCase):
             attempt=1,
             idempotency_key=intent["idempotency_key"],
             request_fingerprint=intent["request_fingerprint"],
-            task_id="task-a",
+            task_id=task_id,
             status="completed",
             payload=payload or {"status": "completed", "result": {"value": 1}},
             authenticated=authenticated,
@@ -193,6 +193,15 @@ class DurableDispatchIntentTests(unittest.TestCase):
         conflict = self._callback(
             intent, payload={"status": "completed", "result": {"value": 2}}
         )
+        self.assertEqual("conflict", conflict["applicability"])
+        stored = self.durable.get_dispatch_intent("owner-a", "run-a", intent["idempotency_key"])
+        self.assertEqual("reconciliation_required", stored["status"])
+
+    def test_callback_id_reuse_with_same_payload_but_different_task_is_conflict(self):
+        intent = self._start_dispatch()
+        payload = {"status": "completed", "result": {"value": 1}}
+        self.assertEqual("candidate", self._callback(intent, payload=payload)["applicability"])
+        conflict = self._callback(intent, payload=payload, task_id="different-task")
         self.assertEqual("conflict", conflict["applicability"])
         stored = self.durable.get_dispatch_intent("owner-a", "run-a", intent["idempotency_key"])
         self.assertEqual("reconciliation_required", stored["status"])
