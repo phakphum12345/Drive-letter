@@ -1,7 +1,9 @@
 from __future__ import annotations
 
+import concurrent.futures
 import multiprocessing
 import os
+import uuid
 import tempfile
 import threading
 import unittest
@@ -335,6 +337,90 @@ class DurableDispatchIntentTests(unittest.TestCase):
             )
         self.assertIsNone(self.durable.get_dispatch_intent("owner-a", "run-a", stale_key))
         self.assertEqual(2, new_claim["fencing_token"])
+
+
+@unittest.skipUnless(
+    os.getenv("RESEARCH_OS_TEST_POSTGRES_URL"),
+    "disposable PostgreSQL integration database is not configured",
+)
+class PostgresDurableDispatchTests(unittest.TestCase):
+    def setUp(self):
+        self.database_url = os.environ["RESEARCH_OS_TEST_POSTGRES_URL"]
+        self.store = CloudLocalStore(database_url=self.database_url)
+        self.durable = DurableOrchestrationStore(self.store)
+        self.owner_id = "wp03-pg-owner-" + uuid.uuid4().hex
+        self.run_id = "wp03-pg-run-" + uuid.uuid4().hex
+        self.durable.create_run(self.owner_id, {
+            "run_id": self.run_id,
+            "owner_id": self.owner_id,
+            "status": "running",
+            "steps": [{"step_id": "step-a", "status": "running", "attempt_count": 1}],
+            "events": [],
+        })
+        self.claim = self.durable.acquire_claim(self.owner_id, self.run_id, "pg-worker")
+        self.key = self.durable.derive_dispatch_idempotency_key(
+            owner_id=self.owner_id, run_id=self.run_id, step_id="step-a",
+            attempt=1, executor_id="research-os-pg-executor",
+            operation="agent_task.submit",
+        )
+        self.request_payload = {"objective": "postgres dispatch concurrency"}
+
+    def tearDown(self):
+        self.store.close()
+
+    def test_postgres_independent_connections_deduplicate_dispatch_and_callback(self):
+        barrier = threading.Barrier(2)
+
+        def reserve():
+            connection = CloudLocalStore(database_url=self.database_url)
+            try:
+                durable = DurableOrchestrationStore(connection)
+                barrier.wait(timeout=10)
+                return durable.prepare_dispatch(
+                    self.claim, step_id="step-a", attempt=1,
+                    idempotency_key=self.key,
+                    executor_id="research-os-pg-executor",
+                    operation="agent_task.submit",
+                    request_payload=self.request_payload,
+                )
+            finally:
+                connection.close()
+
+        with concurrent.futures.ThreadPoolExecutor(max_workers=2) as pool:
+            intents = list(pool.map(lambda _: reserve(), range(2)))
+        self.assertEqual(1, len({item["idempotency_key"] for item in intents}))
+        self.assertEqual(1, len({item["request_fingerprint"] for item in intents}))
+
+        started = self.durable.transition_dispatch(
+            self.claim, self.key, expected_status="prepared", status="dispatching"
+        )
+        self.assertEqual("dispatching", started["status"])
+        callback_payload = {"result": {"completed": True}}
+
+        def receive():
+            connection = CloudLocalStore(database_url=self.database_url)
+            try:
+                durable = DurableOrchestrationStore(connection)
+                return durable.record_executor_callback(
+                    executor_id="research-os-pg-executor",
+                    callback_id="pg-callback-1",
+                    owner_id=self.owner_id,
+                    run_id=self.run_id,
+                    step_id="step-a",
+                    attempt=1,
+                    idempotency_key=self.key,
+                    request_fingerprint=started["request_fingerprint"],
+                    task_id="pg-task-1",
+                    status="completed",
+                    payload=callback_payload,
+                    authenticated=True,
+                )
+            finally:
+                connection.close()
+
+        with concurrent.futures.ThreadPoolExecutor(max_workers=2) as pool:
+            callbacks = list(pool.map(lambda _: receive(), range(2)))
+        self.assertEqual(["candidate", "duplicate"], sorted(x["applicability"] for x in callbacks))
 
 
 if __name__ == "__main__":
