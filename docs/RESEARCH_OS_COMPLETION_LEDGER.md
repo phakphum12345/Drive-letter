@@ -111,3 +111,13 @@ The repository must not be marked complete until each applicable item has a stat
 - [ ] No required check is missing, pending or failing; merge/release authority is verified independently.
 
 **Current final decision:** `NOT READY`. A green CI result, a merged PR, a generated ZIP/EXE, or a successful five-second process launch is not sufficient to close the desktop product or production-readiness gates.
+
+
+## 7. Follow-up source audit on WP-02 branch — pending CI
+
+During independent review of PR #137, two additional fail-closed issues were found and patched on the existing PR branch (not on `main`):
+
+- Partial durable-claim metadata (for example, a claim owner without a credential hash or lease expiry) was previously treated as if no active claim existed. The branch now classifies incomplete claim tuples as corrupt, marks the run and nonterminal steps `reconciliation_required`, clears the incomplete tuple, and appends an audit event. A regression test covers this case.
+- The orchestration-create HTTP route previously filtered non-object step entries, created a run from the remaining entries, and only then returned HTTP 400. The branch now validates every step before persistence; a regression test verifies malformed requests create no run.
+
+Latest observed PR #137 head after these changes: `49c5a0f45469d43629c3ebf54cd4ef9fa10305a6`. The new exact-head workflow runs had not yet appeared in the GitHub Actions query at the time of this ledger update. These changes are therefore **PATCHED — CI NOT YET VERIFIED**, not accepted or merged. Re-run the full required suite and PostgreSQL concurrency/fencing job on this exact head before review or merge.
