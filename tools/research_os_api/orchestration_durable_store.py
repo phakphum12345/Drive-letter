@@ -70,7 +70,7 @@ class DurableOrchestrationStore:
                 db,
                 """INSERT INTO research_os_schema_migrations(component,version,applied_at)
                    VALUES(?,?,?) ON CONFLICT(component,version) DO NOTHING""",
-                ("durable_orchestration", 1, "migration-v1"),
+                ("durable_orchestration", 1, str(self._db_now_ms(db))),
             )
 
     def _db_now_ms(self, db) -> int:
@@ -164,8 +164,9 @@ class DurableOrchestrationStore:
                 return None
             payload = self._decode(row)
             if active_claim:
-                # Lease expiry is not proof that the old executor stopped.
-                if payload.get("status") in _UNSAFE_AFTER_EXPIRED_CLAIM or any(
+                # A missing expiry is corrupt claim state; an expired lease is
+                # not proof that the old executor stopped.
+                if expires is None or payload.get("status") in _UNSAFE_AFTER_EXPIRED_CLAIM or any(
                     str(step.get("status") or "") in _UNSAFE_AFTER_EXPIRED_CLAIM
                     for step in payload.get("steps", [])
                 ):
@@ -261,7 +262,9 @@ class DurableOrchestrationStore:
             )
             if result.rowcount != 1:
                 return None
-            return int(claim["record_version"]) + 1
+            next_version = int(claim["record_version"]) + 1
+            claim["record_version"] = next_version
+            return next_version
 
     def release_claim(self, claim: dict[str, Any]) -> bool:
         with self.store._transaction() as db:
