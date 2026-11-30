@@ -74,3 +74,14 @@ Release / installed gate
 ```
 
 A document alone is not considered proof that an invariant is enforced.
+
+
+## Orchestration Lifecycle Security — 2026-11-30
+
+- **INV-031 — Server-derived orchestration ownership:** Every V1/V2 orchestration read and lifecycle action is scoped by the authenticated server-derived principal. Client-supplied owner fields never establish ownership; foreign-owner behavior is indistinguishable from not-found.
+- **INV-032 — Ambiguous side effects are not replayable:** A queued, running, interrupted, missing-task, or otherwise ambiguous external outcome must enter reconciliation-required state. Process restart or API error is not evidence that the side effect failed.
+- **INV-033 — Lifecycle transition serialization:** Execute, confirm, retry, and cancel share one in-process coordination boundary. A stale executor result must not overwrite a newer cancellation or reconciliation-required state.
+- **INV-034 — Cancellation acknowledgement:** The API must not claim that an external operation was cancelled unless the executor returns a verifiable cancellation acknowledgement. Without that contract, task-backed cancellation remains reconciliation-required.
+- **INV-035 — Process boundary honesty:** A process-local lock is not a distributed claim, lease, or fencing guarantee. Multi-process execution remains disabled/not production-ready until durable transactional claims and stale-worker fencing are implemented and tested.
+
+These invariants are enforced by the orchestration lifecycle tests and exact-head CI for PR #136. The invariants do not establish production readiness for the remaining executor, grant, or staging gates.
