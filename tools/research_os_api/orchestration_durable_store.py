@@ -1023,6 +1023,8 @@ class DurableOrchestrationStore:
                 }
             ):
                 raise ValueError("callback_step_attempt_is_not_current")
+            if stale_generation and step.get("status") != "reconciliation_required":
+                raise ValueError("stale_callback_step_is_not_reconciliation_required")
             callback_payload = json.loads(callback["payload"])
             # The signed envelope status is authoritative; payload fields are
             # only the bounded executor result snapshot.
