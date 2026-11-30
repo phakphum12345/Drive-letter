@@ -176,3 +176,8 @@ On PR #137 head `49c5a0f45469d43629c3ebf54cd4ef9fa10305a6`, the unified Windows 
 - Exact-head workflow status at refresh: 20/21 completed successfully, 0 failed, 1 workflow still running only the artifact-upload/finalization step.
 
 This establishes the Windows installer E2E on the disposable CI runner. It does not establish a real authenticated user login or interactive UI journey on the user's PC. PR #137 remains Draft pending the final workflow terminal state, review, branch protection and merge authorization.
+
+
+### Final exact-head CI result — 2026-11-30
+
+PR #137 head `49c5a0f45469d43629c3ebf54cd4ef9fa10305a6` now has **21/21 workflow runs completed successfully, 0 failures, 0 pending**. The Windows unified distribution run completed its artifact upload/finalization after the installer E2E passed. This closes the exact-head CI gate for the current PR candidate; it does not replace independent review, enforced branch protection, merge authorization or post-merge verification.
