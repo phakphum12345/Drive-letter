@@ -26,7 +26,7 @@ This ledger is the current status index. It supersedes older status statements o
 
 | Work package | Status | What is evidenced | Remaining acceptance |
 |---|---|---|---|
-| WP-01 lifecycle concurrency and owner isolation | `IMPLEMENTATION MERGED` | PR #136 merged to main; lifecycle serialization, fail-closed ambiguous-state handling, cancellation acknowledgement and owner-scoped lifecycle tests are recorded in the merge commit | Post-merge exact-main verification and any newly introduced regressions |
+| WP-01 lifecycle concurrency and owner isolation | `MERGED + POST-MERGE TREE VERIFIED` | PR #136 head `efcd1559fb70f2ac6f2a8ce2c846c6e34d24e23f` passed 22/22 exact-head workflows; main merge commit `0fd0874d8036663b8df41f314f111081a8230658` has the identical tree SHA `e628f2feb818a600cb95e062e15222e0349e42a8` | Continue regression monitoring; no WP-01 acceptance gap remains on the verified tree |
 | WP-02 durable claims and fencing | `IMPLEMENTED IN OPEN DRAFT PR — CI PARTIAL` | PR #137 head `49c5a0f...` contains transactional owner-scoped claims, monotonic fencing, hashed claim credentials, fail-closed partial-claim recovery, append-only claim audit, SQLite process tests and PostgreSQL concurrency tests; API Spine + PostgreSQL job passed | Remaining exact-head workflows, independent source/security audit, review/approval, required-check enforcement, merge authorization and post-merge verification |
 | WP-03 executor idempotency and external-operation reconciliation | `OPEN` | Existing runtime must not be treated as a production side-effect executor; recovery runbook requires HOLD/manual review for ambiguous outcomes | Stable idempotency key at the side-effect boundary, authoritative operation lookup, duplicate suppression, cancellation acknowledgement semantics, crash-window fault injection and stale callback tests against a contract-compliant executor |
 | WP-04 authoritative per-step grants | `OPEN / AUTHORITY BLOCKED` | Signed session currently supplies identity/role; owner/tool policy is not a principal-resource-action-capability grant authority | Approved server-side grant source with scope, expiry, revocation and version; deny-by-default enforcement and negative/positive tests. Do not infer grants from client fields or agent declarations |
@@ -156,3 +156,8 @@ The follow-up WP-02 changes are now exercised by the exact-head API Spine workfl
 - Dedicated durable orchestration SQLite + PostgreSQL concurrency/fencing tests: PASS.
 
 At the latest status refresh, 15 of 21 PR workflows had completed successfully, 0 had failed, and 6 remained pending/in progress. WP-02 therefore remains **CI PARTIALLY COMPLETE — FULL REQUIRED CHECK SET PENDING**. The source-audit fixes are not yet merged or accepted.
+
+
+### WP-01 post-merge verification — 2026-11-30
+
+PR #136 is merged. Its exact PR head `efcd1559fb70f2ac6f2a8ce2c846c6e34d24e23f` completed 22/22 workflows successfully (0 failed, 0 skipped, 0 pending). The main merge commit `0fd0874d8036663b8df41f314f111081a8230658` has the identical Git tree SHA `e628f2feb818a600cb95e062e15222e0349e42a8`, confirming the tested source tree is exactly what landed on main. WP-01 is therefore marked merged and post-merge tree-verified.
