@@ -528,6 +528,12 @@ class DurableOrchestrationStore:
             raise ValueError("dispatch_executor_or_operation_invalid")
         if attempt_number < 1:
             raise ValueError("dispatch_attempt_invalid")
+        expected_key = self.derive_dispatch_idempotency_key(
+            owner_id=claim["owner_id"], run_id=claim["run_id"], step_id=step,
+            attempt=attempt_number, executor_id=executor, operation=action,
+        )
+        if key != expected_key:
+            raise ValueError("dispatch_idempotency_key_mismatch")
         if not isinstance(request_payload, dict):
             raise ValueError("dispatch_request_must_be_object")
         if _contains_sensitive_fields(request_payload):
@@ -755,6 +761,14 @@ class DurableOrchestrationStore:
             raise ValueError("executor_callback_attempt_invalid")
         if fields["status"] not in {"accepted", "completed", "failed", "blocked"}:
             raise ValueError("executor_callback_status_invalid")
+        if len(fields["request_fingerprint"]) != 64 or any(
+            char not in "0123456789abcdef" for char in fields["request_fingerprint"].lower()
+        ):
+            raise ValueError("executor_callback_fingerprint_invalid")
+        if task_id is not None and len(str(task_id)) > 255:
+            raise ValueError("executor_callback_task_id_invalid")
+        if not isinstance(authenticated, bool):
+            raise ValueError("executor_callback_authentication_state_invalid")
         if not isinstance(payload, dict):
             raise ValueError("executor_callback_payload_invalid")
         if _contains_sensitive_fields(payload):
