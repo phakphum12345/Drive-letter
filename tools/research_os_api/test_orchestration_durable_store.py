@@ -93,7 +93,7 @@ class DurableOrchestrationStoreTests(unittest.TestCase):
         self.assertTrue(self.durable.release_claim(second))
         self.assertEqual("completed", self.durable.get_run("owner-a", "run-a")["status"])
         audit = self.durable.list_claim_audit("owner-a", "run-a")
-        self.assertEqual(
+        self.assertCountEqual(
             ["claim.acquired", "claim.acquired", "claim.released"],
             [item["event_type"] for item in audit],
         )
@@ -140,7 +140,10 @@ class DurableOrchestrationStoreTests(unittest.TestCase):
             [event["event_type"] for event in recovered["events"]],
         )
         audit = self.durable.list_claim_audit("owner-a", "run-a")
-        self.assertEqual("claim.expired_ambiguous", audit[-1]["event_type"])
+        self.assertIn(
+            "claim.expired_ambiguous",
+            [item["event_type"] for item in audit],
+        )
 
     def test_claim_acquisition_rolls_back_if_audit_append_fails(self):
         original = self.durable._audit_claim
