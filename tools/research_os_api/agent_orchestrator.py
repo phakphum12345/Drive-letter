@@ -300,6 +300,22 @@ class AgentOrchestrator:
                     },
                 )
                 self._persist()
+                if step.status not in (_FINAL_STEP_STATES | _WAITING_STEP_STATES):
+                    if step.status not in {
+                        "queued", "running", "blocked", "interrupted",
+                        "reconciliation_required",
+                    }:
+                        step.status = "reconciliation_required"
+                        step.error = "executor returned an unknown lifecycle state"
+                        self._record_event(
+                            run,
+                            "step.reconciliation_required",
+                            step_id=step.step_id,
+                            detail={"reason": "unknown_executor_state"},
+                        )
+                    self._refresh_run_status(run)
+                    self._persist()
+                    return self._payload(run)
 
             if not progressed:
                 break
