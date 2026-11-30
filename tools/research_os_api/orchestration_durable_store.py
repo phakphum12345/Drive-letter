@@ -435,6 +435,28 @@ class DurableOrchestrationStore:
     def _fingerprint(cls, value: dict[str, Any]) -> str:
         return hashlib.sha256(cls._canonical_json(value).encode("utf-8")).hexdigest()
 
+    @classmethod
+    def derive_dispatch_idempotency_key(
+        cls,
+        *,
+        owner_id: str,
+        run_id: str,
+        step_id: str,
+        attempt: int,
+        executor_id: str,
+        operation: str,
+    ) -> str:
+        identity = {
+            "schema": "research-os-dispatch-identity/v1",
+            "owner_id": str(owner_id),
+            "run_id": str(run_id),
+            "step_id": str(step_id),
+            "attempt": int(attempt),
+            "executor_id": str(executor_id),
+            "operation": str(operation),
+        }
+        return "ros-dispatch-v1-" + cls._fingerprint(identity)
+
     @staticmethod
     def _dispatch_payload(row: Any) -> dict[str, Any]:
         return {
