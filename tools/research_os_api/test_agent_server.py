@@ -82,6 +82,90 @@ class AgentServerTests(unittest.TestCase):
         self.assertEqual(discovered["agents"][0]["agent_id"], "developer")
         self.assertTrue(discovered["filters"]["ready_only"])
 
+    def test_cloud_mode_cannot_fall_back_to_legacy_json_orchestration(self) -> None:
+        from unittest.mock import patch
+
+        with patch.dict(os.environ, {
+            "RENDER": "true",
+            "RESEARCH_OS_RUNTIME_MODE": "local",
+            "RESEARCH_OS_ORCHESTRATION_BACKEND": "",
+        }, clear=False):
+            with self.assertRaisesRegex(RuntimeError, "explicit RESEARCH_OS_ORCHESTRATION_BACKEND"):
+                agent_server._configured_orchestrator()
+
+        with patch.dict(os.environ, {
+            "RENDER": "true",
+            "RESEARCH_OS_RUNTIME_MODE": "local",
+            "RESEARCH_OS_ORCHESTRATION_BACKEND": "json",
+        }, clear=False):
+            with self.assertRaisesRegex(RuntimeError, "cloud mode requires the database"):
+                agent_server._configured_orchestrator()
+
+        with patch.dict(os.environ, {
+            "RENDER": "true",
+            "RESEARCH_OS_RUNTIME_MODE": "local",
+            "RESEARCH_OS_ORCHESTRATION_BACKEND": "database",
+            "RESEARCH_OS_DATABASE_URL": "",
+        }, clear=False):
+            with self.assertRaisesRegex(RuntimeError, "must point to PostgreSQL"):
+                agent_server._configured_orchestrator()
+
+        with patch.dict(os.environ, {
+            "RENDER": "",
+            "RESEARCH_OS_RUNTIME_MODE": "local",
+            "RESEARCH_OS_ORCHESTRATION_BACKEND": "json",
+        }, clear=False):
+            self.assertIs(
+                agent_server._configured_orchestrator(),
+                agent_server._LEGACY_ORCHESTRATOR,
+            )
+
+    def test_local_database_backend_factory_uses_configured_data_root(self) -> None:
+        from unittest.mock import patch
+
+        with tempfile.TemporaryDirectory() as directory:
+            with patch.dict(os.environ, {
+                "RENDER": "",
+                "RESEARCH_OS_RUNTIME_MODE": "local",
+                "RESEARCH_OS_ORCHESTRATION_BACKEND": "database",
+                "RESEARCH_OS_DATABASE_URL": "",
+                "RESEARCH_OS_DATA_DIR": directory,
+            }, clear=False):
+                orchestrator = agent_server._configured_orchestrator()
+                try:
+                    created = orchestrator.create_run(
+                        "configured local durable store",
+                        [{"step_id": "one", "objective": "persist locally"}],
+                        owner_id="configured-owner",
+                    )
+                    self.assertEqual(
+                        created["run_id"],
+                        orchestrator.get(created["run_id"], owner_id="configured-owner")["run_id"],
+                    )
+                    self.assertTrue((Path(directory) / "cloud_local.sqlite3").exists())
+                finally:
+                    orchestrator.close()
+
+    def test_invalid_orchestration_steps_are_rejected_before_run_creation(self) -> None:
+        status, rejected = self.request(
+            "/v1/agents/orchestrations",
+            method="POST",
+            body={
+                "objective": "invalid request must not create a run",
+                "steps": [
+                    {"step_id": "valid", "objective": "valid step"},
+                    "not-an-object",
+                ],
+            },
+        )
+        self.assertEqual(status, 400)
+        self.assertEqual(rejected["error"], "bad_request")
+
+        status, listed = self.request("/v1/agents/orchestrations")
+        self.assertEqual(status, 200)
+        self.assertEqual(listed["count"], 0)
+        self.assertEqual(listed["runs"], [])
+
     def test_non_owner_cannot_control_workflow(self) -> None:
         non_owner = issue_session({"sub": "agent-test-user-2", "email": "user@example.test", "role": "user"})
         original = self.session

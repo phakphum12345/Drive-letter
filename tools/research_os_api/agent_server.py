@@ -9,12 +9,55 @@ from http import HTTPStatus
 from http.server import ThreadingHTTPServer
 from urllib.parse import parse_qs, urlsplit
 
-from agent_orchestrator import ORCHESTRATOR
+from agent_orchestrator import AgentOrchestrator, ORCHESTRATOR as _LEGACY_ORCHESTRATOR
 from agent_platform import REGISTRY
 from api_auth import require_session
 from file_acl import ACLAuthorizationError, FileACLStore
 from google_identity import GoogleIdentityBroker
 from server import ResearchOSHandler
+
+
+def _configured_orchestrator() -> AgentOrchestrator:
+    """Select the orchestration backend without unsafe cloud fallback.
+
+    Local mode keeps legacy JSON unless database mode is explicitly enabled.
+    Cloud/Render mode always requires PostgreSQL-backed orchestration.
+    Database mode never silently falls back to JSON.
+    """
+    configured_backend = os.getenv("RESEARCH_OS_ORCHESTRATION_BACKEND", "").strip().casefold()
+    cloud_mode = (
+        os.getenv("RENDER", "").strip().casefold() == "true"
+        or os.getenv("RESEARCH_OS_RUNTIME_MODE", "").strip().casefold() == "cloud"
+    )
+    if cloud_mode and not configured_backend:
+        raise RuntimeError(
+            "cloud mode requires explicit RESEARCH_OS_ORCHESTRATION_BACKEND=database configuration"
+        )
+    backend = configured_backend or "json"
+    if cloud_mode and backend != "database":
+        raise RuntimeError("cloud mode requires the database orchestration backend")
+    if backend in {"", "json", "legacy"}:
+        return _LEGACY_ORCHESTRATOR
+    if backend != "database":
+        raise RuntimeError("RESEARCH_OS_ORCHESTRATION_BACKEND must be json or database")
+    try:
+        from cloud_local_store import CloudLocalStore
+        from orchestration_durable_store import DurableOrchestrationStore
+    except ImportError:  # pragma: no cover - package import fallback
+        from .cloud_local_store import CloudLocalStore
+        from .orchestration_durable_store import DurableOrchestrationStore
+    # CloudLocalStore enforces PostgreSQL in cloud/Render mode. No JSON or
+    # ephemeral SQLite fallback is permitted there.
+    store = CloudLocalStore()
+    try:
+        durable_store = DurableOrchestrationStore(store)
+        return AgentOrchestrator(durable_store=durable_store)
+    except Exception:
+        store.close()
+        raise
+
+
+ORCHESTRATOR = _configured_orchestrator()
 
 
 class AgentResearchOSHandler(ResearchOSHandler):
@@ -257,13 +300,13 @@ class AgentResearchOSHandler(ResearchOSHandler):
                 steps = body.get("steps")
                 if not isinstance(steps, list):
                     raise ValueError("steps must be an array")
+                if not all(isinstance(item, dict) for item in steps):
+                    raise ValueError("every step must be an object")
                 run = ORCHESTRATOR.create_run(
                     str(body.get("objective", "")),
-                    [dict(item) for item in steps if isinstance(item, dict)],
+                    [dict(item) for item in steps],
                     owner_id=owner_id,
                 )
-                if len(run["steps"]) != len(steps):
-                    raise ValueError("every step must be an object")
                 self._send(HTTPStatus.CREATED, {"run": run})
             except (TypeError, ValueError) as exc:
                 self._send(HTTPStatus.BAD_REQUEST, {"error": "bad_request", "detail": str(exc)})
@@ -298,7 +341,17 @@ class AgentResearchOSHandler(ResearchOSHandler):
                 self._send(HTTPStatus.OK, {"run": run})
             except ValueError as exc:
                 message = str(exc)
-                status = HTTPStatus.NOT_FOUND if message.startswith("unknown orchestration run:") else HTTPStatus.BAD_REQUEST
+                if message.startswith("unknown orchestration run:"):
+                    status = HTTPStatus.NOT_FOUND
+                elif (
+                    "already claimed" in message
+                    or "reconciliation required" in message
+                    or "operator reconciliation" in message
+                    or "claim expired" in message
+                ):
+                    status = HTTPStatus.CONFLICT
+                else:
+                    status = HTTPStatus.BAD_REQUEST
                 self._send(status, {"error": "orchestration_error", "detail": message})
             return
 
@@ -326,6 +379,7 @@ def main() -> int:
         pass
     finally:
         server.server_close()
+        ORCHESTRATOR.close()
     return 0
 
 
