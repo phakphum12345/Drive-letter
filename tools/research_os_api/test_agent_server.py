@@ -88,6 +88,14 @@ class AgentServerTests(unittest.TestCase):
         with patch.dict(os.environ, {
             "RENDER": "true",
             "RESEARCH_OS_RUNTIME_MODE": "local",
+            "RESEARCH_OS_ORCHESTRATION_BACKEND": "",
+        }, clear=False):
+            with self.assertRaisesRegex(RuntimeError, "explicit RESEARCH_OS_ORCHESTRATION_BACKEND"):
+                agent_server._configured_orchestrator()
+
+        with patch.dict(os.environ, {
+            "RENDER": "true",
+            "RESEARCH_OS_RUNTIME_MODE": "local",
             "RESEARCH_OS_ORCHESTRATION_BACKEND": "json",
         }, clear=False):
             with self.assertRaisesRegex(RuntimeError, "cloud mode requires the database"):
