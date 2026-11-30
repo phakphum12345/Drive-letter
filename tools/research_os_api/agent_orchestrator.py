@@ -945,5 +945,9 @@ class AgentOrchestrator:
     def _payload(run: OrchestrationRun) -> dict[str, Any]:
         return asdict(run)
 
+    def close(self) -> None:
+        if self.durable_store is not None:
+            self.durable_store.close()
+
 
 ORCHESTRATOR = AgentOrchestrator()
