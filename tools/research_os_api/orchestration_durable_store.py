@@ -674,6 +674,202 @@ class DurableOrchestrationStore:
             ).fetchone()
             return self._dispatch_payload(row) if row else None
 
+    def record_executor_callback(
+        self,
+        *,
+        executor_id: str,
+        callback_id: str,
+        owner_id: str,
+        run_id: str,
+        step_id: str,
+        attempt: int,
+        idempotency_key: str,
+        request_fingerprint: str,
+        task_id: str | None,
+        status: str,
+        payload: dict[str, Any],
+        authenticated: bool,
+    ) -> dict[str, Any]:
+        """Persist callback evidence without letting a callback bypass run fencing.
+
+        Authentication is performed by the trusted callback ingress before this
+        method is called. This method records that verification result and only
+        classifies the callback; canonical run state is applied separately under
+        a fresh owner-scoped claim.
+        """
+        fields = {
+            "executor_id": str(executor_id or "").strip(),
+            "callback_id": str(callback_id or "").strip(),
+            "owner_id": str(owner_id or "").strip(),
+            "run_id": str(run_id or "").strip(),
+            "step_id": str(step_id or "").strip(),
+            "idempotency_key": str(idempotency_key or "").strip(),
+            "request_fingerprint": str(request_fingerprint or "").strip(),
+            "status": str(status or "").strip().lower(),
+        }
+        if any(not fields[name] for name in fields):
+            raise ValueError("executor_callback_identity_required")
+        if any(len(fields[name]) > 255 for name in fields):
+            raise ValueError("executor_callback_identity_too_long")
+        try:
+            attempt_number = int(attempt)
+        except (TypeError, ValueError) as exc:
+            raise ValueError("executor_callback_attempt_invalid") from exc
+        if attempt_number < 1:
+            raise ValueError("executor_callback_attempt_invalid")
+        if fields["status"] not in {"accepted", "completed", "failed", "blocked"}:
+            raise ValueError("executor_callback_status_invalid")
+        if not isinstance(payload, dict):
+            raise ValueError("executor_callback_payload_invalid")
+        encoded = self._canonical_json(payload)
+        if len(encoded.encode("utf-8")) > 65536:
+            raise ValueError("executor_callback_payload_too_large")
+        payload_fingerprint = hashlib.sha256(encoded.encode("utf-8")).hexdigest()
+        with self.store._transaction() as db:
+            now = self._db_now_ms(db)
+            existing = self.store._execute(
+                db,
+                """SELECT payload_fingerprint,applicability FROM research_os_orchestration_callback_inbox
+                   WHERE executor_id=? AND callback_id=?""",
+                (fields["executor_id"], fields["callback_id"]),
+            ).fetchone()
+            if existing is not None:
+                if existing["payload_fingerprint"] == payload_fingerprint:
+                    return {
+                        "applicability": "duplicate",
+                        "callback_id": fields["callback_id"],
+                        "payload_fingerprint": payload_fingerprint,
+                    }
+                self.store._execute(
+                    db,
+                    """INSERT INTO research_os_orchestration_callback_conflicts
+                       (conflict_id,executor_id,callback_id,existing_fingerprint,
+                        conflicting_fingerprint,received_at_ms,detail)
+                       VALUES(?,?,?,?,?,?,?)""",
+                    (str(uuid.uuid4()), fields["executor_id"], fields["callback_id"],
+                     existing["payload_fingerprint"], payload_fingerprint, now,
+                     self._canonical_json({"reason": "callback_id_reused_with_different_payload"})),
+                )
+                self.store._execute(
+                    db,
+                    """UPDATE research_os_orchestration_dispatch_intents
+                       SET status='reconciliation_required',updated_at_ms=?
+                       WHERE owner_id=? AND run_id=? AND idempotency_key=?""",
+                    (now, fields["owner_id"], fields["run_id"], fields["idempotency_key"]),
+                )
+                self._audit_claim(
+                    db, fields["owner_id"], fields["run_id"], "callback.id_conflict",
+                    None, 0, now, {"callback_id": fields["callback_id"]},
+                )
+                return {
+                    "applicability": "conflict",
+                    "callback_id": fields["callback_id"],
+                    "payload_fingerprint": payload_fingerprint,
+                }
+
+            intent = self.store._execute(
+                db,
+                """SELECT * FROM research_os_orchestration_dispatch_intents
+                   WHERE owner_id=? AND run_id=? AND idempotency_key=?""",
+                (fields["owner_id"], fields["run_id"], fields["idempotency_key"]),
+            ).fetchone()
+            applicability = "rejected"
+            if authenticated and intent is not None:
+                exact_binding = (
+                    intent["step_id"] == fields["step_id"]
+                    and int(intent["attempt"]) == attempt_number
+                    and intent["executor_id"] == fields["executor_id"]
+                    and intent["request_fingerprint"] == fields["request_fingerprint"]
+                    and (not intent["task_id"] or intent["task_id"] == task_id)
+                )
+                run = self.store._execute(
+                    db,
+                    """SELECT fencing_token,payload FROM research_os_orchestration_runs
+                       WHERE owner_id=? AND run_id=?""",
+                    (fields["owner_id"], fields["run_id"]),
+                ).fetchone()
+                if not exact_binding:
+                    applicability = "conflict"
+                elif run is None:
+                    applicability = "rejected"
+                else:
+                    run_payload = json.loads(run["payload"])
+                    terminal = run_payload.get("status") in _TERMINAL_RUN_STATES
+                    if terminal or int(run["fencing_token"]) != int(intent["fencing_token"]):
+                        applicability = "stale"
+                    elif intent["status"] not in {"dispatching", "accepted", "reconciliation_required"}:
+                        applicability = "conflict"
+                    elif intent["status"] in {"completed", "failed"}:
+                        applicability = (
+                            "duplicate" if intent["status"] == fields["status"] else "conflict"
+                        )
+                    else:
+                        applicability = "candidate"
+            elif not authenticated:
+                applicability = "rejected"
+
+            self.store._execute(
+                db,
+                """INSERT INTO research_os_orchestration_callback_inbox
+                   (inbox_id,executor_id,callback_id,owner_id,run_id,step_id,attempt,
+                    idempotency_key,request_fingerprint,task_id,payload_fingerprint,payload,
+                    authentication_status,applicability,received_at_ms)
+                   VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",
+                (str(uuid.uuid4()), fields["executor_id"], fields["callback_id"],
+                 fields["owner_id"], fields["run_id"], fields["step_id"], attempt_number,
+                 fields["idempotency_key"], fields["request_fingerprint"], task_id,
+                 payload_fingerprint, encoded, "verified" if authenticated else "rejected",
+                 applicability, now),
+            )
+            if applicability == "conflict" and intent is not None:
+                self.store._execute(
+                    db,
+                    """UPDATE research_os_orchestration_dispatch_intents
+                       SET status='reconciliation_required',updated_at_ms=?
+                       WHERE owner_id=? AND run_id=? AND idempotency_key=?""",
+                    (now, fields["owner_id"], fields["run_id"], fields["idempotency_key"]),
+                )
+            self._audit_claim(
+                db, fields["owner_id"], fields["run_id"], "callback." + applicability,
+                None, int(intent["fencing_token"]) if intent is not None else 0, now,
+                {"callback_id": fields["callback_id"], "step_id": fields["step_id"],
+                 "attempt": attempt_number},
+            )
+            return {
+                "applicability": applicability,
+                "callback_id": fields["callback_id"],
+                "payload_fingerprint": payload_fingerprint,
+            }
+
+    def list_executor_callbacks(
+        self, owner_id: str, run_id: str, limit: int = 100
+    ) -> list[dict[str, Any]]:
+        bounded = max(1, min(int(limit), 500))
+        with self.store._reader() as db:
+            rows = self.store._execute(
+                db,
+                """SELECT executor_id,callback_id,step_id,attempt,idempotency_key,
+                          request_fingerprint,task_id,payload_fingerprint,payload,
+                          authentication_status,applicability,received_at_ms
+                   FROM research_os_orchestration_callback_inbox
+                   WHERE owner_id=? AND run_id=? ORDER BY received_at_ms,callback_id LIMIT ?""",
+                (owner_id, run_id, bounded),
+            ).fetchall()
+            return [{
+                "executor_id": row["executor_id"],
+                "callback_id": row["callback_id"],
+                "step_id": row["step_id"],
+                "attempt": int(row["attempt"]),
+                "idempotency_key": row["idempotency_key"],
+                "request_fingerprint": row["request_fingerprint"],
+                "task_id": row["task_id"],
+                "payload_fingerprint": row["payload_fingerprint"],
+                "payload": json.loads(row["payload"]),
+                "authentication_status": row["authentication_status"],
+                "applicability": row["applicability"],
+                "received_at_ms": int(row["received_at_ms"]),
+            } for row in rows]
+
     def close(self) -> None:
         """Close the backing pool when the service owning this store shuts down."""
         self.store.close()
