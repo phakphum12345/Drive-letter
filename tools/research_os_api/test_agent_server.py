@@ -102,6 +102,15 @@ class AgentServerTests(unittest.TestCase):
                 agent_server._configured_orchestrator()
 
         with patch.dict(os.environ, {
+            "RENDER": "true",
+            "RESEARCH_OS_RUNTIME_MODE": "local",
+            "RESEARCH_OS_ORCHESTRATION_BACKEND": "database",
+            "RESEARCH_OS_DATABASE_URL": "",
+        }, clear=False):
+            with self.assertRaisesRegex(RuntimeError, "must point to PostgreSQL"):
+                agent_server._configured_orchestrator()
+
+        with patch.dict(os.environ, {
             "RENDER": "",
             "RESEARCH_OS_RUNTIME_MODE": "local",
             "RESEARCH_OS_ORCHESTRATION_BACKEND": "json",
