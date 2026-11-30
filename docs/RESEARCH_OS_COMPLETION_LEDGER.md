@@ -15,8 +15,8 @@ This ledger is the current status index. It supersedes older status statements o
 |---|---|---|
 | Default branch | `main` | Baseline SHA above |
 | PR #136 — orchestration owner isolation / WP-01 | Merged | Main commit message records merge of PR #136 |
-| PR #137 — durable orchestration claims / WP-02 | Open, Draft | Head `1322fe8a9f1c7f44bbe030576db32483101f47c8`; not merged |
-| PR #137 exact-head workflow runs | 21 completed, all successful in the returned first page | This is CI evidence only; no review submissions or inline review threads were returned |
+| PR #137 — durable orchestration claims / WP-02 | Open, Draft | Current head `49c5a0f45469d43629c3ebf54cd4ef9fa10305a6`; not merged |
+| PR #137 exact-head workflow runs | 15 of 21 completed successfully; 6 pending/in progress; 0 failed at latest refresh | API Spine, including PostgreSQL concurrency/fencing, is green; full workflow set and review are still pending |
 | Main branch protection | Disabled | GitHub branch metadata reports `protected=false`, enforcement off, no required contexts |
 | Production readiness | Not ready | External staging, data, identity, operational and release gates remain open |
 
@@ -27,7 +27,7 @@ This ledger is the current status index. It supersedes older status statements o
 | Work package | Status | What is evidenced | Remaining acceptance |
 |---|---|---|---|
 | WP-01 lifecycle concurrency and owner isolation | `IMPLEMENTATION MERGED` | PR #136 merged to main; lifecycle serialization, fail-closed ambiguous-state handling, cancellation acknowledgement and owner-scoped lifecycle tests are recorded in the merge commit | Post-merge exact-main verification and any newly introduced regressions |
-| WP-02 durable claims and fencing | `IMPLEMENTED IN OPEN DRAFT PR` | PR #137 contains transactional owner-scoped claims, monotonic fencing, hashed claim credentials, lease handling, append-only claim audit, SQLite process tests and PostgreSQL concurrency tests; returned exact-head workflow runs succeeded | Independent source/security audit, review/approval, required-check enforcement, merge authorization and post-merge verification |
+| WP-02 durable claims and fencing | `IMPLEMENTED IN OPEN DRAFT PR — CI PARTIAL` | PR #137 head `49c5a0f...` contains transactional owner-scoped claims, monotonic fencing, hashed claim credentials, fail-closed partial-claim recovery, append-only claim audit, SQLite process tests and PostgreSQL concurrency tests; API Spine + PostgreSQL job passed | Remaining exact-head workflows, independent source/security audit, review/approval, required-check enforcement, merge authorization and post-merge verification |
 | WP-03 executor idempotency and external-operation reconciliation | `OPEN` | Existing runtime must not be treated as a production side-effect executor; recovery runbook requires HOLD/manual review for ambiguous outcomes | Stable idempotency key at the side-effect boundary, authoritative operation lookup, duplicate suppression, cancellation acknowledgement semantics, crash-window fault injection and stale callback tests against a contract-compliant executor |
 | WP-04 authoritative per-step grants | `OPEN / AUTHORITY BLOCKED` | Signed session currently supplies identity/role; owner/tool policy is not a principal-resource-action-capability grant authority | Approved server-side grant source with scope, expiry, revocation and version; deny-by-default enforcement and negative/positive tests. Do not infer grants from client fields or agent declarations |
 | WP-05 live two-principal OAuth staging | `BLOCKED ON OWNER-PROVIDED STAGING` | Synthetic/local tests do not establish live identity or cross-tenant acceptance | Owner-approved OAuth test application and two independent staging principals; login/refresh/revoke and cross-tenant read/write/delete/export matrix |
@@ -45,25 +45,26 @@ This ledger is the current status index. It supersedes older status statements o
 - Entry point: `lib/main.dart` → `ResearchOSApp`.
 - The app loads a configured API endpoint, checks authentication status, then presents Login or the Research OS shell.
 - The shared shell has a navigation registry and desktop/narrow-layout widget coverage.
-- Windows artifact workflow runs Flutter dependency resolution, analyze, tests, desktop-shell tests, isolated Windows bootstrap, branding and a release build.
-- The workflow starts the EXE and checks that it remains alive for five seconds. This is a process-launch smoke test, not a full application journey.
+- The standalone `research-os-windows-artifact.yml` workflow runs Flutter dependency resolution, analyze, tests, desktop-shell tests, isolated Windows bootstrap, branding and a release build. It packages the Flutter release directory only; this is a component artifact, not the canonical installer.
+- The canonical Phase-E unified distribution workflow stages `app/research_os_flutter.exe`, Owner Special compatibility components, Friend runtime, API source, bundled Python, both ServiceHosts, scripts, manifests and the unified installer.
+- Phase-E installer E2E installs that package, starts both services, checks Friend and API health (including `ui=true`), verifies Friend memory survives service reinstall, checks API process/health stability, launches the Research OS EXE for five seconds, then uninstalls and verifies services/ports are removed.
 
-### Blocking integration gaps verified from source
+### Remaining desktop acceptance gaps verified from source
 
-1. **Artifact/runtime boundary:** the Windows artifact workflow stages the Flutter release directory under `app/`; it does not stage the repository's `scripts/`, API Python runtime, Friend Service entrypoint, or ServiceHost installer/runtime.
-2. **Local API manager dependency:** `local_api_manager_io.dart` searches for `scripts/start-research-os-local.ps1` from the current directory and executable parent. A standalone app artifact without the repository cannot satisfy that lookup.
-3. **Endpoint default:** `ApiEndpointStore.buildDefault` defaults to the configured Tailscale endpoint, not the local loopback API. Local and remote connection setup must be explicit, visible and health-checked.
-4. **Local service startup:** `start-research-os-local.ps1` requests Administrator elevation and configures Tailscale Serve. This is a combined local-service/network-access workflow, not a least-privilege desktop-only startup path.
-5. **Insufficient launch acceptance:** a five-second process-alive check does not verify API readiness, authentication, Friend health, navigation data, primary actions, error handling or clean shutdown.
+1. **Standalone component artifact:** the Flutter-only artifact does not contain the scripts/runtime required for local API management. It must not be presented as the complete installable Research OS product; use the Phase-E unified installer for the full local runtime.
+2. **Installed app startup contract:** the unified package includes `scripts/start-research-os-local.ps1`, so `local_api_manager_io.dart` can locate it from the installed app directory. The app-only component artifact cannot satisfy that lookup. Keep these two artifact types distinct in release instructions.
+3. **Endpoint profile:** the canonical Phase-E build compiles the installed app with `RESEARCH_OS_API_BASE_URL=http://127.0.0.1:8787`; the standalone Flutter artifact uses the configured default (Tailscale unless overridden). Endpoint selection and health state must remain explicit and testable.
+4. **Local fallback behavior:** `start-research-os-local.ps1` requests Administrator elevation and configures Tailscale Serve. The installed Windows Service is the recommended runtime path; the script is a development/network-access fallback and must not silently expose a network endpoint for desktop-only use.
+5. **UI journey acceptance:** Phase-E proves service/API/Friend readiness and that the EXE remains alive for five seconds, while Flutter widget tests cover navigation destinations. The installed executable has not yet been shown to complete a real authenticated login, interactive navigation, API-backed primary actions, provider operation, or clean user-session recovery on a clean machine.
 
 ### Required desktop completion gates
 
 - Decide and document one canonical UI root and reconcile the conflicting platform/convergence documents before retiring or duplicating any shell.
 - Define separate, explicit modes: (a) standalone desktop client connecting to an existing API, and (b) local all-in-one runtime with API + Friend dependencies. Do not silently start network exposure when the user only wants a desktop client.
-- Package every approved runtime dependency or remove repository-checkout assumptions from the installed app. Verify clean-machine behavior.
+- Keep the Flutter-only component artifact clearly separate from the canonical Phase-E unified installer; the latter must continue to carry the API, Friend, Python runtime, ServiceHosts and scripts at the paths expected by the app and services.
 - Make endpoint selection and connection state clear; verify health/auth before presenting a connected state.
-- Test first launch, login/session, shell navigation, primary API-backed actions, offline/API-down/Friend-down states, restart and shutdown.
-- Test the actual Windows package on a clean Windows runner/VM, not only an isolated EXE process start.
+- Add installed-app UI automation for first launch, login/session, shell navigation, primary API-backed actions, offline/API-down/Friend-down states, restart and shutdown.
+- Extend clean-machine Windows E2E beyond process-alive smoke to verify rendered/interactive UI and a real authenticated user journey using approved test identities.
 - Keep browser, iPhone and VS Code access supported through their explicit clients/API boundary; do not disable browser access to solve desktop packaging.
 
 ## 4. Documentation reconciliation required
