@@ -88,13 +88,13 @@ Uniqueness: executor namespace + callback ID. Callback rows are append-only; rec
 
 ## 5. Implementation sequence
 
-- [ ] WP03-A: schema migration and durable dispatch-intent repository methods.
-- [ ] WP03-B: deterministic key and canonical request fingerprint helpers.
-- [ ] WP03-C: executor protocol accepts idempotency key/fingerprint and declares whether same-key replay is guaranteed.
-- [ ] WP03-D: AgentOrchestrator writes intent before dispatch and persists task/result only under matching attempt/fence.
-- [ ] WP03-E: authenticated callback inbox, duplicate/conflict handling, and stale callback quarantine.
-- [ ] WP03-F: operator reconciliation API/service for unknown outcomes; no automatic replay of ambiguous side effects.
-- [ ] WP03-G: docs/runbook, observability redaction, exact-head regression and security review.
+- [x] WP03-A: schema migration and durable dispatch-intent / callback-inbox repository methods.
+- [x] WP03-B: deterministic key and canonical request fingerprint helpers.
+- [x] WP03-C: in-process AgentTaskQueue accepts idempotency key/fingerprint and deduplicates same-key submissions; downstream provider enforcement remains unverified.
+- [x] WP03-D: AgentOrchestrator writes intent before dispatch and persists task/result only under matching attempt/fence.
+- [x] WP03-E: signed callback ingress, callback inbox, duplicate/conflict handling, and stale callback quarantine.
+- [x] WP03-F: owner-authorized reconciliation API/service for terminal callbacks; stale callback application is allowed only when the same step attempt remains reconciliation-required.
+- [ ] WP03-G: docs/runbook, observability redaction, exact-head regression, PostgreSQL concurrency, independent security review and post-merge verification.
 
 ## 6. Required tests
 
@@ -120,3 +120,20 @@ WP-03 does not implement WP-04 per-step authorization policy or WP-05 live two-p
 ## 8. Exit criteria
 
 WP-03 is source-complete only after all protocol layers, schema migrations, callback security, multi-process and PostgreSQL tests, adversarial replay/stale-callback tests, exact-head CI, independent security review, and post-merge verification pass. A green unit-test suite alone is not acceptance.
+
+
+## 9. Current implementation snapshot — 2026-11-30
+
+Implemented in the Draft WP-03 branch:
+
+- Migration adds dispatch-intent, callback-inbox and callback-conflict tables.
+- `prepare_dispatch` validates the active WP-02 claim and stores an immutable request fingerprint before dispatch.
+- Dispatch state transitions require the exact current claim, record version, fencing generation and expected prior status.
+- AgentOrchestrator passes the stable key/fingerprint to AgentTaskQueue and marks ambiguous dispatches reconciliation-required rather than resubmitting.
+- AgentTaskQueue deduplicates same-key submissions within a process and rejects key/fingerprint conflicts.
+- Callback ingress is `POST /v1/agents/orchestrations/callbacks`. It requires `RESEARCH_OS_EXECUTOR_CALLBACK_SECRET` (minimum 32 characters), `X-Research-OS-Callback-Timestamp`, `X-Research-OS-Callback-Signature: sha256=...`, and `X-Research-OS-Executor-ID`. The HMAC covers `timestamp + "." + raw_body`; timestamps outside five minutes are rejected. The secret is not created or stored by this PR.
+- Callback owner/run/step/attempt identity is resolved from the stored idempotency key, not from callback body fields.
+- Owner-authorized `POST /v1/agents/orchestrations/{run_id}/reconcile` can apply a signed terminal callback only under a fresh claim and only when the same step attempt remains current. A stale-generation callback is never auto-applied; explicit reconciliation is permitted only while that exact attempt remains `reconciliation_required`.
+- Added focused store, runtime and HTTP callback tests.
+
+Remaining limitations: provider-side idempotency at the actual external side-effect boundary is not yet demonstrated; this repository's built-in AgentTaskQueue is an in-process runtime. PostgreSQL multi-process callback tests, full API integration validation, observability redaction review and independent security review remain required. Green CI will not be treated as exactly-once proof for arbitrary external providers.
