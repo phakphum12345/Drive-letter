@@ -514,7 +514,9 @@ class AgentOrchestrator:
                 claim = self._claim_context.claims.get(run_id)
                 if claim is None:
                     raise ValueError("executor callback reconciliation requires an active claim")
-                reconciled = self.durable_store.apply_executor_callback(claim, callback_id)
+                reconciled = self.durable_store.apply_executor_callback(
+                    claim, callback_id, allow_stale=True
+                )
                 if reconciled is None:
                     raise ValueError("verified executor callback was not found")
                 step = self._step(run, reconciled["step_id"])
