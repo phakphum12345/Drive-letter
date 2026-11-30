@@ -1,0 +1,157 @@
+name: Research OS Flutter Windows App
+
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - "apps/research_os_flutter/**"
+      - "packages/research_os_contracts/**"
+      - "tools/ci/prepare_flutter_isolated_workspace.ps1"
+      - ".github/actions/flutter-setup/**"
+      - ".github/workflows/research-os-flutter-windows-app.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: research-os-flutter-windows-app-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  windows-app:
+    name: Analyze, test, and build Research OS desktop app
+    runs-on: windows-latest
+    timeout-minutes: 45
+    steps:
+      - name: Checkout exact source
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+
+      - name: Set up Flutter
+        uses: ./.github/actions/flutter-setup
+        with:
+          flutter-version: "3.50.1"
+          channel: stable
+          cache: true
+
+      - name: Verify Flutter and Dart toolchain
+        shell: pwsh
+        run: |
+          flutter --version
+          if ($LASTEXITCODE -ne 0) { throw "Flutter toolchain is unavailable." }
+          dart --version
+          if ($LASTEXITCODE -ne 0) { throw "Dart toolchain is unavailable." }
+
+      - name: Prepare isolated Windows desktop workspace
+        shell: pwsh
+        run: |
+          $workspaceRoot = Join-Path $env:RUNNER_TEMP 'research-os-flutter-windows'
+          & "$env:GITHUB_WORKSPACE\tools\ci\prepare_flutter_isolated_workspace.ps1" -RepositoryRoot $env:GITHUB_WORKSPACE -AppRelativePath 'apps/research_os_flutter' -WorkspaceRoot $workspaceRoot
+          if ($LASTEXITCODE -ne 0) { throw "Isolated Flutter workspace preparation failed." }
+          $appRoot = Join-Path $workspaceRoot 'apps\research_os_flutter'
+          if (-not (Test-Path (Join-Path $appRoot 'pubspec.yaml') -PathType Leaf)) { throw "Isolated app workspace is incomplete." }
+          "RESEARCH_OS_FLUTTER_APP_ROOT=$appRoot" | Out-File $env:GITHUB_ENV -Append -Encoding utf8
+          "RESEARCH_OS_FLUTTER_WORKSPACE_ROOT=$workspaceRoot" | Out-File $env:GITHUB_ENV -Append -Encoding utf8
+
+      - name: Bootstrap Windows desktop runner in isolated workspace
+        shell: pwsh
+        run: |
+          Set-Location $env:RESEARCH_OS_FLUTTER_APP_ROOT
+          flutter config --enable-windows-desktop
+          if ($LASTEXITCODE -ne 0) { throw "Flutter Windows desktop enablement failed." }
+          flutter create --platforms=windows --project-name=research_os_flutter .
+          if ($LASTEXITCODE -ne 0) { throw "Windows runner bootstrap failed." }
+
+          # Keep the generated runner identity aligned with the canonical
+          # Research OS unified distribution. The repository checkout is never
+          # modified; bootstrap runs only in the isolated workspace.
+          $mainCpp = 'windows\runner\main.cpp'
+          $mainText = Get-Content $mainCpp -Raw
+          $mainText = $mainText -replace 'Create\(L"research_os_flutter"', 'Create(L"Research OS"'
+          Set-Content -Path $mainCpp -Value $mainText -Encoding utf8
+
+          $runnerRc = 'windows\runner\Runner.rc'
+          $rc = Get-Content $runnerRc -Raw
+          $rc = $rc -replace 'VALUE "CompanyName", ".*?"', 'VALUE "CompanyName", "Research OS Team"'
+          $rc = $rc -replace 'VALUE "FileDescription", ".*?"', 'VALUE "FileDescription", "Research OS"'
+          $rc = $rc -replace 'VALUE "InternalName", ".*?"', 'VALUE "InternalName", "ResearchOS"'
+          $rc = $rc -replace 'VALUE "OriginalFilename", ".*?"', 'VALUE "OriginalFilename", "research_os_flutter.exe"'
+          $rc = $rc -replace 'VALUE "ProductName", ".*?"', 'VALUE "ProductName", "Research OS"'
+          Set-Content -Path $runnerRc -Value $rc -Encoding utf8
+
+          $verifyRc = Get-Content $runnerRc -Raw
+          if ($verifyRc -notmatch 'VALUE "ProductName", "Research OS"') { throw "Research OS ProductName branding was not applied." }
+          if ($verifyRc -notmatch 'VALUE "CompanyName", "Research OS Team"') { throw "Research OS CompanyName branding was not applied." }
+          if ($verifyRc -match 'research_os_owner_special') { throw "Owner Special identity leaked into Research OS Runner.rc." }
+
+      - name: Resolve Flutter dependencies with lockfile enforcement
+        shell: pwsh
+        run: |
+          Set-Location $env:RESEARCH_OS_FLUTTER_APP_ROOT
+          flutter pub get --enforce-lockfile
+          if ($LASTEXITCODE -ne 0) { throw "Flutter dependency resolution or lockfile validation failed." }
+
+      - name: Analyze desktop application
+        shell: pwsh
+        run: |
+          Set-Location $env:RESEARCH_OS_FLUTTER_APP_ROOT
+          flutter analyze
+          if ($LASTEXITCODE -ne 0) { throw "Research OS Flutter analysis failed." }
+
+      - name: Run application widget and regression tests
+        shell: pwsh
+        run: |
+          Set-Location $env:RESEARCH_OS_FLUTTER_APP_ROOT
+          flutter test --reporter expanded --dart-define=RESEARCH_OS_API_BASE_URL=http://127.0.0.1:8787
+          if ($LASTEXITCODE -ne 0) { throw "Research OS Flutter tests failed." }
+
+      - name: Build Windows desktop application
+        shell: pwsh
+        run: |
+          Set-Location $env:RESEARCH_OS_FLUTTER_APP_ROOT
+          flutter build windows --release --dart-define=RESEARCH_OS_API_BASE_URL=http://127.0.0.1:8787
+          if ($LASTEXITCODE -ne 0) { throw "Research OS Windows desktop build failed." }
+          $exe = Join-Path $PWD "build\windows\x64\runner\Release\research_os_flutter.exe"
+          if (-not (Test-Path $exe -PathType Leaf)) { throw "Expected Windows executable was not produced: $exe" }
+          $version = (Get-Item $exe).VersionInfo
+          if ($version.ProductName -ne 'Research OS') { throw "Research OS ProductName mismatch: $($version.ProductName)" }
+          if ($version.CompanyName -ne 'Research OS Team') { throw "Research OS CompanyName mismatch: $($version.CompanyName)" }
+          Get-Item $exe | Select-Object FullName, Length
+
+      - name: Launch built desktop application smoke test
+        shell: pwsh
+        run: |
+          $exe = Join-Path $env:RESEARCH_OS_FLUTTER_APP_ROOT "build\windows\x64\runner\Release\research_os_flutter.exe"
+          $app = Start-Process -FilePath $exe -WorkingDirectory (Split-Path $exe) -PassThru
+          try {
+            Start-Sleep -Seconds 5
+            $app.Refresh()
+            if ($app.HasExited) { throw "Research OS desktop app exited during launch smoke test with code $($app.ExitCode)." }
+            Write-Host "RESEARCH_OS_DESKTOP_LAUNCH=PASS pid=$($app.Id)"
+          } finally {
+            $app.Refresh()
+            if (-not $app.HasExited) {
+              Stop-Process -Id $app.Id -Force -ErrorAction SilentlyContinue
+              Wait-Process -Id $app.Id -Timeout 10 -ErrorAction SilentlyContinue
+            }
+          }
+
+      - name: Stage Windows desktop build artifact
+        shell: pwsh
+        run: |
+          $artifactRoot = Join-Path $env:GITHUB_WORKSPACE 'artifacts\research-os-windows'
+          New-Item -ItemType Directory -Force $artifactRoot | Out-Null
+          $releaseRoot = Join-Path $env:RESEARCH_OS_FLUTTER_APP_ROOT 'build\windows\x64\runner\Release'
+          if (-not (Test-Path $releaseRoot -PathType Container)) { throw "Windows Release directory is missing." }
+          Copy-Item (Join-Path $releaseRoot '*') $artifactRoot -Recurse -Force
+          $exe = Join-Path $artifactRoot 'research_os_flutter.exe'
+          if (-not (Test-Path $exe -PathType Leaf)) { throw "Staged Research OS executable is missing." }
+          "RESEARCH_OS_WINDOWS_ARTIFACT_ROOT=$artifactRoot" | Out-File $env:GITHUB_ENV -Append -Encoding utf8
+
+      - name: Upload Windows desktop build
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: research-os-windows-desktop-${{ github.sha }}
+          path: artifacts/research-os-windows/
+          if-no-files-found: error
+          retention-days: 14
