@@ -370,7 +370,23 @@ class AgentOrchestrator:
                         step.status = "awaiting_permission"
                         continue
                     if not session_id or session_id != step.permission_session_id:
-                        raise PermissionError("permission grant is bound to a different or missing session")
+                        self.permission_store.revoke_grant(
+                            owner_id=run.owner_id,
+                            grant_id=step.permission_grant_id,
+                            actor_id=run.owner_id,
+                            reason="session binding changed before dispatch",
+                        )
+                        step.permission_grant_id = None
+                        step.permission_session_id = None
+                        step.status = "awaiting_permission"
+                        step.error = "permission grant is bound to a different session; request a new grant"
+                        self._record_event(
+                            run, "step.permission_grant_session_mismatch", step_id=step.step_id,
+                            detail={"attempt": step.attempt_count + 1},
+                        )
+                        self._refresh_run_status(run)
+                        self._persist()
+                        return self._payload(run)
 
                 dependencies = [self._step(run, dep) for dep in step.depends_on]
                 if any(dep.status in {"failed", "cancelled"} for dep in dependencies):
