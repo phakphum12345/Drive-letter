@@ -135,7 +135,7 @@ class DurableOrchestrationTests(unittest.TestCase):
             self.assertEqual(unchanged["status"], "reconciliation_required")
             self.assertEqual(unchanged["steps"][0]["status"], "reconciliation_required")
 
-    def test_duplicate_in_process_execute_is_rejected_while_dispatch_is_active(self) -> None:
+    def test_duplicate_in_process_execute_is_serialized_without_duplicate_dispatch(self) -> None:
         class BlockingRuntime:
             def __init__(self) -> None:
                 self.router = AgentRouter()
@@ -166,27 +166,29 @@ class DurableOrchestrationTests(unittest.TestCase):
                 "serialize duplicate dispatch",
                 [{"step_id": "research", "objective": "inspect safely", "requested_agent": "research"}],
             )
-            result: list[dict] = []
-            failure: list[BaseException] = []
+            results: list[dict] = []
+            errors: list[BaseException] = []
 
             def execute_once() -> None:
                 try:
-                    result.append(orchestrator.execute(created["run_id"]))
+                    results.append(orchestrator.execute(created["run_id"]))
                 except BaseException as exc:
-                    failure.append(exc)
+                    errors.append(exc)
 
-            worker = threading.Thread(target=execute_once)
-            worker.start()
+            first = threading.Thread(target=execute_once)
+            second = threading.Thread(target=execute_once)
+            first.start()
             self.assertTrue(runtime.entered.wait(timeout=5))
-            with self.assertRaisesRegex(ValueError, "already executing"):
-                orchestrator.execute(created["run_id"])
+            second.start()
             runtime.release.set()
-            worker.join(timeout=5)
+            first.join(timeout=5)
+            second.join(timeout=5)
 
-            self.assertFalse(worker.is_alive())
-            self.assertEqual(failure, [])
-            self.assertEqual(len(result), 1)
-            self.assertEqual(result[0]["status"], "completed")
+            self.assertFalse(first.is_alive())
+            self.assertFalse(second.is_alive())
+            self.assertEqual(errors, [])
+            self.assertEqual(len(results), 2)
+            self.assertTrue(all(item["status"] == "completed" for item in results))
             self.assertEqual(runtime.calls, 1)
 
     def test_dispatch_crash_window_is_persisted_before_runtime_submit(self) -> None:
