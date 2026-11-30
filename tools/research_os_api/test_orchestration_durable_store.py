@@ -142,6 +142,47 @@ class DurableOrchestrationStoreTests(unittest.TestCase):
         audit = self.durable.list_claim_audit("owner-a", "run-a")
         self.assertEqual("claim.expired_ambiguous", audit[-1]["event_type"])
 
+    def test_claim_acquisition_rolls_back_if_audit_append_fails(self):
+        original = self.durable._audit_claim
+
+        def fail_audit(*args, **kwargs):
+            raise RuntimeError("simulated audit storage failure")
+
+        self.durable._audit_claim = fail_audit
+        try:
+            with self.assertRaisesRegex(RuntimeError, "audit storage failure"):
+                self.durable.acquire_claim("owner-a", "run-a", "worker-one")
+        finally:
+            self.durable._audit_claim = original
+
+        with self.store._reader() as db:
+            row = self.store._execute(
+                db,
+                """SELECT fencing_token,claim_owner,claim_token_hash
+                   FROM research_os_orchestration_runs WHERE owner_id=? AND run_id=?""",
+                ("owner-a", "run-a"),
+            ).fetchone()
+        self.assertEqual(0, row["fencing_token"])
+        self.assertIsNone(row["claim_owner"])
+        self.assertIsNone(row["claim_token_hash"])
+        self.assertEqual([], self.durable.list_claim_audit("owner-a", "run-a"))
+
+    def test_claim_with_missing_expiry_fails_closed(self):
+        claim = self.durable.acquire_claim("owner-a", "run-a", "worker-one")
+        self.assertIsNotNone(claim)
+        with self.store._transaction() as db:
+            self.store._execute(
+                db,
+                """UPDATE research_os_orchestration_runs SET lease_expires_at_ms=NULL
+                   WHERE owner_id=? AND run_id=?""",
+                ("owner-a", "run-a"),
+            )
+        self.assertIsNone(self.durable.acquire_claim("owner-a", "run-a", "worker-two"))
+        self.assertEqual(
+            "reconciliation_required",
+            self.durable.get_run("owner-a", "run-a")["status"],
+        )
+
     def test_renewal_and_save_require_current_unexpired_claim(self):
         claim = self.durable.acquire_claim("owner-a", "run-a", "worker-one")
         renewed = self.durable.renew_claim(claim, ttl_seconds=45)
