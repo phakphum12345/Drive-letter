@@ -348,7 +348,17 @@ class OrchestrationPermissionStore:
             )
             if not exact:
                 raise PermissionError("permission_grant_binding_mismatch")
-            if row["state"] != "approved" or int(row["expires_at_ms"]) <= now:
+            if row["state"] == "approved" and int(row["expires_at_ms"]) <= now:
+                self.store._execute(
+                    db,
+                    """UPDATE research_os_orchestration_permission_grants
+                       SET state='expired' WHERE owner_id=? AND grant_id=?
+                         AND state='approved' AND expires_at_ms<=?""",
+                    (owner, grant_id, now),
+                )
+                self._audit(db, grant_id, owner, "grant.expired", None, now)
+                raise PermissionError("permission_grant_not_usable")
+            if row["state"] != "approved":
                 raise PermissionError("permission_grant_not_usable")
             result = self.store._execute(
                 db,
