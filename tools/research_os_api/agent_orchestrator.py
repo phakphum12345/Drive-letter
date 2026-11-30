@@ -406,6 +406,16 @@ class AgentOrchestrator:
             run = self._require(run_id, owner_id=owner_id)
             if run.status == "cancelled":
                 raise ValueError("orchestration run is cancelled")
+            if run.status == "reconciliation_required" or any(
+                step.status in (
+                    _RECONCILIATION_STEP_STATES
+                    | {"running", "queued", "blocked", "interrupted"}
+                )
+                for step in run.steps
+            ):
+                raise ValueError(
+                    "orchestration requires operator reconciliation before retry"
+                )
             candidates = [self._step(run, step_id)] if step_id else list(run.steps)
             retried = 0
             for step in candidates:
