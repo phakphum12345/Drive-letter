@@ -412,7 +412,7 @@ class AgentResearchOSHandler(ResearchOSHandler):
         if path.startswith(self._prefix + "/"):
             relative = path[len(self._prefix) + 1:].strip("/")
             parts = relative.split("/") if relative else []
-            if len(parts) != 2 or parts[1] not in {"execute", "confirm", "retry", "cancel"}:
+            if len(parts) != 2 or parts[1] not in {"execute", "confirm", "retry", "cancel", "reconcile"}:
                 self._send(HTTPStatus.NOT_FOUND, {"error": "not_found", "path": path})
                 return
             run_id, action = parts
@@ -433,6 +433,13 @@ class AgentResearchOSHandler(ResearchOSHandler):
                 elif action == "retry":
                     step_id = body.get("step_id")
                     run = ORCHESTRATOR.retry(run_id, step_id=str(step_id).strip() if step_id else None, owner_id=owner_id)
+                elif action == "reconcile":
+                    callback_id = str(body.get("callback_id") or "").strip()
+                    if not callback_id:
+                        raise ValueError("callback_id is required")
+                    run = ORCHESTRATOR.reconcile_executor_callback(
+                        run_id, callback_id, owner_id=owner_id
+                    )
                 else:
                     run = ORCHESTRATOR.cancel(run_id, owner_id=owner_id)
                 self._send(HTTPStatus.OK, {"run": run})
