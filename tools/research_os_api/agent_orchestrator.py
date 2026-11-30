@@ -517,12 +517,18 @@ class AgentOrchestrator:
 
             previous_status = run.status
             unresolved = False
+            acknowledgement_required = False
             for step in run.steps:
                 if step.status in _FINAL_STEP_STATES:
                     continue
 
                 acknowledgement = None
                 cancel_task = getattr(self.runtime, "cancel", None)
+                if step.task_id or step.status in {
+                    "awaiting_confirmation", "queued", "running", "blocked",
+                    "interrupted", "reconciliation_required",
+                }:
+                    acknowledgement_required = True
                 if step.task_id and callable(cancel_task):
                     try:
                         acknowledgement = cancel_task(step.task_id)
@@ -581,7 +587,7 @@ class AgentOrchestrator:
                 "run.cancellation_requested" if unresolved else "run.cancelled",
                 detail={
                     "from": previous_status,
-                    "executor_acknowledged": not unresolved,
+                    "executor_acknowledged": acknowledgement_required and not unresolved,
                 },
             )
             self._persist()
