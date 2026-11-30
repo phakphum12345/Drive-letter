@@ -300,13 +300,13 @@ class AgentResearchOSHandler(ResearchOSHandler):
                 steps = body.get("steps")
                 if not isinstance(steps, list):
                     raise ValueError("steps must be an array")
+                if not all(isinstance(item, dict) for item in steps):
+                    raise ValueError("every step must be an object")
                 run = ORCHESTRATOR.create_run(
                     str(body.get("objective", "")),
-                    [dict(item) for item in steps if isinstance(item, dict)],
+                    [dict(item) for item in steps],
                     owner_id=owner_id,
                 )
-                if len(run["steps"]) != len(steps):
-                    raise ValueError("every step must be an object")
                 self._send(HTTPStatus.CREATED, {"run": run})
             except (TypeError, ValueError) as exc:
                 self._send(HTTPStatus.BAD_REQUEST, {"error": "bad_request", "detail": str(exc)})
