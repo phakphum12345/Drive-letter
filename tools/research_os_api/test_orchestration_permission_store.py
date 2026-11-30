@@ -185,6 +185,13 @@ class OrchestrationPermissionStoreTests(unittest.TestCase):
                 risk_class="side_effect",
                 request_payload={"objective": "write", "context": {"api_key": "do-not-store"}},
             )
+        with self.assertRaisesRegex(ValueError, "secret_like_field"):
+            self.permissions.request_grant(
+                owner_id="owner-a", principal_id="principal-a", session_id="session-a",
+                run_id="run-a", step_id="step-a", attempt=1,
+                executor_id="research_os.agent_task_queue", operation="agent_task.submit",
+                risk_class="side_effect", request_payload={"objective": "Bearer do-not-store"},
+            )
 
     def test_concurrent_identical_grant_requests_return_one_pending_grant(self):
         barrier = threading.Barrier(2)
