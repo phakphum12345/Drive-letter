@@ -162,15 +162,23 @@ class AgentTaskQueue:
         return self.execute(task_id)
 
     def execute(self, task_id: str) -> dict[str, Any]:
-        task = self._require(task_id)
-        if task.requires_confirmation and not task.confirmed:
-            task.status = "awaiting_confirmation"
-            task.updated_at = time.time()
+        with self._lock:
+            task = self._require(task_id)
+            if task.status == "cancelled":
+                return self._task_payload(task)
+            if task.requires_confirmation and not task.confirmed:
+                task.status = "awaiting_confirmation"
+                task.updated_at = time.time()
+                waiting = True
+            else:
+                task.status = "running"
+                task.updated_at = time.time()
+                waiting = False
+            payload = self._task_payload(task)
+        if waiting:
             self._publish(task, "task.awaiting_confirmation")
-            return self._task_payload(task)
+            return payload
 
-        task.status = "running"
-        task.updated_at = time.time()
         self._publish(task, "task.started")
         try:
             shared = self.context_store.get(f"shared:{task.selected_agent}")
