@@ -797,12 +797,12 @@ class DurableOrchestrationStore:
                     terminal = run_payload.get("status") in _TERMINAL_RUN_STATES
                     if terminal or int(run["fencing_token"]) != int(intent["fencing_token"]):
                         applicability = "stale"
-                    elif intent["status"] not in {"dispatching", "accepted", "reconciliation_required"}:
-                        applicability = "conflict"
                     elif intent["status"] in {"completed", "failed"}:
                         applicability = (
                             "duplicate" if intent["status"] == fields["status"] else "conflict"
                         )
+                    elif intent["status"] not in {"dispatching", "accepted", "reconciliation_required"}:
+                        applicability = "conflict"
                     else:
                         applicability = "candidate"
             elif not authenticated:
