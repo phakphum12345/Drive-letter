@@ -290,6 +290,11 @@ class OrchestrationPermissionStore:
             attempt_number = int(attempt)
         except (TypeError, ValueError) as exc:
             raise ValueError("permission_grant_attempt_invalid") from exc
+        if not isinstance(request_payload, dict):
+            raise ValueError("permission_grant_request_must_be_object")
+        encoded_request = _canonical(request_payload)
+        if len(encoded_request.encode("utf-8")) > 65536:
+            raise ValueError("permission_grant_request_too_large")
         fingerprint = _fingerprint(self._request_identity(
             owner_id=owner, principal_id=str(principal_id), session_id=str(session_id),
             run_id=run, step_id=str(step_id), attempt=attempt_number,
@@ -298,10 +303,11 @@ class OrchestrationPermissionStore:
         ))
         with self.store._transaction() as db:
             now = self._db_now_ms(db)
+            lock = " FOR UPDATE" if self.store.backend == "postgres" else ""
             current = self.store._execute(
                 db,
                 """SELECT record_version,claim_owner,claim_token_hash,fencing_token,lease_expires_at_ms
-                   FROM research_os_orchestration_runs WHERE owner_id=? AND run_id=?""",
+                   FROM research_os_orchestration_runs WHERE owner_id=? AND run_id=?""" + lock,
                 (owner, run),
             ).fetchone()
             if (
