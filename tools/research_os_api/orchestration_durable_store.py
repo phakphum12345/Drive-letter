@@ -1,9 +1,9 @@
 """Transactional, owner-scoped orchestration records and fenced lifecycle claims.
 
 This layer deliberately reuses CloudLocalStore's SQLite/PostgreSQL connection,
-transaction, migration, and cloud fail-closed policy. It is not wired into the
-legacy JSON orchestrator until the compatibility and lifecycle integration
-tests are in place.
+transaction, migration, and cloud fail-closed policy. AgentOrchestrator can use
+it through an explicit database backend; the legacy JSON store remains separate
+and is never silently imported or dual-written.
 """
 from __future__ import annotations
 
