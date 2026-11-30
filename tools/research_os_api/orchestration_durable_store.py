@@ -93,6 +93,7 @@ class DurableOrchestrationStore:
                 idempotency_key TEXT NOT NULL,
                 request_fingerprint TEXT NOT NULL,
                 task_id TEXT,
+                status TEXT NOT NULL,
                 payload_fingerprint TEXT NOT NULL,
                 payload TEXT NOT NULL,
                 authentication_status TEXT NOT NULL,
@@ -919,11 +920,9 @@ class DurableOrchestrationStore:
             ):
                 raise ValueError("callback_step_attempt_is_not_current")
             callback_payload = json.loads(callback["payload"])
-            callback_status = str(callback_payload.get("status") or "").lower()
             # The signed envelope status is authoritative; payload fields are
             # only the bounded executor result snapshot.
-            envelope_status = str(callback["status"] if "status" in callback.keys() else "").lower()
-            del callback_status
+            envelope_status = str(callback["status"]).lower()
             step_status = {
                 "completed": "completed",
                 "failed": "failed",
@@ -978,7 +977,7 @@ class DurableOrchestrationStore:
             rows = self.store._execute(
                 db,
                 """SELECT executor_id,callback_id,owner_id,run_id,step_id,attempt,idempotency_key,
-                          request_fingerprint,task_id,payload_fingerprint,payload,
+                          request_fingerprint,task_id,status,payload_fingerprint,payload,
                           authentication_status,applicability,received_at_ms
                    FROM research_os_orchestration_callback_inbox
                    WHERE owner_id=? AND run_id=? ORDER BY received_at_ms,callback_id LIMIT ?""",
@@ -994,6 +993,7 @@ class DurableOrchestrationStore:
                 "idempotency_key": row["idempotency_key"],
                 "request_fingerprint": row["request_fingerprint"],
                 "task_id": row["task_id"],
+                "status": row["status"],
                 "payload_fingerprint": row["payload_fingerprint"],
                 "payload": json.loads(row["payload"]),
                 "authentication_status": row["authentication_status"],
