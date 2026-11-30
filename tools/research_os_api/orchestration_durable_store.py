@@ -818,10 +818,11 @@ class DurableOrchestrationStore:
                     "payload_fingerprint": payload_fingerprint,
                 }
 
+            lock = " FOR UPDATE" if self.store.backend == "postgres" else ""
             intent = self.store._execute(
                 db,
                 """SELECT * FROM research_os_orchestration_dispatch_intents
-                   WHERE owner_id=? AND run_id=? AND idempotency_key=?""",
+                   WHERE owner_id=? AND run_id=? AND idempotency_key=?""" + lock,
                 (fields["owner_id"], fields["run_id"], fields["idempotency_key"]),
             ).fetchone()
             applicability = "rejected"
@@ -859,19 +860,61 @@ class DurableOrchestrationStore:
             elif not authenticated:
                 applicability = "rejected"
 
-            self.store._execute(
+            inserted = self.store._execute(
                 db,
                 """INSERT INTO research_os_orchestration_callback_inbox
                    (inbox_id,executor_id,callback_id,owner_id,run_id,step_id,attempt,
                     idempotency_key,request_fingerprint,task_id,status,payload_fingerprint,payload,
                     authentication_status,applicability,received_at_ms)
-                   VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",
+                   VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
+                   ON CONFLICT(executor_id,callback_id) DO NOTHING""",
                 (str(uuid.uuid4()), fields["executor_id"], fields["callback_id"],
                  fields["owner_id"], fields["run_id"], fields["step_id"], attempt_number,
                  fields["idempotency_key"], fields["request_fingerprint"], task_id,
                  fields["status"], payload_fingerprint, encoded,
                  "verified" if authenticated else "rejected", applicability, now),
             )
+            if inserted.rowcount == 0:
+                raced = self.store._execute(
+                    db,
+                    """SELECT payload_fingerprint FROM research_os_orchestration_callback_inbox
+                       WHERE executor_id=? AND callback_id=?""",
+                    (fields["executor_id"], fields["callback_id"]),
+                ).fetchone()
+                if raced is not None and raced["payload_fingerprint"] == payload_fingerprint:
+                    return {
+                        "applicability": "duplicate",
+                        "callback_id": fields["callback_id"],
+                        "payload_fingerprint": payload_fingerprint,
+                    }
+                self.store._execute(
+                    db,
+                    """INSERT INTO research_os_orchestration_callback_conflicts
+                       (conflict_id,executor_id,callback_id,existing_fingerprint,
+                        conflicting_fingerprint,received_at_ms,detail)
+                       VALUES(?,?,?,?,?,?,?)""",
+                    (str(uuid.uuid4()), fields["executor_id"], fields["callback_id"],
+                     raced["payload_fingerprint"] if raced else "unknown",
+                     payload_fingerprint, now,
+                     self._canonical_json({"reason": "concurrent_callback_id_conflict"})),
+                )
+                self.store._execute(
+                    db,
+                    """UPDATE research_os_orchestration_dispatch_intents
+                       SET status='reconciliation_required',updated_at_ms=?
+                       WHERE owner_id=? AND run_id=? AND idempotency_key=?""",
+                    (now, fields["owner_id"], fields["run_id"], fields["idempotency_key"]),
+                )
+                self._audit_claim(
+                    db, fields["owner_id"], fields["run_id"], "callback.id_conflict",
+                    None, int(intent["fencing_token"]) if intent is not None else 0, now,
+                    {"callback_id": fields["callback_id"]},
+                )
+                return {
+                    "applicability": "conflict",
+                    "callback_id": fields["callback_id"],
+                    "payload_fingerprint": payload_fingerprint,
+                }
             if applicability == "conflict" and intent is not None:
                 self.store._execute(
                     db,
