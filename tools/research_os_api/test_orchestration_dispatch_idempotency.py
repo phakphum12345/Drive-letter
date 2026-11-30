@@ -132,6 +132,8 @@ class DurableDispatchIntentTests(unittest.TestCase):
     def test_dispatch_request_and_result_reject_secret_like_fields(self):
         with self.assertRaisesRegex(ValueError, "secret_like_field"):
             self._prepare(request={"objective": "work", "context": {"api_key": "must-not-persist"}})
+        with self.assertRaisesRegex(ValueError, "secret_like_field"):
+            self._prepare(request={"objective": "Bearer do-not-persist"})
         intent = self._prepare()
         self.durable.transition_dispatch(
             self.claim, intent["idempotency_key"],
