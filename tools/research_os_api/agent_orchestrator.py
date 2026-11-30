@@ -638,8 +638,8 @@ class AgentOrchestrator:
                 normalized_owner, limit=limit or _MAX_HISTORY_LIMIT
             )
             runs = [self._from_payload(item) for item in stored]
-            for item in runs:
-                self._runs[item.run_id] = item
+            # Database reads are request-local snapshots; never replace a
+            # mutating lifecycle's in-memory object from a concurrent GET.
         else:
             runs = sorted(
                 self._runs.values(), key=lambda item: item.created_at, reverse=True
@@ -782,8 +782,9 @@ class AgentOrchestrator:
     def _persist(self) -> None:
         if self.durable_store is not None:
             claims = getattr(self._claim_context, "claims", {})
+            active_runs = getattr(self._claim_context, "runs", {})
             for run_id, claim in list(claims.items()):
-                run = self._runs.get(run_id)
+                run = active_runs.get(run_id)
                 if run is None:
                     continue
                 renewed = self.durable_store.renew_claim(claim, ttl_seconds=300)
@@ -845,9 +846,17 @@ class AgentOrchestrator:
             if not normalized_owner:
                 raise ValueError(f"unknown orchestration run: {run_id}")
             payload = self.durable_store.get_run(normalized_owner, run_id)
-            if payload is None:
+            if payload is None or payload.get("owner_id") != normalized_owner:
                 raise ValueError(f"unknown orchestration run: {run_id}")
-            self._runs[run_id] = self._from_payload(payload)
+            run = self._from_payload(payload)
+            claims = getattr(self._claim_context, "claims", {})
+            if run_id in claims:
+                active_runs = getattr(self._claim_context, "runs", None)
+                if active_runs is None:
+                    active_runs = {}
+                    self._claim_context.runs = active_runs
+                active_runs[run_id] = run
+            return run
         try:
             run = self._runs[run_id]
         except KeyError as exc:
@@ -910,6 +919,10 @@ class AgentOrchestrator:
         if claims is None:
             claims = {}
             self._claim_context.claims = claims
+        active_runs = getattr(self._claim_context, "runs", None)
+        if active_runs is None:
+            active_runs = {}
+            self._claim_context.runs = active_runs
         if run_id in claims:
             yield
             return
@@ -933,6 +946,7 @@ class AgentOrchestrator:
             yield
         finally:
             claims.pop(run_id, None)
+            active_runs.pop(run_id, None)
             self.durable_store.release_claim(claim)
 
     @staticmethod
