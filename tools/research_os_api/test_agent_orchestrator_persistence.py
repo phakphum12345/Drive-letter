@@ -9,7 +9,7 @@ from pathlib import Path
 
 from agent_orchestrator import AgentOrchestrator
 from agent_platform import AgentRouter
-from agent_runtime import AgentTaskQueue, SharedContextStore
+from agent_runtime import AgentTaskQueue, RuntimeTask, SharedContextStore
 
 
 class ControlledRuntime:
@@ -852,6 +852,118 @@ class DurableOrchestrationTests(unittest.TestCase):
             event_types = [event["event_type"] for event in result["events"]]
             self.assertIn("step.cancellation_unconfirmed", event_types)
             self.assertIn("step.stale_executor_result_ignored", event_types)
+
+
+    def test_executor_cancellation_acknowledgement_is_task_bound(self) -> None:
+        class AcknowledgingRuntime:
+            def __init__(self) -> None:
+                self.router = AgentRouter()
+                self.cancelled: list[str] = []
+
+            def submit(self, objective, requested_agent=None, context=None, confirmed=False):
+                return {
+                    "task_id": "awaiting-confirmation-task",
+                    "status": "awaiting_confirmation",
+                    "result": None,
+                    "error": None,
+                }
+
+            def cancel(self, task_id):
+                self.cancelled.append(task_id)
+                return {
+                    "task_id": task_id,
+                    "acknowledged": True,
+                    "status": "cancelled",
+                    "reason": "cancelled_before_execution",
+                }
+
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            runtime = AcknowledgingRuntime()
+            orchestrator = AgentOrchestrator(
+                runtime=runtime, storage_path=root / "agents" / "orchestrations.json"
+            )
+            created = orchestrator.create_run(
+                "cancel pending confirmation",
+                [{"step_id": "pending", "objective": "await confirmation"}],
+            )
+            waiting = orchestrator.execute(created["run_id"])
+            self.assertEqual(waiting["steps"][0]["status"], "awaiting_confirmation")
+
+            cancelled = orchestrator.cancel(created["run_id"])
+            self.assertEqual(runtime.cancelled, ["awaiting-confirmation-task"])
+            self.assertEqual(cancelled["status"], "cancelled")
+            self.assertEqual(cancelled["steps"][0]["status"], "cancelled")
+            self.assertIsNone(cancelled["steps"][0]["error"])
+            event = next(
+                item for item in cancelled["events"]
+                if item["event_type"] == "step.cancelled"
+            )
+            self.assertTrue(event["detail"]["executor_acknowledged"])
+
+    def test_mismatched_executor_cancellation_ack_requires_reconciliation(self) -> None:
+        class MismatchedAcknowledgementRuntime:
+            def __init__(self) -> None:
+                self.router = AgentRouter()
+
+            def submit(self, objective, requested_agent=None, context=None, confirmed=False):
+                return {
+                    "task_id": "expected-task",
+                    "status": "awaiting_confirmation",
+                    "result": None,
+                    "error": None,
+                }
+
+            def cancel(self, task_id):
+                return {
+                    "task_id": "different-task",
+                    "acknowledged": True,
+                    "status": "cancelled",
+                    "reason": "untrusted_ack",
+                }
+
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            orchestrator = AgentOrchestrator(
+                runtime=MismatchedAcknowledgementRuntime(),
+                storage_path=root / "agents" / "orchestrations.json",
+            )
+            created = orchestrator.create_run(
+                "reject mismatched cancellation acknowledgement",
+                [{"step_id": "pending", "objective": "await confirmation"}],
+            )
+            orchestrator.execute(created["run_id"])
+            result = orchestrator.cancel(created["run_id"])
+            self.assertEqual(result["status"], "reconciliation_required")
+            self.assertEqual(result["steps"][0]["status"], "reconciliation_required")
+            self.assertIn("no matching executor acknowledgement", result["steps"][0]["error"])
+
+    def test_runtime_cancel_acknowledges_only_pre_execution_tasks(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            runtime = AgentTaskQueue(context_store=SharedContextStore(directory))
+            pending = RuntimeTask(
+                task_id="pending-runtime-task",
+                objective="pending",
+                requested_agent=None,
+                context={},
+                status="awaiting_confirmation",
+            )
+            running = RuntimeTask(
+                task_id="running-runtime-task",
+                objective="running",
+                requested_agent=None,
+                context={},
+                status="running",
+            )
+            runtime._tasks[pending.task_id] = pending
+            runtime._tasks[running.task_id] = running
+
+            acknowledged = runtime.cancel(pending.task_id)
+            rejected = runtime.cancel(running.task_id)
+            self.assertTrue(acknowledged["acknowledged"])
+            self.assertEqual(acknowledged["status"], "cancelled")
+            self.assertFalse(rejected["acknowledged"])
+            self.assertEqual(rejected["status"], "running")
 
 
 if __name__ == "__main__":
