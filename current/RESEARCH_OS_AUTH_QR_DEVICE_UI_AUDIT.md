@@ -1,5 +1,8 @@
 # Research OS Authentication, QR, Device and UI Audit
 
+> **Historical snapshot:** This audit is dated 2026-10-19 and preserves its original findings. On the current reviewed main baseline, `apps/research_os_flutter/lib/src/ui/enterprise_navigation.dart` contains 19 registered destinations (indices 0–18), and `apps/research_os_flutter/test/desktop_shell_test.dart` traverses the registry at both 1440×1000 and 390×844. The historical count of 18 below is not the current registry count. Current completion and release status is tracked in [Research OS Completion Ledger](../docs/RESEARCH_OS_COMPLETION_LEDGER.md).
+
+
 **Audit date:** 2026-10-19  
 **Working branch:** `fix/qr-device-ui-flow-audit`  
 **Status:** In progress; do not treat this report as release approval.
