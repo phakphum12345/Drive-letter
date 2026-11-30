@@ -55,12 +55,16 @@ class DurableDispatchIntentTests(unittest.TestCase):
         self.env.stop()
         self.temp.cleanup()
 
-    def _prepare(self, *, key="idem-a", request=None):
+    def _prepare(self, *, key=None, request=None):
+        expected_key = self.durable.derive_dispatch_idempotency_key(
+            owner_id="owner-a", run_id="run-a", step_id="step-a", attempt=1,
+            executor_id="research-os-test-executor", operation="agent_task.submit",
+        )
         return self.durable.prepare_dispatch(
             self.claim,
             step_id="step-a",
             attempt=1,
-            idempotency_key=key,
+            idempotency_key=key or expected_key,
             executor_id="research-os-test-executor",
             operation="agent_task.submit",
             request_payload=request or {"objective": "perform one operation"},
@@ -103,7 +107,7 @@ class DurableDispatchIntentTests(unittest.TestCase):
     def test_dispatch_request_and_result_reject_secret_like_fields(self):
         with self.assertRaisesRegex(ValueError, "secret_like_field"):
             self._prepare(request={"objective": "work", "context": {"api_key": "must-not-persist"}})
-        intent = self._prepare(key="idem-safe-result")
+        intent = self._prepare()
         self.durable.transition_dispatch(
             self.claim, intent["idempotency_key"],
             expected_status="prepared", status="dispatching",
@@ -122,7 +126,7 @@ class DurableDispatchIntentTests(unittest.TestCase):
 
     def test_same_key_cannot_be_reused_for_another_attempt(self):
         self._prepare()
-        with self.assertRaisesRegex(ValueError, "dispatch_idempotency_conflict"):
+        with self.assertRaisesRegex(ValueError, "dispatch_idempotency_key_mismatch"):
             self.durable.prepare_dispatch(
                 self.claim,
                 step_id="step-a",
