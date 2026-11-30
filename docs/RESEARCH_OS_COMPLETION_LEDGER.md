@@ -142,3 +142,16 @@ The separate `research-os-windows-artifact.yml` workflow produces a Flutter-only
 The Phase-E Windows installer E2E is stronger than the five-second standalone artifact smoke test: it validates package hashes/provenance, installs the package, starts both Windows services, verifies Friend and API health (including `ui=true`), checks Friend memory persistence across service reinstall, verifies API PID/health stability, launches the Research OS EXE for five seconds, and uninstalls while checking services and ports are removed.
 
 **Still not proven by that E2E:** an authenticated user login, real UI rendering/interaction on a clean machine, all navigation destinations in the installed EXE, API-backed product actions, live provider operation, iPhone/browser/VS Code journeys, or local service health on the user's own PC. The installed-app acceptance gate therefore remains open, but the unified installer does package the runtime dependencies required by its documented architecture.
+
+
+### CI refresh — 2026-11-30
+
+The follow-up WP-02 changes are now exercised by the exact-head API Spine workflow on `49c5a0f45469d43629c3ebf54cd4ef9fa10305a6`:
+
+- Full Python API and OTP contract tests: PASS.
+- Package Control Chromium E2E: PASS.
+- Owner Special Flutter analyze/tests: PASS.
+- Windows dynamic endpoint launcher syntax: PASS.
+- Dedicated durable orchestration SQLite + PostgreSQL concurrency/fencing tests: PASS.
+
+At the latest status refresh, 15 of 21 PR workflows had completed successfully, 0 had failed, and 6 remained pending/in progress. WP-02 therefore remains **CI PARTIALLY COMPLETE — FULL REQUIRED CHECK SET PENDING**. The source-audit fixes are not yet merged or accepted.
