@@ -134,6 +134,45 @@ class DurableOrchestrationStoreTests(unittest.TestCase):
         )
         self.assertTrue(self.durable.release_claim(claim))
 
+    def test_partial_claim_metadata_fails_closed_and_is_audited(self):
+        with self.store._transaction() as db:
+            self.store._execute(
+                db,
+                """UPDATE research_os_orchestration_runs
+                   SET claim_owner=?,claim_token_hash=NULL,lease_expires_at_ms=NULL
+                   WHERE owner_id=? AND run_id=?""",
+                ("orphaned-worker", "owner-a", "run-a"),
+            )
+
+        self.assertIsNone(
+            self.durable.acquire_claim("owner-a", "run-a", "replacement-worker")
+        )
+        recovered = self.durable.get_run("owner-a", "run-a")
+        self.assertEqual("reconciliation_required", recovered["status"])
+        self.assertEqual(
+            "reconciliation_required", recovered["steps"][0]["status"]
+        )
+        self.assertIn(
+            "run.claim_corrupt_reconciliation_required",
+            [event["event_type"] for event in recovered["events"]],
+        )
+        with self.store._reader() as db:
+            row = self.store._execute(
+                db,
+                """SELECT claim_owner,claim_token_hash,lease_expires_at_ms
+                   FROM research_os_orchestration_runs
+                   WHERE owner_id=? AND run_id=?""",
+                ("owner-a", "run-a"),
+            ).fetchone()
+        self.assertIsNone(row["claim_owner"])
+        self.assertIsNone(row["claim_token_hash"])
+        self.assertIsNone(row["lease_expires_at_ms"])
+        audit = self.durable.list_claim_audit("owner-a", "run-a")
+        self.assertIn(
+            "claim.corrupt_reconciliation_required",
+            [item["event_type"] for item in audit],
+        )
+
     def test_claim_credential_is_not_persisted_and_owner_scope_is_enforced(self):
         claim = self.durable.acquire_claim("owner-a", "run-a", "worker-one")
         self.assertIsNotNone(claim)
