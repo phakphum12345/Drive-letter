@@ -758,5 +758,56 @@ class DurableOrchestrationTests(unittest.TestCase):
             self.assertEqual(orchestrator.get(created["run_id"])["status"], "completed")
 
 
+    def test_restart_after_retry_dispatch_exception_requires_reconciliation(self) -> None:
+        class RetryCrashRuntime:
+            def __init__(self) -> None:
+                self.router = AgentRouter()
+                self.calls = 0
+
+            def submit(self, objective, requested_agent=None, context=None, confirmed=False):
+                self.calls += 1
+                if self.calls == 1:
+                    return {
+                        "task_id": "known-failure",
+                        "status": "failed",
+                        "result": None,
+                        "error": "known failure before retry",
+                    }
+                raise RuntimeError("ambiguous retry dispatch outcome")
+
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            state_path = root / "agents" / "orchestrations.json"
+            runtime = RetryCrashRuntime()
+            orchestrator = AgentOrchestrator(runtime=runtime, storage_path=state_path)
+            created = orchestrator.create_run(
+                "recover retry crash safely",
+                [{"step_id": "retry", "objective": "never duplicate retry", "max_attempts": 3}],
+            )
+            first = orchestrator.execute(created["run_id"])
+            self.assertEqual(first["status"], "failed")
+
+            with self.assertRaisesRegex(RuntimeError, "operator reconciliation"):
+                orchestrator.retry(created["run_id"], "retry")
+            self.assertEqual(runtime.calls, 2)
+            persisted = json.loads(state_path.read_text(encoding="utf-8"))
+            self.assertEqual(
+                persisted["runs"][0]["steps"][0]["status"], "reconciliation_required"
+            )
+
+            restarted_runtime = RetryCrashRuntime()
+            restarted = AgentOrchestrator(
+                runtime=restarted_runtime, storage_path=state_path
+            )
+            recovered = restarted.get(created["run_id"])
+            self.assertEqual(recovered["status"], "reconciliation_required")
+            self.assertEqual(
+                recovered["steps"][0]["status"], "reconciliation_required"
+            )
+            with self.assertRaisesRegex(ValueError, "operator reconciliation"):
+                restarted.retry(created["run_id"], "retry")
+            self.assertEqual(restarted_runtime.calls, 0)
+
+
 if __name__ == "__main__":
     unittest.main()
