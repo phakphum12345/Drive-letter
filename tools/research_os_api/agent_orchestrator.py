@@ -147,6 +147,8 @@ class AgentOrchestrator:
         objective = objective.strip()
         if not objective:
             raise ValueError("objective is required")
+        if _contains_sensitive_fields(objective):
+            raise ValueError("objective contains credential-like values")
         if not steps:
             raise ValueError("at least one delegated step is required")
 
@@ -167,10 +169,13 @@ class AgentOrchestrator:
                 raise ValueError(f"context for {step_id} must be an object")
             if _contains_sensitive_fields(raw_context):
                 raise ValueError(f"context for {step_id} contains secret-like fields")
+            step_objective = str(item.get("objective") or "").strip()
+            if _contains_sensitive_fields(step_objective):
+                raise ValueError(f"objective for {step_id} contains credential-like values")
             delegated.append(
                 DelegatedStep(
                     step_id=step_id,
-                    objective=str(item.get("objective") or "").strip(),
+                    objective=step_objective,
                     requested_agent=item.get("requested_agent"),
                     depends_on=tuple(item.get("depends_on") or ()),
                     context=dict(raw_context),
