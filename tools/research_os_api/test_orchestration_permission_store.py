@@ -206,6 +206,23 @@ class OrchestrationPermissionStoreTests(unittest.TestCase):
         expired = self.permissions.get_grant(owner_id="owner-a", grant_id=grant["grant_id"])
         self.assertEqual("expired", expired["state"])
 
+    def test_expired_grant_can_be_replaced_with_a_new_pending_grant(self):
+        first = self._request()
+        with self.store._transaction() as db:
+            self.store._execute(
+                db,
+                """UPDATE research_os_orchestration_permission_grants
+                   SET expires_at_ms=0 WHERE owner_id=? AND grant_id=?""",
+                ("owner-a", first["grant_id"]),
+            )
+        self.assertIsNone(self.permissions.decide_grant(
+            owner_id="owner-a", grant_id=first["grant_id"],
+            approver_id="approver-a", approved=True,
+        ))
+        second = self._request()
+        self.assertNotEqual(first["grant_id"], second["grant_id"])
+        self.assertEqual("pending", second["state"])
+
     def test_revoked_grant_cannot_be_consumed(self):
         grant = self._approve(self._request())
         self.assertTrue(self.permissions.revoke_grant(
