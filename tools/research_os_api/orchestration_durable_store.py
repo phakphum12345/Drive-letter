@@ -167,11 +167,64 @@ class DurableOrchestrationStore:
             if row is None:
                 return None
             now = self._db_now_ms(db)
-            active_claim = row["claim_token_hash"] is not None
             expires = row["lease_expires_at_ms"]
-            if active_claim and expires is not None and int(expires) > now:
-                return None
+            claim_state_present = any(
+                value is not None
+                for value in (
+                    row["claim_owner"],
+                    row["claim_token_hash"],
+                    expires,
+                )
+            )
+            claim_state_complete = (
+                bool(row["claim_owner"])
+                and bool(row["claim_token_hash"])
+                and expires is not None
+            )
             payload = self._decode(row)
+            if claim_state_present and not claim_state_complete:
+                # Claim metadata is an atomic tuple. A partially persisted or
+                # manually corrupted tuple must never be overwritten as if the
+                # run had no claim; its execution outcome is not trustworthy.
+                previous = payload.get("status")
+                payload["status"] = "reconciliation_required"
+                for step in payload.get("steps", []):
+                    if str(step.get("status") or "") not in {
+                        "completed", "failed", "cancelled"
+                    }:
+                        step["status"] = "reconciliation_required"
+                        step["error"] = "claim metadata is incomplete; operator reconciliation required"
+                payload.setdefault("events", []).append({
+                    "event_id": str(uuid.uuid4()),
+                    "event_type": "run.claim_corrupt_reconciliation_required",
+                    "timestamp": now / 1000,
+                    "run_status": "reconciliation_required",
+                    "step_id": None,
+                    "detail": {
+                        "previous_status": previous,
+                        "reason": "claim_metadata_tuple_incomplete",
+                    },
+                })
+                self.store._execute(
+                    db,
+                    """UPDATE research_os_orchestration_runs
+                       SET payload=?,record_version=record_version+1,claim_owner=NULL,
+                           claim_token_hash=NULL,lease_expires_at_ms=NULL,updated_at_ms=?
+                       WHERE owner_id=? AND run_id=?""",
+                    (
+                        json.dumps(payload, ensure_ascii=False, sort_keys=True, separators=(",", ":")),
+                        now, owner, run_id,
+                    ),
+                )
+                self._audit_claim(
+                    db, owner, run_id, "claim.corrupt_reconciliation_required",
+                    row["claim_owner"], int(row["fencing_token"]), now,
+                    {"action": "reconciliation_required"},
+                )
+                return None
+            active_claim = claim_state_complete
+            if active_claim and int(expires) > now:
+                return None
             if active_claim:
                 # A missing expiry is corrupt claim state; an expired lease is
                 # not proof that the old executor stopped.
