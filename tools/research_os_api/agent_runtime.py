@@ -155,9 +155,16 @@ class AgentTaskQueue:
         return self.execute(task.task_id)
 
     def confirm(self, task_id: str) -> dict[str, Any]:
-        task = self._require(task_id)
-        task.confirmed = True
-        task.updated_at = time.time()
+        with self._lock:
+            task = self._require(task_id)
+            if task.status == "cancelled":
+                raise ValueError("task is cancelled")
+            if task.status != "awaiting_confirmation":
+                if task.status == "completed":
+                    return self._task_payload(task)
+                raise ValueError("task is not awaiting confirmation")
+            task.confirmed = True
+            task.updated_at = time.time()
         self._publish(task, "task.confirmed")
         return self.execute(task_id)
 
