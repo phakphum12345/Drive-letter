@@ -606,7 +606,10 @@ class AgentOrchestrator:
         self._persist()
         return self._payload(run)
 
-    def confirm(self, run_id: str, *, owner_id: str | None = None) -> dict[str, Any]:
+    def confirm(
+        self, run_id: str, *, owner_id: str | None = None,
+        session_id: str | None = None,
+    ) -> dict[str, Any]:
         # Keep validation, confirmation, persistence and any subsequent dispatch
         # in the same lifecycle critical section. Duplicate requests serialize.
         with self._execution_lock:
@@ -619,6 +622,23 @@ class AgentOrchestrator:
                         "orchestration requires operator reconciliation before confirmation"
                     )
                 waiting = [step for step in run.steps if step.status == "awaiting_confirmation"]
+                if self.require_permission_grants:
+                    for step in waiting:
+                        grant = (
+                            self.permission_store.get_grant(
+                                owner_id=run.owner_id, grant_id=step.permission_grant_id
+                            )
+                            if step.permission_grant_id else None
+                        )
+                        if (
+                            grant is None
+                            or grant["state"] != "consumed"
+                            or not session_id
+                            or session_id != step.permission_session_id
+                        ):
+                            raise PermissionError(
+                                "confirmation requires the consumed grant and original owner session"
+                            )
                 if not waiting:
                     if run.status == "completed":
                         return self._payload(run)
