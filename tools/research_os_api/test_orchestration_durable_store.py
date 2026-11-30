@@ -113,7 +113,7 @@ class DurableOrchestrationStoreTests(unittest.TestCase):
         self.assertEqual("completed", self.durable.get_run("owner-a", "run-a")["status"])
         audit = self.durable.list_claim_audit("owner-a", "run-a")
         self.assertCountEqual(
-            ["claim.acquired", "claim.acquired", "claim.released"],
+            ["claim.acquired", "claim.expired_reclaimed", "claim.acquired", "claim.released"],
             [item["event_type"] for item in audit],
         )
         self.assertNotIn(first["claim_token"], str(audit))
