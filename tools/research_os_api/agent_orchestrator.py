@@ -37,6 +37,8 @@ class DelegatedStep:
     error: str | None = None
     attempt_count: int = 0
     max_attempts: int = _DEFAULT_MAX_ATTEMPTS
+    permission_grant_id: str | None = None
+    permission_session_id: str | None = None
 
 
 @dataclass
@@ -70,6 +72,7 @@ class AgentOrchestrator:
         router: AgentRouter | None = None,
         storage_path: str | Path | None = None,
         durable_store: Any | None = None,
+        permission_store: Any | None = None,
         claimant_id: str | None = None,
         load_existing: bool = True,
     ) -> None:
@@ -79,6 +82,9 @@ class AgentOrchestrator:
         self._execution_lock = threading.RLock()
         self._active_runs: set[str] = set()
         self.durable_store = durable_store
+        self.permission_store = permission_store
+        if self.permission_store is not None and self.durable_store is None:
+            raise ValueError("permission grants require durable database orchestration")
         self._claimant_id = claimant_id or f"pid-{os.getpid()}-{uuid.uuid4().hex}"
         self._claim_context = threading.local()
         self.storage_path = self._resolve_storage_path(storage_path)
