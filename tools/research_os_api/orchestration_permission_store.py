@@ -20,6 +20,25 @@ def _fingerprint(value: dict[str, Any]) -> str:
     return hashlib.sha256(_canonical(value).encode("utf-8")).hexdigest()
 
 
+_SENSITIVE_FIELD_MARKERS = (
+    "secret", "password", "api_key", "access_token", "refresh_token",
+    "authorization", "credential", "private_key", "cookie",
+)
+
+
+def _contains_sensitive_fields(value: Any) -> bool:
+    if isinstance(value, dict):
+        for key, item in value.items():
+            normalized = str(key).strip().casefold().replace("-", "_")
+            if any(marker in normalized for marker in _SENSITIVE_FIELD_MARKERS):
+                return True
+            if _contains_sensitive_fields(item):
+                return True
+    elif isinstance(value, (list, tuple)):
+        return any(_contains_sensitive_fields(item) for item in value)
+    return False
+
+
 class OrchestrationPermissionStore:
     """Transactional grant lifecycle; callers must supply server-authenticated identities."""
 
@@ -298,6 +317,8 @@ class OrchestrationPermissionStore:
             raise ValueError("permission_grant_attempt_invalid") from exc
         if not isinstance(request_payload, dict):
             raise ValueError("permission_grant_request_must_be_object")
+        if _contains_sensitive_fields(request_payload):
+            raise ValueError("permission_grant_request_contains_secret_like_field")
         encoded_request = _canonical(request_payload)
         if len(encoded_request.encode("utf-8")) > 65536:
             raise ValueError("permission_grant_request_too_large")
