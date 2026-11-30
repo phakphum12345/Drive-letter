@@ -189,6 +189,23 @@ class OrchestrationPermissionStoreTests(unittest.TestCase):
         with self.assertRaisesRegex(PermissionError, "binding_mismatch"):
             self._consume(grant, payload={"objective": "different write"})
 
+    def test_database_time_expiry_marks_pending_grant_expired(self):
+        grant = self._request()
+        with self.store._transaction() as db:
+            self.store._execute(
+                db,
+                """UPDATE research_os_orchestration_permission_grants
+                   SET expires_at_ms=0 WHERE owner_id=? AND grant_id=?""",
+                ("owner-a", grant["grant_id"]),
+            )
+        decided = self.permissions.decide_grant(
+            owner_id="owner-a", grant_id=grant["grant_id"],
+            approver_id="approver-a", approved=True,
+        )
+        self.assertIsNone(decided)
+        expired = self.permissions.get_grant(owner_id="owner-a", grant_id=grant["grant_id"])
+        self.assertEqual("expired", expired["state"])
+
     def test_revoked_grant_cannot_be_consumed(self):
         grant = self._approve(self._request())
         self.assertTrue(self.permissions.revoke_grant(
