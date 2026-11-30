@@ -551,5 +551,199 @@ class DurableOrchestrationTests(unittest.TestCase):
             self.assertEqual(runtime.confirm_calls, 1)
 
 
+    def test_retry_vs_retry_dispatches_only_one_retry_attempt(self) -> None:
+        class BlockingRetryRuntime:
+            def __init__(self) -> None:
+                self.router = AgentRouter()
+                self.calls = 0
+                self.retry_entered = threading.Event()
+                self.release_retry = threading.Event()
+
+            def submit(self, objective, requested_agent=None, context=None, confirmed=False):
+                self.calls += 1
+                if self.calls == 1:
+                    return {
+                        "task_id": "first-failure",
+                        "status": "failed",
+                        "result": None,
+                        "error": "known failure",
+                    }
+                self.retry_entered.set()
+                if not self.release_retry.wait(timeout=5):
+                    raise RuntimeError("retry test timed out")
+                return {
+                    "task_id": "single-retry",
+                    "status": "completed",
+                    "result": {"ok": True},
+                    "error": None,
+                }
+
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            runtime = BlockingRetryRuntime()
+            orchestrator = AgentOrchestrator(
+                runtime=runtime, storage_path=root / "agents" / "orchestrations.json"
+            )
+            created = orchestrator.create_run(
+                "serialize retry requests",
+                [{"step_id": "retry", "objective": "retry once", "max_attempts": 3}],
+            )
+            orchestrator.execute(created["run_id"])
+            results: list[dict] = []
+            errors: list[BaseException] = []
+
+            def retry_once() -> None:
+                try:
+                    results.append(orchestrator.retry(created["run_id"], "retry"))
+                except BaseException as exc:
+                    errors.append(exc)
+
+            first = threading.Thread(target=retry_once)
+            second = threading.Thread(target=retry_once)
+            first.start()
+            self.assertTrue(runtime.retry_entered.wait(timeout=5))
+            second.start()
+            runtime.release_retry.set()
+            first.join(timeout=5)
+            second.join(timeout=5)
+
+            self.assertFalse(first.is_alive())
+            self.assertFalse(second.is_alive())
+            self.assertEqual(runtime.calls, 2)
+            self.assertEqual(len(results), 1)
+            self.assertEqual(len(errors), 1)
+            self.assertIsInstance(errors[0], ValueError)
+            self.assertEqual(orchestrator.get(created["run_id"])["status"], "completed")
+
+    def test_retry_vs_execute_keeps_retry_reset_and_dispatch_atomic(self) -> None:
+        class BlockingRetryRuntime:
+            def __init__(self) -> None:
+                self.router = AgentRouter()
+                self.calls = 0
+                self.retry_entered = threading.Event()
+                self.release_retry = threading.Event()
+
+            def submit(self, objective, requested_agent=None, context=None, confirmed=False):
+                self.calls += 1
+                if self.calls == 1:
+                    return {
+                        "task_id": "first-failure",
+                        "status": "failed",
+                        "result": None,
+                        "error": "known failure",
+                    }
+                self.retry_entered.set()
+                if not self.release_retry.wait(timeout=5):
+                    raise RuntimeError("retry-vs-execute test timed out")
+                return {
+                    "task_id": "retry-success",
+                    "status": "completed",
+                    "result": {"ok": True},
+                    "error": None,
+                }
+
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            runtime = BlockingRetryRuntime()
+            orchestrator = AgentOrchestrator(
+                runtime=runtime, storage_path=root / "agents" / "orchestrations.json"
+            )
+            created = orchestrator.create_run(
+                "serialize retry and execute",
+                [{"step_id": "retry", "objective": "retry then execute", "max_attempts": 3}],
+            )
+            orchestrator.execute(created["run_id"])
+            retry_results: list[dict] = []
+            execute_results: list[dict] = []
+            errors: list[BaseException] = []
+
+            def retry_once() -> None:
+                try:
+                    retry_results.append(orchestrator.retry(created["run_id"], "retry"))
+                except BaseException as exc:
+                    errors.append(exc)
+
+            def execute_once() -> None:
+                try:
+                    execute_results.append(orchestrator.execute(created["run_id"]))
+                except BaseException as exc:
+                    errors.append(exc)
+
+            retry_worker = threading.Thread(target=retry_once)
+            retry_worker.start()
+            self.assertTrue(runtime.retry_entered.wait(timeout=5))
+            execute_worker = threading.Thread(target=execute_once)
+            execute_worker.start()
+            runtime.release_retry.set()
+            retry_worker.join(timeout=5)
+            execute_worker.join(timeout=5)
+
+            self.assertFalse(retry_worker.is_alive())
+            self.assertFalse(execute_worker.is_alive())
+            self.assertEqual(errors, [])
+            self.assertEqual(runtime.calls, 2)
+            self.assertEqual(retry_results[0]["status"], "completed")
+            self.assertEqual(execute_results[0]["status"], "completed")
+
+    def test_cancel_vs_execute_waits_for_known_submit_outcome(self) -> None:
+        class BlockingCompletionRuntime:
+            def __init__(self) -> None:
+                self.router = AgentRouter()
+                self.entered = threading.Event()
+                self.release = threading.Event()
+                self.calls = 0
+
+            def submit(self, objective, requested_agent=None, context=None, confirmed=False):
+                self.calls += 1
+                self.entered.set()
+                if not self.release.wait(timeout=5):
+                    raise RuntimeError("cancel-vs-execute test timed out")
+                return {
+                    "task_id": "completed-before-cancel",
+                    "status": "completed",
+                    "result": {"ok": True},
+                    "error": None,
+                }
+
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            runtime = BlockingCompletionRuntime()
+            orchestrator = AgentOrchestrator(
+                runtime=runtime, storage_path=root / "agents" / "orchestrations.json"
+            )
+            created = orchestrator.create_run(
+                "serialize cancel and execute",
+                [{"step_id": "work", "objective": "finish before cancel"}],
+            )
+            execution: list[dict] = []
+            cancel_errors: list[BaseException] = []
+
+            executor = threading.Thread(
+                target=lambda: execution.append(orchestrator.execute(created["run_id"]))
+            )
+            executor.start()
+            self.assertTrue(runtime.entered.wait(timeout=5))
+
+            def cancel_once() -> None:
+                try:
+                    orchestrator.cancel(created["run_id"])
+                except BaseException as exc:
+                    cancel_errors.append(exc)
+
+            canceller = threading.Thread(target=cancel_once)
+            canceller.start()
+            runtime.release.set()
+            executor.join(timeout=5)
+            canceller.join(timeout=5)
+
+            self.assertFalse(executor.is_alive())
+            self.assertFalse(canceller.is_alive())
+            self.assertEqual(runtime.calls, 1)
+            self.assertEqual(execution[0]["status"], "completed")
+            self.assertEqual(len(cancel_errors), 1)
+            self.assertIsInstance(cancel_errors[0], ValueError)
+            self.assertEqual(orchestrator.get(created["run_id"])["status"], "completed")
+
+
 if __name__ == "__main__":
     unittest.main()
