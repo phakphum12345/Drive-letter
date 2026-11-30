@@ -203,6 +203,41 @@ class AgentTaskQueue:
             self._publish(task, "task.failed", error=str(exc))
         return self._task_payload(task)
 
+    def cancel(self, task_id: str) -> dict[str, Any]:
+        """Return an explicit cancellation acknowledgement for a task.
+
+        This runtime can acknowledge cancellation only before execution starts.
+        Running or terminal work is never reported as cancelled by inference.
+        """
+        with self._lock:
+            task = self._require(task_id)
+            if task.status == "cancelled":
+                acknowledged = True
+                reason = "already_cancelled"
+            elif task.status in {"queued", "awaiting_confirmation"}:
+                task.status = "cancelled"
+                task.error = "cancelled before execution"
+                task.updated_at = time.time()
+                acknowledged = True
+                reason = "cancelled_before_execution"
+            else:
+                acknowledged = False
+                reason = "execution_already_started_or_terminal"
+            payload = self._task_payload(task)
+        self._publish(
+            task,
+            "task.cancelled" if acknowledged else "task.cancellation_unconfirmed",
+            cancellation_acknowledged=acknowledged,
+            reason=reason,
+        )
+        return {
+            "task_id": task_id,
+            "acknowledged": acknowledged,
+            "status": payload["status"],
+            "reason": reason,
+            "task": payload,
+        }
+
     def get(self, task_id: str) -> dict[str, Any]:
         return self._task_payload(self._require(task_id))
 
