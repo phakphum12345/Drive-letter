@@ -12,6 +12,22 @@ from orchestration_durable_store import DurableOrchestrationStore
 from orchestration_permission_store import OrchestrationPermissionStore
 
 
+class CountingRuntime:
+    def __init__(self):
+        from agent_platform import AgentRouter
+        self.router = AgentRouter()
+        self.calls = 0
+
+    def submit(self, objective, requested_agent=None, context=None, confirmed=False):
+        self.calls += 1
+        return {
+            "task_id": "permission-task-1",
+            "status": "completed",
+            "result": {"objective": objective, "confirmed": confirmed},
+            "error": None,
+        }
+
+
 class OrchestrationPermissionStoreTests(unittest.TestCase):
     def setUp(self):
         self.temp = tempfile.TemporaryDirectory()
@@ -72,6 +88,85 @@ class OrchestrationPermissionStoreTests(unittest.TestCase):
             request_payload=payload or {"objective": "write data"},
             dispatch_idempotency_key="ros-dispatch-v1-test",
         )
+
+    def test_durable_orchestrator_does_not_dispatch_until_exact_step_grant_is_approved(self):
+        from agent_orchestrator import AgentOrchestrator
+
+        runtime = CountingRuntime()
+        orchestrator = AgentOrchestrator(
+            runtime=runtime, durable_store=self.durable,
+            permission_store=self.permissions,
+        )
+        created = orchestrator.create_run(
+            "owner authorized dispatch",
+            [{"step_id": "step-a", "objective": "write data"}],
+            owner_id="owner-a",
+        )
+        waiting = orchestrator.execute(
+            created["run_id"], owner_id="owner-a", session_id="session-a"
+        )
+        self.assertEqual("awaiting_permission", waiting["status"])
+        self.assertEqual(0, runtime.calls)
+
+        grant = orchestrator.request_step_permission_grant(
+            created["run_id"], "step-a", owner_id="owner-a",
+            principal_id="owner-a", session_id="session-a",
+        )
+        self.assertEqual("pending", grant["state"])
+        still_waiting = orchestrator.execute(
+            created["run_id"], owner_id="owner-a", session_id="session-a"
+        )
+        self.assertEqual("awaiting_permission", still_waiting["status"])
+        self.assertEqual(0, runtime.calls)
+
+        decided = orchestrator.decide_step_permission_grant(
+            created["run_id"], grant["grant_id"], owner_id="owner-a",
+            approver_id="owner-a", approved=True, reason="owner approved exact step",
+        )
+        self.assertEqual("approved", decided["state"])
+        completed = orchestrator.execute(
+            created["run_id"], confirmed=True, owner_id="owner-a", session_id="session-a"
+        )
+        self.assertEqual("completed", completed["status"])
+        self.assertEqual(1, runtime.calls)
+        self.assertTrue(completed["steps"][0]["result"]["confirmed"])
+        events = self.permissions.list_audit(
+            owner_id="owner-a", grant_id=grant["grant_id"]
+        )
+        self.assertEqual(
+            ["grant.requested", "grant.approved", "grant.consumed"],
+            [event["event_type"] for event in events],
+        )
+
+    def test_session_mismatch_never_dispatches_and_requires_a_new_grant(self):
+        from agent_orchestrator import AgentOrchestrator
+
+        runtime = CountingRuntime()
+        orchestrator = AgentOrchestrator(
+            runtime=runtime, durable_store=self.durable,
+            permission_store=self.permissions,
+        )
+        created = orchestrator.create_run(
+            "session bound dispatch",
+            [{"step_id": "step-a", "objective": "write data"}],
+            owner_id="owner-a",
+        )
+        orchestrator.execute(created["run_id"], owner_id="owner-a", session_id="session-a")
+        grant = orchestrator.request_step_permission_grant(
+            created["run_id"], "step-a", owner_id="owner-a",
+            principal_id="owner-a", session_id="session-a",
+        )
+        orchestrator.decide_step_permission_grant(
+            created["run_id"], grant["grant_id"], owner_id="owner-a",
+            approver_id="owner-a", approved=True,
+        )
+        waiting = orchestrator.execute(
+            created["run_id"], owner_id="owner-a", session_id="different-session"
+        )
+        self.assertEqual("awaiting_permission", waiting["status"])
+        self.assertEqual(0, runtime.calls)
+        revoked = self.permissions.get_grant(owner_id="owner-a", grant_id=grant["grant_id"])
+        self.assertEqual("revoked", revoked["state"])
 
     def test_pending_grant_is_not_authority_and_approval_is_required(self):
         grant = self._request()
