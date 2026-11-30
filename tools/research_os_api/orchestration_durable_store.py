@@ -307,5 +307,5 @@ class DurableOrchestrationStore:
             } for row in rows]
 
     def close(self) -> None:
-        """The CloudLocalStore lifecycle is owned by the caller."""
-        return None
+        """Close the backing pool when the service owning this store shuts down."""
+        self.store.close()
