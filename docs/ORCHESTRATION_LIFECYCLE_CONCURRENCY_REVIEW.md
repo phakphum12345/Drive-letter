@@ -77,3 +77,32 @@ Do not infer per-step permissions from agent capability declarations, request-bo
 Do not mark this review closed based only on unit tests or documentation. Require exact-head CI, deterministic concurrency tests, cross-process tests against the intended durable store, and an approved staging lifecycle with independent principals.
 
 Overall release status remains **NOT_READY_FOR_PRODUCTION**. No production data, credentials, GitHub Secrets, Render settings, paid infrastructure, or running services were changed by this review.
+
+
+## WP-01 implementation update — 2026-11-30
+
+- Implementation branch: `security/orchestration-owner-isolation`.
+- Current implementation head at review update: `c58297f8cfc1eafa227c772fa8b85465493e3010`.
+- The complete in-process lifecycle path is now serialized by the orchestrator re-entrant lock: execute, confirm, retry and cancel hold the same critical section across validation, state mutation, persistence and executor interaction.
+- Confirmation now persists an in-flight state before calling the runtime. A missing task or confirmation exception transitions to `reconciliation_required`; the former automatic fallback `runtime.submit(..., confirmed=True)` is removed because it could duplicate an unknown external side effect.
+- Executor submit exceptions now persist `reconciliation_required` immediately. The operation is not made retryable merely because the API call failed.
+- Cancellation of a step with a task identifier or an active/uncertain state is recorded as `reconciliation_required` unless an executor cancellation acknowledgement contract exists. The current runtime has no cancellation API, so the orchestrator does not claim that external cancellation succeeded.
+- A late in-process submit completion cannot race with a cancel mutation because both operations are serialized. This is not a cross-process guarantee.
+- Deterministic event-based tests added for confirm-vs-confirm, cancel-vs-submit, duplicate confirmation after completion, and restart confirmation with an unavailable runtime task. Existing execute-vs-execute coverage remains.
+- Exact-head CI has not yet been confirmed for this revision. The test suite and remaining lifecycle race matrix must pass before WP-01 can be closed.
+
+### Revised finding disposition
+
+- CONC-001: **MITIGATED IN-PROCESS** — duplicate confirmation is serialized; no fallback re-submit occurs when task identity is unavailable. Cross-process protection remains WP-02.
+- CONC-002: **MITIGATED IN-PROCESS** — retry reset, persistence and dispatch share one critical section. Cross-process protection remains WP-02.
+- CONC-003: **MITIGATED FAIL-CLOSED IN-PROCESS** — cancel serializes with submit and never reports external cancellation without acknowledgement. Active/unknown operations require reconciliation.
+- CONC-004: **OPEN** — process-local lock is not a durable claim, lease or fencing mechanism.
+
+### Remaining WP-01 acceptance work
+
+- Add deterministic retry-vs-retry, retry-vs-execute, cancel-vs-execute and stale-completion tests.
+- Verify foreign-owner denial for execute, confirm, retry and cancel on both V1 and V2 HTTP surfaces.
+- Verify persistence/restart behavior after confirmation, retry and cancellation transitions.
+- Run focused and full API regressions, then verify all required checks on the exact final PR head.
+
+Overall release status remains **NOT_READY**.
