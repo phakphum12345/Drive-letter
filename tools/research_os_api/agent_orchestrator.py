@@ -198,8 +198,8 @@ class AgentOrchestrator:
             "objective": step.objective,
             "requested_agent": step.requested_agent,
             "context": context,
-            # Durable permission grants never trust a client "confirmed" flag.
-            "confirmed": False,
+            # The grant is the explicit owner authorization for this exact operation.
+            "confirmed": True,
         }
 
     def request_step_permission_grant(
@@ -406,7 +406,7 @@ class AgentOrchestrator:
                 attempt_number = step.attempt_count + 1
                 request_payload = self._permission_request_payload(run, step, attempt_number)
                 context = dict(request_payload["context"])
-                dispatch_confirmed = False if self.permission_store is not None else confirmed
+                dispatch_confirmed = True if self.permission_store is not None else confirmed
                 if self.permission_store is not None:
                     if not session_id or session_id != step.permission_session_id:
                         raise PermissionError("permission grant is bound to a different or missing session")
@@ -655,6 +655,7 @@ class AgentOrchestrator:
         step_id: str | None = None,
         *,
         owner_id: str | None = None,
+        session_id: str | None = None,
     ) -> dict[str, Any]:
         # Retry eligibility and reset are part of the same serialized lifecycle
         # transition as the following dispatch.
@@ -698,6 +699,8 @@ class AgentOrchestrator:
                     step.task_id = None
                     step.result = None
                     step.error = None
+                    step.permission_grant_id = None
+                    step.permission_session_id = None
                     retried += 1
                     self._record_event(
                         run,
@@ -716,7 +719,7 @@ class AgentOrchestrator:
                 run.status = "planned"
                 run.updated_at = time.time()
                 self._persist()
-                return self.execute(run_id, owner_id=owner_id)
+                return self.execute(run_id, owner_id=owner_id, session_id=session_id)
 
     def cancel(self, run_id: str, *, owner_id: str | None = None) -> dict[str, Any]:
         # Cancellation is successful only when the executor returns an explicit,
