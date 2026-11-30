@@ -376,6 +376,51 @@ class PostgresPermissionGrantConcurrencyTests(unittest.TestCase):
     def tearDown(self):
         self.store.close()
 
+    def test_postgres_revoke_racing_consumption_has_one_authority_winner(self):
+        barrier = threading.Barrier(2)
+
+        def consume():
+            connection = CloudLocalStore(database_url=self.database_url)
+            try:
+                permissions = OrchestrationPermissionStore(connection)
+                barrier.wait(timeout=10)
+                try:
+                    permissions.consume_grant(
+                        claim=self.claim,
+                        grant_id=self.grant["grant_id"],
+                        principal_id=self.owner_id,
+                        session_id="pg-session",
+                        step_id="step-a",
+                        attempt=1,
+                        executor_id="research_os.agent_task_queue",
+                        operation="agent_task.submit",
+                        request_payload=self.request_payload,
+                        dispatch_idempotency_key="ros-dispatch-v1-postgres-revoke-race",
+                    )
+                    return "consumed"
+                except PermissionError:
+                    return "rejected"
+            finally:
+                connection.close()
+
+        def revoke():
+            connection = CloudLocalStore(database_url=self.database_url)
+            try:
+                permissions = OrchestrationPermissionStore(connection)
+                barrier.wait(timeout=10)
+                return "revoked" if permissions.revoke_grant(
+                    owner_id=self.owner_id, grant_id=self.grant["grant_id"],
+                    actor_id=self.owner_id, reason="postgres race",
+                ) else "rejected"
+            finally:
+                connection.close()
+
+        with concurrent.futures.ThreadPoolExecutor(max_workers=2) as pool:
+            outcomes = list(pool.map(lambda fn: fn(), (consume, revoke)))
+        self.assertIn(outcomes.count("consumed") + outcomes.count("revoked"), (1, 2))
+        self.assertFalse("consumed" in outcomes and "revoked" in outcomes)
+        self.assertEqual(1, outcomes.count("rejected"))
+
     def test_postgres_concurrent_consumption_has_exactly_one_winner(self):
         barrier = threading.Barrier(2)
 
