@@ -90,3 +90,19 @@ A permission grant is not a general capability token. It cannot approve reposito
 ## 8. Exit criteria
 
 WP-04 is source-complete only after durable grant lifecycle, dispatch-time enforcement, race/revocation tests, exact-head CI, independent authorization/security review and post-merge verification pass.
+
+
+## 9. Current implementation snapshot — 2026-11-30
+
+The Draft WP-04 branch now also includes the first authenticated API/dispatch integration:
+
+- Database-mode API startup constructs both `DurableOrchestrationStore` and `OrchestrationPermissionStore` over the same CloudLocalStore.
+- The only currently classified operation is `research_os.agent_task_queue / agent_task.submit`, classified server-side as `side_effect`. Unknown risk classes are rejected; the client cannot request `read_only` to bypass a grant.
+- Owner-only endpoint `POST /v1/agents/orchestrations/{run_id}/steps/{step_id}/permission-grant` creates a pending grant bound to the verified session and exact next attempt.
+- Owner-only approve/deny/revoke endpoints decide the exact persisted grant; owner/principal/session values are derived from the verified session, never accepted from the request body.
+- Durable execution pauses at `awaiting_permission` until the exact grant is approved. Immediately before runtime invocation it consumes the one-time grant under the active WP-02 claim, bound to the same canonical request fingerprint and stable dispatch idempotency key.
+- Database-mode execution ignores the client `confirmed` flag; the explicit grant is the authority for the exact step operation. The runtime is only told `confirmed=True` after successful grant consumption.
+- Session mismatch revokes the old grant and returns the step to `awaiting_permission`; it does not dispatch.
+- API regression tests cover create → blocked execute → request grant → owner approve → execute → consumed audit.
+
+Remaining acceptance: the API route suite, PostgreSQL concurrent consumption/revocation tests, cross-process race tests and full exact-head CI must pass. The current operation allowlist is intentionally narrow; no other executor or capability is implicitly authorized.
