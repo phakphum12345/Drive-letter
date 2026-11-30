@@ -28,6 +28,25 @@ def _token_hash(token: str) -> str:
     return hashlib.sha256(token.encode("utf-8")).hexdigest()
 
 
+_SENSITIVE_FIELD_MARKERS = (
+    "secret", "password", "api_key", "access_token", "refresh_token",
+    "authorization", "credential", "private_key", "cookie",
+)
+
+
+def _contains_sensitive_fields(value: Any) -> bool:
+    if isinstance(value, dict):
+        for key, item in value.items():
+            normalized = str(key).strip().casefold().replace("-", "_")
+            if any(marker in normalized for marker in _SENSITIVE_FIELD_MARKERS):
+                return True
+            if _contains_sensitive_fields(item):
+                return True
+    elif isinstance(value, (list, tuple)):
+        return any(_contains_sensitive_fields(item) for item in value)
+    return False
+
+
 class DurableOrchestrationStore:
     """Canonical DB state with atomic claims, lease renewal and fencing."""
 
@@ -511,6 +530,8 @@ class DurableOrchestrationStore:
             raise ValueError("dispatch_attempt_invalid")
         if not isinstance(request_payload, dict):
             raise ValueError("dispatch_request_must_be_object")
+        if _contains_sensitive_fields(request_payload):
+            raise ValueError("dispatch_request_contains_secret_like_field")
         encoded_request = self._canonical_json(request_payload)
         if len(encoded_request.encode("utf-8")) > 65536:
             raise ValueError("dispatch_request_too_large")
@@ -609,6 +630,8 @@ class DurableOrchestrationStore:
             raise ValueError("dispatch_transition_invalid")
         if result is not None and not isinstance(result, dict):
             raise ValueError("dispatch_result_must_be_object")
+        if result is not None and _contains_sensitive_fields(result):
+            raise ValueError("dispatch_result_contains_secret_like_field")
         encoded_result = self._canonical_json(result) if result is not None else None
         if encoded_result is not None and len(encoded_result.encode("utf-8")) > 65536:
             raise ValueError("dispatch_result_too_large")
@@ -733,6 +756,8 @@ class DurableOrchestrationStore:
             raise ValueError("executor_callback_status_invalid")
         if not isinstance(payload, dict):
             raise ValueError("executor_callback_payload_invalid")
+        if _contains_sensitive_fields(payload):
+            raise ValueError("executor_callback_payload_contains_secret_like_field")
         encoded = self._canonical_json(payload)
         if len(encoded.encode("utf-8")) > 65536:
             raise ValueError("executor_callback_payload_too_large")
