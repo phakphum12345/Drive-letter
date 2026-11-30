@@ -152,14 +152,16 @@ class AgentServerTests(unittest.TestCase):
             self.assertEqual(status, 404)
             self.assertEqual(hidden["error"], "orchestration_not_found")
 
-        status, denied = self.request(
-            f"/v1/agents/orchestrations/{run_id}/execute",
-            method="POST",
-            body={},
-            session=self.other_session,
-        )
-        self.assertEqual(status, 404)
-        self.assertEqual(denied["error"], "orchestration_error")
+        for action in ("execute", "confirm", "retry", "cancel"):
+            status, denied = self.request(
+                f"/v1/agents/orchestrations/{run_id}/{action}",
+                method="POST",
+                body={"step_id": "private"},
+                session=self.other_session,
+            )
+            with self.subTest(foreign_owner_action=action):
+                self.assertEqual(status, 404)
+                self.assertEqual(denied["error"], "orchestration_error")
 
         status, owner_view = self.request(f"/v1/agents/orchestrations/{run_id}")
         self.assertEqual(status, 200)
