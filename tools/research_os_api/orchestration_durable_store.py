@@ -852,6 +852,124 @@ class DurableOrchestrationStore:
                 "payload_fingerprint": payload_fingerprint,
             }
 
+    def apply_executor_callback(
+        self, claim: dict[str, Any], callback_id: str
+    ) -> dict[str, Any] | None:
+        """Apply one verified candidate callback under a fresh current run claim."""
+        owner, run_id = claim["owner_id"], claim["run_id"]
+        with self.store._transaction() as db:
+            now = self._db_now_ms(db)
+            run = self.store._execute(
+                db,
+                """SELECT payload,record_version,claim_owner,claim_token_hash,
+                          fencing_token,lease_expires_at_ms
+                   FROM research_os_orchestration_runs WHERE owner_id=? AND run_id=?""",
+                (owner, run_id),
+            ).fetchone()
+            if (
+                run is None
+                or int(run["record_version"]) != int(claim["record_version"])
+                or run["claim_owner"] != claim["claimant"]
+                or run["claim_token_hash"] != _token_hash(claim["claim_token"])
+                or int(run["fencing_token"]) != int(claim["fencing_token"])
+                or run["lease_expires_at_ms"] is None
+                or int(run["lease_expires_at_ms"]) <= now
+            ):
+                raise ValueError("callback_reconciliation_claim_stale")
+            callback = self.store._execute(
+                db,
+                """SELECT * FROM research_os_orchestration_callback_inbox
+                   WHERE owner_id=? AND run_id=? AND callback_id=?""",
+                (owner, run_id, callback_id),
+            ).fetchone()
+            if callback is None or callback["authentication_status"] != "verified":
+                return None
+            if callback["applicability"] != "candidate":
+                raise ValueError("callback_is_not_a_reconciliation_candidate")
+            intent = self.store._execute(
+                db,
+                """SELECT * FROM research_os_orchestration_dispatch_intents
+                   WHERE owner_id=? AND run_id=? AND idempotency_key=?""",
+                (owner, run_id, callback["idempotency_key"]),
+            ).fetchone()
+            if (
+                intent is None
+                or int(intent["fencing_token"]) != int(claim["fencing_token"])
+                or intent["request_fingerprint"] != callback["request_fingerprint"]
+                or intent["step_id"] != callback["step_id"]
+                or int(intent["attempt"]) != int(callback["attempt"])
+                or intent["executor_id"] != callback["executor_id"]
+                or (intent["task_id"] and intent["task_id"] != callback["task_id"])
+            ):
+                raise ValueError("callback_dispatch_binding_mismatch")
+            payload = json.loads(run["payload"])
+            if payload.get("status") in _TERMINAL_RUN_STATES:
+                raise ValueError("callback_run_is_terminal")
+            steps = payload.get("steps", [])
+            step = next(
+                (item for item in steps if item.get("step_id") == callback["step_id"]),
+                None,
+            )
+            if (
+                step is None
+                or int(step.get("attempt_count", 0)) != int(callback["attempt"])
+                or step.get("status") not in {
+                    "running", "reconciliation_required", "queued", "blocked", "interrupted"
+                }
+            ):
+                raise ValueError("callback_step_attempt_is_not_current")
+            callback_payload = json.loads(callback["payload"])
+            callback_status = str(callback_payload.get("status") or "").lower()
+            # The signed envelope status is authoritative; payload fields are
+            # only the bounded executor result snapshot.
+            envelope_status = str(callback["status"] if "status" in callback.keys() else "").lower()
+            del callback_status
+            step_status = {
+                "completed": "completed",
+                "failed": "failed",
+                "accepted": "running",
+                "blocked": "reconciliation_required",
+            }.get(envelope_status)
+            dispatch_status = {
+                "completed": "completed",
+                "failed": "failed",
+                "accepted": "accepted",
+                "blocked": "reconciliation_required",
+            }.get(envelope_status)
+            if step_status is None or dispatch_status is None:
+                raise ValueError("callback_status_not_applicable")
+            if intent["status"] not in {
+                "dispatching", "accepted", "reconciliation_required"
+            }:
+                raise ValueError("dispatch_intent_not_reconcilable")
+            if dispatch_status == "reconciliation_required":
+                raise ValueError("callback_status_requires_operator_review")
+            result_payload = self._canonical_json(callback_payload)
+            self.store._execute(
+                db,
+                """UPDATE research_os_orchestration_dispatch_intents
+                   SET status=?,task_id=COALESCE(?,task_id),result_fingerprint=?,
+                       result_payload=?,updated_at_ms=?
+                   WHERE owner_id=? AND run_id=? AND idempotency_key=?""",
+                (dispatch_status, callback["task_id"], callback["payload_fingerprint"],
+                 result_payload, now, owner, run_id, callback["idempotency_key"]),
+            )
+            self._audit_claim(
+                db, owner, run_id, "callback.applied", claim["claimant"],
+                int(claim["fencing_token"]), now,
+                {"callback_id": callback_id, "step_id": callback["step_id"],
+                 "attempt": int(callback["attempt"]), "status": envelope_status},
+            )
+            return {
+                "callback_id": callback_id,
+                "step_id": callback["step_id"],
+                "attempt": int(callback["attempt"]),
+                "task_id": callback["task_id"],
+                "status": envelope_status,
+                "payload": callback_payload,
+                "step_status": step_status,
+            }
+
     def list_executor_callbacks(
         self, owner_id: str, run_id: str, limit: int = 100
     ) -> list[dict[str, Any]]:
