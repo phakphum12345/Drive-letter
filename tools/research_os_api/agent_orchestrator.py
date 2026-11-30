@@ -3,6 +3,7 @@ from __future__ import annotations
 import json
 import os
 import time
+import threading
 import uuid
 from dataclasses import asdict, dataclass, field
 from pathlib import Path
@@ -71,6 +72,8 @@ class AgentOrchestrator:
         self.runtime = runtime or AgentTaskQueue()
         self.router = router or self.runtime.router
         self._runs: dict[str, OrchestrationRun] = {}
+        self._execution_lock = threading.RLock()
+        self._active_runs: set[str] = set()
         self.storage_path = self._resolve_storage_path(storage_path)
         self._load_runs()
 
@@ -146,10 +149,32 @@ class AgentOrchestrator:
         *,
         owner_id: str | None = None,
     ) -> dict[str, Any]:
+        # Prevent duplicate in-process submissions for the same run. This is
+        # not a cross-process/distributed lock; durable claims remain a gap.
+        with self._execution_lock:
+            if run_id in self._active_runs:
+                raise ValueError("orchestration run is already executing")
+            self._active_runs.add(run_id)
+        try:
+            return self._execute_claimed(run_id, confirmed=confirmed, owner_id=owner_id)
+        finally:
+            with self._execution_lock:
+                self._active_runs.discard(run_id)
+
+    def _execute_claimed(
+        self,
+        run_id: str,
+        confirmed: bool = False,
+        *,
+        owner_id: str | None = None,
+    ) -> dict[str, Any]:
         run = self._require(run_id, owner_id=owner_id)
         if run.status == "cancelled":
             raise ValueError("orchestration run is cancelled")
-        if any(step.status in _RECONCILIATION_STEP_STATES for step in run.steps):
+        if any(
+            step.status in (_RECONCILIATION_STEP_STATES | {"interrupted", "running", "queued", "blocked"})
+            for step in run.steps
+        ):
             raise ValueError(
                 "orchestration requires operator reconciliation before execution; "
                 "an interrupted step may have completed an external side effect"
@@ -170,11 +195,8 @@ class AgentOrchestrator:
             for step in run.steps:
                 if step.status in _FINAL_STEP_STATES | _WAITING_STEP_STATES:
                     continue
-                if step.status == "interrupted":
-                    step.status = "planned"
-                    step.task_id = None
-                    step.error = None
-                    self._record_event(run, "step.resumed", step_id=step.step_id)
+                # Interrupted or in-flight steps are never replayed here.
+                # Recovery must first establish the external side-effect outcome.
 
                 dependencies = [self._step(run, dep) for dep in step.depends_on]
                 if any(dep.status in {"failed", "cancelled"} for dep in dependencies):
@@ -218,6 +240,9 @@ class AgentOrchestrator:
                     "max_attempts": step.max_attempts,
                 }
                 step.attempt_count += 1
+                step.status = "running"
+                step.error = None
+                run.updated_at = time.time()
                 self._record_event(
                     run,
                     "step.attempt_started",
@@ -227,6 +252,7 @@ class AgentOrchestrator:
                         "max_attempts": step.max_attempts,
                     },
                 )
+                self._persist()
                 task = self.runtime.submit(
                     step.objective,
                     requested_agent=step.requested_agent,
