@@ -112,3 +112,38 @@ API-key lifecycle remains PARTIAL because credential digest storage and manageme
 - Tests: 6 workspace-engine tests; 10 V2 HTTP tests; 10 inventory-validator tests; Node syntax check; Function Inspector browser DOM harness; full Research OS API suite 521 tests / 5 skipped — all PASS.
 - Workspace list/search are verified GET-only Inspector bindings. Server access events use HMAC-derived pseudonymous references and omit query/content. Runtime log retention, legacy owner mapping and staging acceptance remain external gaps.
 - Overall status remains **NOT_READY_FOR_PRODUCTION**.
+
+
+## Orchestration owner isolation — implementation audit (2026-11-30)
+
+- Exact tested SHA: `82662ea6a353c8212cffc5ef7166641050cea1bb`; dedicated workflow [#46289293473](https://github.com/phakphum12345/Drive-letter/actions/runs/46289293473) PASS.
+- The orchestration owner boundary is now enforced server-side across V1 and V2 list/read/timeline and lifecycle actions. Owner identity is derived from the verified session; request-body owner_id is ignored.
+- Persistence schema v3 records owner_id; legacy runs without an owner remain hidden and are not auto-assigned.
+- CI: full API suite 524 tests / 5 skipped; focused persistence, two-principal V1/V2 HTTP, inventory and authenticated performance checks PASS.
+- This does not close live OAuth/two-tenant staging, full user journey, idempotency/recovery or per-step authorization. Release decision remains **NOT_READY_FOR_PRODUCTION**.
+
+
+## Orchestration lifecycle security — WP-01 implementation in progress (2026-11-30)
+
+- Existing PR: [#136](https://github.com/phakphum12345/Drive-letter/pull/136).
+- Branch: `security/orchestration-owner-isolation`.
+- Latest code/test revision before this report update: `083d2ec6e8a5d6861ec66a3ff0452441045a7571`; final exact-head evidence is pending.
+- Execute/confirm/retry/cancel are serialized in-process. Confirmation fallback resubmission has been removed; unknown confirmation outcomes require reconciliation. Submit exceptions persist reconciliation-required state.
+- Cancellation does not claim an external task was cancelled without executor acknowledgement. The current runtime has no cancellation-acknowledgement contract, so active/unknown task states remain reconciliation-required.
+- Deterministic tests now cover confirmation, retry and cancellation races; V1/V2 foreign-owner tests cover every lifecycle action.
+- Remaining WP-01 blockers: exact-head full regression, complete process-restart transition matrix, and an explicit stale external callback contract. Cross-process claims (WP-02), executor-side idempotency/reconciliation (WP-03), authoritative per-step grants (WP-04), and live OAuth two-principal staging (WP-05) remain open.
+- Release decision: **NOT READY**.
+
+
+## Orchestration security WP-01 — exact-head result (2026-11-30)
+
+- Existing PR: [#136](https://github.com/phakphum12345/Drive-letter/pull/136).
+- Tested SHA: `78fd95a85b38b4407fd47a072813e34b68ef07a5`.
+- Exact-head workflow: [#46336139352](https://github.com/phakphum12345/Drive-letter/actions/runs/46336139352) — **SUCCESS**.
+- Full API regression: **534 passed, 5 skipped, 0 failures**.
+- Focused workspace/orchestration/V1/V2/inventory test groups: 59 tests passed.
+- Execute/confirm/retry/cancel are serialized in-process. In-flight state is persisted before executor interaction. Ambiguous outcomes require reconciliation. Stale executor results cannot overwrite a newer reconciliation-required state. Foreign-owner lifecycle actions are denied on V1 and V2.
+- WP-01 code/test acceptance is complete for the current runtime; PR merge remains subject to the remaining exact-head repository checks and required review/approval.
+- WP-02 durable cross-process claims/fencing, WP-03 executor-side idempotency/reconciliation/cancellation acknowledgement, WP-04 authoritative per-step grants, and WP-05 live two-principal OAuth staging remain open.
+- The current AgentTaskQueue is in-memory/synchronous and does not establish production external side-effect guarantees. The current OwnerPolicy does not supply granular step grants.
+- **Release decision: NOT READY.**

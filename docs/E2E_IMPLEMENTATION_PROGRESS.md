@@ -341,3 +341,12 @@ This current snapshot supersedes older chronological notes in this file that des
 - Exact implementation code SHA: `75fa59ec58e1085301c10733e2a25486893c61e2`; dedicated workflow [#46286965879](https://github.com/phakphum12345/Drive-letter/actions/runs/46286965879) PASS.
 - Evidence on that exact code SHA: Python compile PASS; 6 workspace-engine tests PASS; 10 V2 HTTP tests PASS; 10 package/function inventory validator tests PASS; Node syntax check and Function Inspector DOM harness PASS; full Research OS API regression 521 tests / 5 skipped PASS.
 - Security review: HMAC-derived pseudonymous owner/workspace references; no search query, workspace name, record content or credential values in workspace access events. Denied reads fail closed if the access event cannot be emitted.
+
+
+## Orchestration owner isolation — source/API implementation and regression PASS (2026-11-30)
+
+- Branch: `security/orchestration-owner-isolation`; exact tested SHA: `82662ea6a353c8212cffc5ef7166641050cea1bb`.
+- Workflow [#46289293473](https://github.com/phakphum12345/Drive-letter/actions/runs/46289293473) PASS; 524 Research OS API tests / 5 skipped, plus focused workspace, orchestration, persistence, V1/V2 HTTP, inventory and authenticated performance gates.
+- Added server-derived owner_id to orchestration records and persistence schema v3. V1 and V2 list/get/timeline and lifecycle mutations now enforce owner scope; client body owner_id is ignored.
+- Legacy schema-v1/v2 runs without owner mapping remain unowned and hidden. No ownership was inferred, and no live runtime data was migrated.
+- Remaining external acceptance: live OAuth with two independent staging principals and the full staging lifecycle; idempotency/recovery and per-step permission mapping remain implementation gaps. Overall remains NOT_READY_FOR_PRODUCTION.

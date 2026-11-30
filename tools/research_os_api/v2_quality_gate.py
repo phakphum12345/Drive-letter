@@ -29,12 +29,15 @@ def _p95(samples: list[float]) -> float:
     return ordered[max(0, int(len(ordered) * 0.95) - 1)]
 
 
-def _request_json(url: str, *, data: dict | None = None) -> dict:
+def _request_json(url: str, *, data: dict | None = None, session: str | None = None) -> dict:
     body = None if data is None else json.dumps(data).encode("utf-8")
+    headers = {"Content-Type": "application/json"} if body is not None else {}
+    if session:
+        headers["X-Research-OS-Session"] = session
     request = urllib.request.Request(
         url,
         data=body,
-        headers={"Content-Type": "application/json"} if body is not None else {},
+        headers=headers,
         method="POST" if body is not None else "GET",
     )
     with urllib.request.urlopen(request, timeout=3) as response:
@@ -64,8 +67,17 @@ def run_performance() -> dict:
                 "HOST": "127.0.0.1",
                 "PORT": port,
                 "RESEARCH_OS_DATA_DIR": tmp,
+                "RESEARCH_OS_SESSION_SECRET": "v2-quality-gate-session-secret",
             }
         )
+        from auth_session import issue_session
+        with patch.dict(os.environ, {"RESEARCH_OS_SESSION_SECRET": "v2-quality-gate-session-secret"}):
+            session = issue_session({
+                "sub": "v2-quality-gate-owner",
+                "email": "v2-quality-gate@example.test",
+                "role": "owner",
+            })
+
         started = time.perf_counter()
         process = subprocess.Popen(
             [sys.executable, "render_server.py"],
@@ -129,12 +141,14 @@ def run_performance() -> dict:
                             }
                         ],
                     },
+                    session=session,
                 )
                 run_id = created["run"]["run_id"]
                 sample_start = time.perf_counter()
                 completed = _request_json(
                     f"{base}/v2/orchestrations/{run_id}/execute",
                     data={},
+                    session=session,
                 )
                 elapsed = (time.perf_counter() - sample_start) * 1000
                 assert completed["run"]["status"] == "completed", completed

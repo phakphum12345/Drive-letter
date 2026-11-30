@@ -525,7 +525,8 @@ components:
         "400":
           description: Invalid orchestration request
     ExecuteOrchestration:
-      summary: Execute all currently runnable orchestration steps
+      summary: Execute currently runnable steps; ambiguous outcomes require reconciliation
+      description: The API persists an in-flight state before executor dispatch and never automatically replays queued, running, interrupted, blocked, or reconciliation-required steps.
       requestBody:
         required: false
         content:
@@ -545,6 +546,7 @@ components:
           description: Orchestration run not found
     ConfirmOrchestration:
       summary: Confirm write-capable tasks waiting at the governance gate
+      description: Confirmation is serialized with the run lifecycle. If the original runtime task is unavailable or its outcome is ambiguous, the step becomes reconciliation_required; no replacement submission is attempted.
       responses:
         "200":
           description: Confirmed and updated orchestration run
@@ -553,7 +555,8 @@ components:
         "404":
           description: Orchestration run not found
     RetryOrchestration:
-      summary: Retry failed orchestration steps within their bounded attempt policy
+      summary: Retry known-failed orchestration steps within their bounded attempt policy
+      description: Retry is denied while any step or run requires reconciliation. An ambiguous external outcome is never treated as a known failure.
       requestBody:
         required: false
         content:
@@ -572,10 +575,11 @@ components:
         "404":
           description: Orchestration run not found
     CancelOrchestration:
-      summary: Cancel a non-terminal orchestration run and persist the cancellation
+      summary: Request cancellation of a non-terminal orchestration run
+      description: Undispatched steps may be cancelled immediately. A task-backed, active, or ambiguous step remains reconciliation_required unless the executor explicitly acknowledges cancellation. The current runtime has no cancellation acknowledgement contract, so HTTP 200 does not assert that an external side effect was cancelled.
       responses:
         "200":
-          description: Cancelled orchestration run
+          description: Updated orchestration state; task-backed cancellation may remain reconciliation_required
         "400":
           description: Terminal orchestration run cannot be cancelled
         "404":
@@ -641,14 +645,27 @@ components:
           description: Maximum explicit execution attempts for this delegated step.
     V2OrchestrationRun:
       type: object
-      required: [run_id, objective, status, steps]
+      required: [run_id, objective, owner_id, status, steps]
       properties:
         run_id:
           type: string
+        owner_id:
+          type: [string, 'null']
+          description: Server-derived owner from the verified Research OS session; never accepted from the request body.
         objective:
           type: string
         status:
           type: string
+          enum:
+            - planned
+            - running
+            - blocked
+            - awaiting_confirmation
+            - completed
+            - failed
+            - cancelled
+            - interrupted
+            - reconciliation_required
         created_at:
           type: number
         updated_at:
@@ -867,203 +884,3 @@ components:
           maximum: 5
           default: 3
           description: Maximum explicit execution attempts for this delegated step.
-    V2OrchestrationRun:
-      type: object
-      required: [run_id, objective, status, steps]
-      properties:
-        run_id:
-          type: string
-        objective:
-          type: string
-        status:
-          type: string
-        created_at:
-          type: number
-        updated_at:
-          type: number
-        steps:
-          type: array
-          items:
-            type: object
-            additionalProperties: true
-        events:
-          type: array
-          items:
-            type: object
-            additionalProperties: true
-    V2PageMetadata:
-      type: object
-      required: [page_size, returned]
-      properties:
-        page_size:
-          type: integer
-          minimum: 1
-          maximum: 100
-        returned:
-          type: integer
-          minimum: 0
-        next_cursor:
-          type: [string, 'null']
-    V2OrchestrationPage:
-      type: object
-      required: [api_version, items, page, filters]
-      properties:
-        api_version:
-          const: v2
-        items:
-          type: array
-          items:
-            $ref: '#/components/schemas/V2OrchestrationRun'
-        page:
-          $ref: '#/components/schemas/V2PageMetadata'
-        filters:
-          type: object
-          additionalProperties: true
-    V2AgentCatalog:
-      type: object
-      required: [api_version, agents, count]
-      properties:
-        api_version:
-          const: v2
-        count:
-          type: integer
-          minimum: 0
-        agents:
-          type: array
-          items:
-            type: object
-            additionalProperties: true
-    V2Workspace:
-      type: object
-      required: [workspace_id, name, created_at, updated_at]
-      properties:
-        workspace_id:
-          type: string
-          minLength: 1
-        name:
-          type: string
-          minLength: 1
-        created_at:
-          type: number
-        updated_at:
-          type: number
-    V2WorkspaceList:
-      type: object
-      required: [api_version, workspaces, count]
-      properties:
-        api_version:
-          const: v2
-        workspaces:
-          type: array
-          items:
-            $ref: '#/components/schemas/V2Workspace'
-        count:
-          type: integer
-          minimum: 0
-    V2Provenance:
-      type: object
-      required: [source_type, source_id, evidence, imported_at]
-      properties:
-        source_type:
-          type: string
-        source_id:
-          type: string
-        source_path:
-          type: [string, 'null']
-        evidence:
-          type: array
-          items:
-            type: string
-        imported_at:
-          type: number
-    V2KnowledgeRecord:
-      type: object
-      required: [record_id, workspace_id, kind, title, content, content_hash, provenance, tags, updated_at, score]
-      properties:
-        record_id:
-          type: string
-        workspace_id:
-          type: string
-        kind:
-          type: string
-        title:
-          type: string
-        content:
-          type: string
-        content_hash:
-          type: string
-        provenance:
-          $ref: '#/components/schemas/V2Provenance'
-        tags:
-          type: array
-          items:
-            type: string
-        updated_at:
-          type: number
-        score:
-          type: integer
-          minimum: 0
-    V2KnowledgePage:
-      type: object
-      required: [api_version, workspace_id, items, page, filters]
-      properties:
-        api_version:
-          const: v2
-        workspace_id:
-          type: string
-        items:
-          type: array
-          items:
-            $ref: '#/components/schemas/V2KnowledgeRecord'
-        page:
-          $ref: '#/components/schemas/V2PageMetadata'
-        filters:
-          type: object
-          required: [q, kinds]
-          properties:
-            q:
-              type: string
-            kinds:
-              type: array
-              items:
-                type: string
-    V2Readiness:
-      type: object
-      required: [api_version, version, ready, runtime, agents, provider, storage, checked_at]
-      properties:
-        api_version:
-          const: v2
-        version:
-          type: string
-        ready:
-          type: boolean
-        runtime:
-          type: object
-          additionalProperties: true
-        agents:
-          type: object
-          additionalProperties: true
-        provider:
-          type: object
-          additionalProperties: true
-        storage:
-          type: object
-          additionalProperties: true
-        checked_at:
-          type: number
-    V2ErrorEnvelope:
-      type: object
-      required: [api_version, error]
-      properties:
-        api_version:
-          const: v2
-        error:
-          type: object
-          required: [code, message, status]
-          properties:
-            code:
-              type: string
-            message:
-              type: string
-            status:
-              type: integer

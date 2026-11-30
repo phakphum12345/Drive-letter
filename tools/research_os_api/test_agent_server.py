@@ -22,6 +22,7 @@ class AgentServerTests(unittest.TestCase):
         self.original_secret = os.environ.get("RESEARCH_OS_SESSION_SECRET")
         os.environ["RESEARCH_OS_SESSION_SECRET"] = "test-only-agent-server-session-secret"
         self.session = issue_session({"sub": "agent-test-user", "email": "agent-test@example.test", "role": "owner"})
+        self.other_session = issue_session({"sub": "agent-other-user", "email": "agent-other@example.test", "role": "owner"})
         self.temp_dir = tempfile.TemporaryDirectory()
         agent_server.ORCHESTRATOR = AgentOrchestrator(
             runtime=AgentTaskQueue(
@@ -45,11 +46,11 @@ class AgentServerTests(unittest.TestCase):
             os.environ["RESEARCH_OS_SESSION_SECRET"] = self.original_secret
         self.temp_dir.cleanup()
 
-    def request(self, path: str, *, method: str = "GET", body=None, authenticated: bool = True):
+    def request(self, path: str, *, method: str = "GET", body=None, authenticated: bool = True, session: str | None = None):
         data = None if body is None else json.dumps(body).encode("utf-8")
         headers = {"Content-Type": "application/json"}
         if authenticated:
-            headers["X-Research-OS-Session"] = self.session
+            headers["X-Research-OS-Session"] = session or self.session
         request = urllib.request.Request(
             self.base + path,
             data=data,
@@ -128,6 +129,44 @@ class AgentServerTests(unittest.TestCase):
         self.assertEqual(executed["run"]["status"], "completed")
         self.assertTrue(all(step["status"] == "completed" for step in executed["run"]["steps"]))
         self.assertTrue(all(step["attempt_count"] == 1 for step in executed["run"]["steps"]))
+
+    def test_orchestration_reads_and_actions_are_owner_scoped(self) -> None:
+        status, created = self.request(
+            "/v1/agents/orchestrations",
+            method="POST",
+            body={"owner_id": "forged-owner", "objective": "owner one private workflow", "steps": [{"step_id": "private", "objective": "owner one private objective", "requested_agent": "research"}]},
+        )
+        self.assertEqual(status, 201)
+        run_id = created["run"]["run_id"]
+        self.assertEqual(created["run"]["owner_id"], "agent-test-user")
+
+        status, listed = self.request("/v1/agents/orchestrations", session=self.other_session)
+        self.assertEqual(status, 200)
+        self.assertEqual(listed["count"], 0)
+
+        for path in (
+            f"/v1/agents/orchestrations/{run_id}",
+            f"/v1/agents/orchestrations/{run_id}/timeline",
+        ):
+            status, hidden = self.request(path, session=self.other_session)
+            self.assertEqual(status, 404)
+            self.assertEqual(hidden["error"], "orchestration_not_found")
+
+        for action in ("execute", "confirm", "retry", "cancel"):
+            status, denied = self.request(
+                f"/v1/agents/orchestrations/{run_id}/{action}",
+                method="POST",
+                body={"step_id": "private"},
+                session=self.other_session,
+            )
+            with self.subTest(foreign_owner_action=action):
+                self.assertEqual(status, 404)
+                self.assertEqual(denied["error"], "orchestration_error")
+
+        status, owner_view = self.request(f"/v1/agents/orchestrations/{run_id}")
+        self.assertEqual(status, 200)
+        self.assertEqual(owner_view["run"]["owner_id"], "agent-test-user")
+        self.assertEqual(owner_view["run"]["status"], "planned")
 
     def test_history_filters_and_timeline(self) -> None:
         status, research = self.request(

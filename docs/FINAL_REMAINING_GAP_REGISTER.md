@@ -91,3 +91,47 @@ A gap closes only with an exact code/config revision, exact tested SHA, environm
 - Implementation code SHA: `75fa59ec58e1085301c10733e2a25486893c61e2`; workflow [#46286965879](https://github.com/phakphum12345/Drive-letter/actions/runs/46286965879) PASS.
 - Source/API/browser tests: 6 workspace-engine, 10 V2 HTTP, 10 inventory validator, JavaScript syntax and DOM harness PASS; full API suite 521 tests / 5 skipped PASS.
 - HMAC-derived owner/workspace references protect audit pseudonyms. Runtime log retention/central collection and legacy owner mapping remain UNKNOWN; durable staging acceptance remains BLOCKED.
+
+
+## Orchestration owner isolation — source/API CI PASS; staging gate remains open (2026-11-30)
+
+- Exact tested SHA: `82662ea6a353c8212cffc5ef7166641050cea1bb`; workflow [#46289293473](https://github.com/phakphum12345/Drive-letter/actions/runs/46289293473) PASS.
+- V1 and V2 orchestration endpoints derive owner scope only from the verified session and enforce it for list, get, timeline, execute, confirm, retry and cancel. Client-supplied owner_id is not trusted.
+- Persistence schema v3 records owner_id. Legacy records without owner_id remain hidden; no owner assignment/migration is performed.
+- Source/API regression: 524 tests / 5 skipped; focused owner-isolation, persistence migration, inventory and authenticated performance checks PASS.
+- Still BLOCKED: live OAuth with two independent staging principals; staging lifecycle and cross-tenant matrix; authoritative per-step permission grants. Recovery now persists a `running` step before dispatch, moves ambiguous queued/running/interrupted steps to `reconciliation_required` after restart, and refuses automatic replay. A per-process active-run guard prevents duplicate concurrent dispatch in one API process. This is a fail-closed safety mitigation, not durable idempotency: cross-process atomic claims/leases, executor-side idempotency or reconciliation protocol, crash-window fault-injection against a real side-effecting executor, and authoritative principal permission grants remain unimplemented/unverified. The signed session currently carries identity and role only; do not infer granular grants from client fields or agent declarations. Overall status remains **NOT_READY_FOR_PRODUCTION**.
+
+
+## Orchestration lifecycle concurrency — WP-01 in progress (2026-11-30)
+
+- Existing PR: [#136](https://github.com/phakphum12345/Drive-letter/pull/136); branch: `security/orchestration-owner-isolation`.
+- Latest implementation SHA at this update: `c58297f8cfc1eafa227c772fa8b85465493e3010`.
+- Execute, confirm, retry and cancel now share a process-local re-entrant lifecycle lock held across state validation, persistence and runtime calls.
+- Confirmation persists its in-flight state before runtime confirmation. If the task is unavailable or confirmation fails, the step becomes `reconciliation_required`; automatic fallback submission is removed to avoid duplicate side effects.
+- Submit exceptions now persist `reconciliation_required`. The orchestrator does not automatically replay the operation.
+- Cancellation does not claim success for an external task without executor acknowledgement. Since the current runtime exposes no cancellation acknowledgement contract, tasks with a task ID or ambiguous active state remain `reconciliation_required`.
+- Added deterministic tests for confirm-vs-confirm, cancel-vs-submit and duplicate confirm after completion. Existing execute-vs-execute and restart ambiguity tests remain.
+- **WP-01 remains OPEN** pending retry/cancel race matrix, foreign-owner action coverage, restart-transition coverage, full regression and exact-head required CI.
+- **WP-02 remains OPEN:** the current lock is process-local. Existing orchestration state is JSON-file persistence and is not an atomic cross-process claim store. No distributed lease/fencing guarantee is claimed.
+- **WP-03 remains OPEN:** no executor-side idempotency key, side-effect-boundary deduplication or authoritative operation lookup contract is verified.
+- **WP-04 remains OPEN:** current signed session provides identity/role only; no approved authoritative per-step grant source has been established.
+- **WP-05 remains BLOCKED:** live two-principal OAuth staging requires approved independent staging identities and credentials.
+- Production readiness remains **NOT READY**. No production data, credentials, GitHub Secrets, Render configuration, paid infrastructure or live services were changed.
+
+
+## WP-01 lifecycle concurrency — exact-head acceptance passed (2026-11-30)
+
+- PR: [#136](https://github.com/phakphum12345/Drive-letter/pull/136)
+- Tested SHA: `78fd95a85b38b4407fd47a072813e34b68ef07a5`
+- Workflow: [#46336139352](https://github.com/phakphum12345/Drive-letter/actions/runs/46336139352) — **SUCCESS**
+- Full API regression: **534 passed, 5 skipped, 0 failures**.
+- Focused suite counts: workspace isolation 6; orchestration unit 5; persistence/lifecycle 19; V1 HTTP 8; V2 HTTP 11; package/function inventory 10.
+- Execute/confirm/retry/cancel now serialize across the complete in-process lifecycle. Submit and confirmation state is persisted before runtime interaction. Ambiguous results are reconciliation-required and are never automatically replayed.
+- Stale executor completion after cancellation/reconciliation is ignored; the task identifier is retained for later operator reconciliation.
+- Foreign-owner V1/V2 lifecycle actions execute/confirm/retry/cancel are covered by regression tests.
+- **WP-01 implementation/test acceptance: COMPLETE for the current single-process runtime. PR merge remains pending exact-head repository-wide workflows and required review/approval.**
+- **WP-02 OPEN:** the lock remains process-local. The existing `CloudLocalStore` is the canonical transactional persistence boundary (SQLite local/test; PostgreSQL cloud), but orchestration-specific claims, monotonic fencing, independent-process tests and deployment acceptance are not yet implemented.
+- **WP-03 OPEN:** `AgentTaskQueue` remains in-memory/synchronous and does not expose executor-side idempotency, authoritative operation lookup, or cancellation acknowledgement. Do not treat it as a production side-effect executor.
+- **WP-04 OPEN/BLOCKED ON AUTHORITY:** `OwnerPolicy` is owner/tool-boundary policy, not a principal/resource/action/capability grant source with expiry/revocation/version. Production per-step execution remains deny-by-default until an authoritative source is approved.
+- **WP-05 BLOCKED:** live two-principal OAuth staging requires approved independent identities and credentials; local synthetic tests do not substitute for staging acceptance.
+- Production readiness remains **NOT READY**.

@@ -108,3 +108,41 @@ The latest exact-head CI does not close external staging gates. E2E-021, E2E-024
 - Exact implementation code SHA: `75fa59ec58e1085301c10733e2a25486893c61e2`; workflow [#46286965879](https://github.com/phakphum12345/Drive-letter/actions/runs/46286965879) PASS.
 - Results: 6 workspace-engine tests, 10 V2 HTTP tests, 10 inventory-validator tests, Node syntax and browser DOM harness PASS; full Research OS API suite 521 tests / 5 skipped PASS.
 - Status: PASS for source/API/browser CI scope only. Hosted staging, runtime log retention/central collection and approved legacy owner mapping remain BLOCKED/UNKNOWN; this is not full user-journey acceptance.
+
+
+## E2E-027 — Orchestration owner isolation and lifecycle authorization
+
+- Exact tested branch SHA: `82662ea6a353c8212cffc5ef7166641050cea1bb`.
+- Workflow: [Research OS Workspace and Orchestration Owner Isolation #46289293473](https://github.com/phakphum12345/Drive-letter/actions/runs/46289293473) — PASS.
+- Tests: workspace engine 6; orchestration unit 5; orchestration persistence/migration 9; V1 agent HTTP 8; V2 HTTP 11; inventory validator 10; full Research OS API regression 524 tests / 5 skipped — PASS. Authenticated V2 orchestration performance quality gate also passed.
+- Server derives `owner_id` exclusively from the verified signed session. Client-supplied `owner_id` is ignored. List/get/timeline/execute/confirm/retry/cancel enforce the same owner boundary; foreign and legacy-unowned runs return indistinguishable not-found responses.
+- Orchestration persistence schema v3 stores owner_id. Schema-v1/v2 records without an owner remain unowned and hidden; no owner mapping is inferred or migrated.
+- V1 and V2 two-principal regression tests verify foreign read and action denial. OpenAPI now describes owner_id as server-derived and nullable for legacy records.
+- This is source/API CI acceptance only. Live OAuth with two independently provisioned staging principals, durable production log retention, and the complete staging journey remain BLOCKED/UNKNOWN. Overall status remains **NOT_READY_FOR_PRODUCTION**.
+
+
+## E2E-028 — Orchestration lifecycle concurrency and fail-closed cancellation
+
+- Scope: WP-01 in PR [#136](https://github.com/phakphum12345/Drive-letter/pull/136), branch `security/orchestration-owner-isolation`.
+- Implementation revision at catalog update: `083d2ec6e8a5d6861ec66a3ff0452441045a7571` (subsequent documentation/workflow commits may advance the head; final evidence must bind to the final exact SHA).
+- In-process coordination: execute, confirm, retry and cancel are serialized across validation, state changes, persistence and runtime calls.
+- Confirmation: in-flight state is persisted before runtime confirmation. Missing task IDs or confirmation exceptions require reconciliation; no replacement submit is attempted.
+- Dispatch: state is persisted before submit; submit exceptions become `reconciliation_required`.
+- Cancellation: the current runtime has no cancellation acknowledgement interface. An active or task-backed step therefore remains reconciliation-required; the API must not report external cancellation as successful.
+- Deterministic tests added: confirm-vs-confirm; retry-vs-retry; retry-vs-execute; cancel-vs-execute; cancel-vs-submit; duplicate confirmation after completion; execute-vs-execute; submit exception and restart recovery; confirmation after restart with missing runtime task.
+- V1/V2 HTTP owner-isolation tests now exercise foreign-owner execute, confirm, retry and cancel, in addition to list/get/timeline.
+- **Acceptance status: IN PROGRESS.** The stale external completion callback case cannot be established by the current synchronous in-memory runtime contract; it remains an executor protocol acceptance item for WP-03. Cross-process serialization remains WP-02.
+- Exact-head CI and full API regression results must be appended only after the final PR head completes.
+
+
+## E2E-028 — Orchestration lifecycle concurrency and owner isolation
+
+- Scope: existing PR [#136](https://github.com/phakphum12345/Drive-letter/pull/136), branch `security/orchestration-owner-isolation`.
+- Exact tested SHA: `78fd95a85b38b4407fd47a072813e34b68ef07a5`.
+- Workflow: [#46336139352](https://github.com/phakphum12345/Drive-letter/actions/runs/46336139352) — **SUCCESS**.
+- Full API regression: **534 tests passed, 5 skipped, 0 failures**.
+- Focused tests: workspace isolation 6; orchestration unit 5; persistence/lifecycle 19; V1 HTTP 8; V2 HTTP 11; package/function inventory 10.
+- Lifecycle matrix covered: confirm-vs-confirm; retry-vs-retry; retry-vs-execute; cancel-vs-execute; cancel-vs-submit; duplicate confirmation after completion; restart recovery after ambiguous execute, confirm, retry and cancel; stale completion after cancellation; foreign-owner execute/confirm/retry/cancel on V1 and V2.
+- Expected safety behavior: duplicate requests do not dispatch duplicate tasks; unknown outcomes remain reconciliation-required; stale executor results do not overwrite cancellation/reconciliation; external cancellation is not claimed without acknowledgement.
+- **Result: PASS for the current single-process runtime and the tested API surfaces.**
+- **Limitations:** no cross-process durable claim/fencing; no executor-side idempotency or operation-status lookup; no authoritative per-step grant source; live OAuth staging remains blocked on credentials.

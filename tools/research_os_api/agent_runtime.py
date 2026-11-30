@@ -155,22 +155,37 @@ class AgentTaskQueue:
         return self.execute(task.task_id)
 
     def confirm(self, task_id: str) -> dict[str, Any]:
-        task = self._require(task_id)
-        task.confirmed = True
-        task.updated_at = time.time()
+        with self._lock:
+            task = self._require(task_id)
+            if task.status == "cancelled":
+                raise ValueError("task is cancelled")
+            if task.status != "awaiting_confirmation":
+                if task.status == "completed":
+                    return self._task_payload(task)
+                raise ValueError("task is not awaiting confirmation")
+            task.confirmed = True
+            task.updated_at = time.time()
         self._publish(task, "task.confirmed")
         return self.execute(task_id)
 
     def execute(self, task_id: str) -> dict[str, Any]:
-        task = self._require(task_id)
-        if task.requires_confirmation and not task.confirmed:
-            task.status = "awaiting_confirmation"
-            task.updated_at = time.time()
+        with self._lock:
+            task = self._require(task_id)
+            if task.status == "cancelled":
+                return self._task_payload(task)
+            if task.requires_confirmation and not task.confirmed:
+                task.status = "awaiting_confirmation"
+                task.updated_at = time.time()
+                waiting = True
+            else:
+                task.status = "running"
+                task.updated_at = time.time()
+                waiting = False
+            payload = self._task_payload(task)
+        if waiting:
             self._publish(task, "task.awaiting_confirmation")
-            return self._task_payload(task)
+            return payload
 
-        task.status = "running"
-        task.updated_at = time.time()
         self._publish(task, "task.started")
         try:
             shared = self.context_store.get(f"shared:{task.selected_agent}")
@@ -202,6 +217,41 @@ class AgentTaskQueue:
             task.updated_at = time.time()
             self._publish(task, "task.failed", error=str(exc))
         return self._task_payload(task)
+
+    def cancel(self, task_id: str) -> dict[str, Any]:
+        """Return an explicit cancellation acknowledgement for a task.
+
+        This runtime can acknowledge cancellation only before execution starts.
+        Running or terminal work is never reported as cancelled by inference.
+        """
+        with self._lock:
+            task = self._require(task_id)
+            if task.status == "cancelled":
+                acknowledged = True
+                reason = "already_cancelled"
+            elif task.status in {"queued", "awaiting_confirmation"}:
+                task.status = "cancelled"
+                task.error = "cancelled before execution"
+                task.updated_at = time.time()
+                acknowledged = True
+                reason = "cancelled_before_execution"
+            else:
+                acknowledged = False
+                reason = "execution_already_started_or_terminal"
+            payload = self._task_payload(task)
+        self._publish(
+            task,
+            "task.cancelled" if acknowledged else "task.cancellation_unconfirmed",
+            cancellation_acknowledged=acknowledged,
+            reason=reason,
+        )
+        return {
+            "task_id": task_id,
+            "acknowledged": acknowledged,
+            "status": payload["status"],
+            "reason": reason,
+            "task": payload,
+        }
 
     def get(self, task_id: str) -> dict[str, Any]:
         return self._task_payload(self._require(task_id))

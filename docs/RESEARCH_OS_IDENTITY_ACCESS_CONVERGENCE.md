@@ -40,3 +40,10 @@ Unknown or invalid identity/authorization is denied. An unproven capability rema
 - No promotion of `google_sign_in` into a capability without evidence.
 
 Validation is bound to the Unified Final Gate so the convergence contract cannot silently drift.
+
+
+## Orchestration ownership and per-step authorization — 2026-11-30
+
+The orchestration API derives `owner_id` from the verified signed Research OS session for every V1/V2 read and lifecycle action. Request-body owner identifiers, UI state, requested agent, and agent capability declarations do not establish ownership or permission. Foreign-owner operations return not-found behavior.
+
+This owner boundary is not a per-step permission grant. The existing `OwnerPolicy` enforces the configured owner boundary and explicit tool request; it does not currently provide a principal-bound, resource/action/capability grant with expiry, revocation, policy version, and audit reference for every orchestration step. Until an authoritative grant source is established and approved, per-step authorization must remain deny-by-default. Do not invent a grant issuer or infer grants from client payloads.
