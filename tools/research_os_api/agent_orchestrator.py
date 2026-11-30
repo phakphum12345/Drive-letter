@@ -280,8 +280,12 @@ class AgentOrchestrator:
         with self._execution_lock:
             with self._claim_run(run_id, owner):
                 run = self._require(run_id, owner_id=owner)
-                if run.status in _TERMINAL_RUN_STATES | {"reconciliation_required"}:
-                    raise ValueError("permission grant cannot be decided for a terminal or unreconciled run")
+                if run.status in _TERMINAL_RUN_STATES | {"running", "reconciliation_required"} or any(
+                    item.status in {"running", "queued", "blocked", "interrupted"}
+                    or item.status in _RECONCILIATION_STEP_STATES
+                    for item in run.steps
+                ):
+                    raise ValueError("permission grant cannot be decided during active or unreconciled execution")
                 grant = self.permission_store.get_grant(owner_id=owner, grant_id=grant_id)
                 if grant is None or grant["run_id"] != run.run_id:
                     raise ValueError("permission grant not found")
