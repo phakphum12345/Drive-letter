@@ -502,6 +502,46 @@ class AgentOrchestrator:
         self._persist()
         return self._payload(run)
 
+    def reconcile_executor_callback(
+        self, run_id: str, callback_id: str, *, owner_id: str | None = None
+    ) -> dict[str, Any]:
+        """Apply a verified terminal callback only under a fresh durable claim."""
+        if self.durable_store is None:
+            raise ValueError("executor callback reconciliation requires database orchestration")
+        with self._execution_lock:
+            with self._claim_run(run_id, owner_id):
+                run = self._require(run_id, owner_id=owner_id)
+                claim = self._claim_context.claims.get(run_id)
+                if claim is None:
+                    raise ValueError("executor callback reconciliation requires an active claim")
+                reconciled = self.durable_store.apply_executor_callback(claim, callback_id)
+                if reconciled is None:
+                    raise ValueError("verified executor callback was not found")
+                step = self._step(run, reconciled["step_id"])
+                if step.attempt_count != reconciled["attempt"]:
+                    raise ValueError("executor callback attempt no longer matches the step")
+                step.task_id = reconciled.get("task_id") or step.task_id
+                step.status = reconciled["step_status"]
+                result_payload = reconciled.get("payload") or {}
+                step.result = result_payload.get("result") if isinstance(result_payload, dict) else None
+                step.error = result_payload.get("error") if isinstance(result_payload, dict) else None
+                if step.status == "failed" and not step.error:
+                    step.error = "executor callback reported failure"
+                self._record_event(
+                    run,
+                    "step.executor_callback_reconciled",
+                    step_id=step.step_id,
+                    detail={
+                        "callback_id": callback_id,
+                        "attempt": reconciled["attempt"],
+                        "task_id": step.task_id,
+                        "status": reconciled["status"],
+                    },
+                )
+                self._refresh_run_status(run)
+                self._persist()
+                return self._payload(run)
+
     def confirm(self, run_id: str, *, owner_id: str | None = None) -> dict[str, Any]:
         # Keep validation, confirmation, persistence and any subsequent dispatch
         # in the same lifecycle critical section. Duplicate requests serialize.
