@@ -13,7 +13,7 @@ except ImportError:  # pragma: no cover - direct unittest discovery
 
 
 def _canonical(value: dict[str, Any]) -> str:
-    return json.dumps(value, ensure_ascii=False, sort_keys=True, separators=(",", ":"))
+    return json.dumps(value, ensure_ascii=False, sort_keys=True, separators=(",", ":"), allow_nan=False)
 
 
 def _fingerprint(value: dict[str, Any]) -> str:
@@ -24,6 +24,17 @@ _SENSITIVE_FIELD_MARKERS = (
     "secret", "password", "api_key", "access_token", "refresh_token",
     "authorization", "credential", "private_key", "cookie",
 )
+
+
+def _safe_reason(reason: Any) -> str:
+    value = str(reason or "").strip()[:500]
+    lowered = value.casefold()
+    if any(marker in lowered for marker in (
+        "bearer ", "api_key", "access_token", "refresh_token",
+        "-----begin", "ghp_", "sk-",
+    )):
+        raise ValueError("permission_grant_reason_contains_secret_like_value")
+    return value
 
 
 def _contains_sensitive_fields(value: Any) -> bool:
@@ -181,10 +192,16 @@ class OrchestrationPermissionStore:
         owner, principal, session, run, step, executor, action = values
         if any(not value for value in values):
             raise ValueError("permission_grant_identity_required")
+        if any(len(value) > 255 for value in values[:5]) or len(executor) > 128 or len(action) > 128:
+            raise ValueError("permission_grant_identity_too_long")
         if risk_class != "side_effect":
             raise PermissionError("permission_grant_risk_class_not_authorized")
+        if attempt_number < 1:
+            raise ValueError("permission_grant_attempt_invalid")
         if not isinstance(request_payload, dict):
             raise ValueError("permission_grant_request_must_be_object")
+        if _contains_sensitive_fields(request_payload):
+            raise ValueError("permission_grant_request_contains_secret_like_field")
         try:
             attempt_number = int(attempt)
         except (TypeError, ValueError) as exc:
@@ -206,7 +223,7 @@ class OrchestrationPermissionStore:
                 db,
                 """SELECT * FROM research_os_orchestration_permission_grants
                    WHERE owner_id=? AND run_id=? AND step_id=? AND attempt=? AND request_fingerprint=?
-                   ORDER BY requested_at_ms DESC LIMIT 1""",
+                   ORDER BY requested_at_ms DESC LIMIT 1""" + (" FOR UPDATE" if self.store.backend == "postgres" else ""),
                 (owner, run, step, attempt_number, fingerprint),
             ).fetchone()
             if existing is not None:
@@ -275,13 +292,14 @@ class OrchestrationPermissionStore:
             raise ValueError("permission_grant_decision_identity_required")
         if not isinstance(approved, bool):
             raise ValueError("permission_grant_decision_invalid")
-        safe_reason = str(reason or "").strip()[:500]
+        safe_reason = _safe_reason(reason)
         with self.store._transaction() as db:
             now = self._db_now_ms(db)
+            lock = " FOR UPDATE" if self.store.backend == "postgres" else ""
             row = self.store._execute(
                 db,
                 """SELECT * FROM research_os_orchestration_permission_grants
-                   WHERE owner_id=? AND grant_id=?""",
+                   WHERE owner_id=? AND grant_id=?""" + lock,
                 (owner, grant),
             ).fetchone()
             if row is None:
@@ -298,13 +316,15 @@ class OrchestrationPermissionStore:
                 if row["state"] == target:
                     return self._payload(row)
                 raise PermissionError("permission_grant_decision_is_immutable")
-            self.store._execute(
+            updated_count = self.store._execute(
                 db,
                 """UPDATE research_os_orchestration_permission_grants
                    SET state=?,approver_id=?,decided_at_ms=?,decision_reason=?
                    WHERE owner_id=? AND grant_id=? AND state='pending' AND expires_at_ms>?""",
                 (target, actor, now, safe_reason, owner, grant, now),
             )
+            if updated_count.rowcount != 1:
+                raise PermissionError("permission_grant_decision_raced")
             self._audit(db, grant, owner, "grant." + target, actor, now,
                         {"reason": safe_reason})
             updated = self.store._execute(
@@ -330,7 +350,7 @@ class OrchestrationPermissionStore:
     ) -> dict[str, Any] | None:
         owner = str(claim.get("owner_id") or "").strip()
         run = str(claim.get("run_id") or "").strip()
-        if not owner or not run or not dispatch_idempotency_key:
+        if not owner or not run or not dispatch_idempotency_key or len(dispatch_idempotency_key) > 255:
             raise ValueError("permission_grant_consume_identity_required")
         try:
             attempt_number = int(attempt)
@@ -373,7 +393,7 @@ class OrchestrationPermissionStore:
             row = self.store._execute(
                 db,
                 """SELECT * FROM research_os_orchestration_permission_grants
-                   WHERE owner_id=? AND grant_id=?""",
+                   WHERE owner_id=? AND grant_id=?""" + lock,
                 (owner, grant_id),
             ).fetchone()
             if row is None:
@@ -426,6 +446,7 @@ class OrchestrationPermissionStore:
         owner, grant, actor = (str(v or "").strip() for v in (owner_id, grant_id, actor_id))
         if not owner or not grant or not actor:
             raise ValueError("permission_grant_revoke_identity_required")
+        safe_reason = _safe_reason(reason)
         with self.store._transaction() as db:
             now = self._db_now_ms(db)
             result = self.store._execute(
@@ -436,7 +457,7 @@ class OrchestrationPermissionStore:
             )
             if result.rowcount == 1:
                 self._audit(db, grant, owner, "grant.revoked", actor, now,
-                            {"reason": str(reason or "").strip()[:500]})
+                            {"reason": safe_reason})
                 return True
             return False
 
