@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import multiprocessing
 import os
 import tempfile
 import threading
@@ -9,6 +10,28 @@ from unittest.mock import patch
 
 from cloud_local_store import CloudLocalStore
 from orchestration_durable_store import DurableOrchestrationStore
+
+
+def _prepare_dispatch_in_process(db_path, claim, key, barrier, result_queue):
+    store = CloudLocalStore(sqlite_path=Path(db_path))
+    try:
+        durable = DurableOrchestrationStore(store)
+        barrier.wait(timeout=10)
+        intent = durable.prepare_dispatch(
+            claim,
+            step_id="step-a",
+            attempt=1,
+            idempotency_key=key,
+            executor_id="research-os-test-executor",
+            operation="agent_task.submit",
+            request_payload={"objective": "perform one operation"},
+        )
+        result_queue.put((intent["idempotency_key"], intent["request_fingerprint"], intent["status"]))
+    except Exception as exc:
+        result_queue.put(("error", type(exc).__name__, str(exc)))
+        raise
+    finally:
+        store.close()
 
 
 class CountingRuntime:
@@ -118,6 +141,33 @@ class DurableDispatchIntentTests(unittest.TestCase):
                 expected_status="dispatching", status="completed",
                 task_id="task-a", result={"access_token": "must-not-persist"},
             )
+
+    def test_independent_processes_reserve_one_dispatch_intent(self):
+        context = multiprocessing.get_context("spawn")
+        barrier = context.Barrier(2)
+        result_queue = context.Queue()
+        key = self.durable.derive_dispatch_idempotency_key(
+            owner_id="owner-a", run_id="run-a", step_id="step-a", attempt=1,
+            executor_id="research-os-test-executor", operation="agent_task.submit",
+        )
+        workers = [
+            context.Process(
+                target=_prepare_dispatch_in_process,
+                args=(str(self.db_path), dict(self.claim), key, barrier, result_queue),
+            )
+            for _ in range(2)
+        ]
+        for worker in workers:
+            worker.start()
+        for worker in workers:
+            worker.join(timeout=30)
+        self.assertTrue(all(worker.exitcode == 0 for worker in workers))
+        results = [result_queue.get(timeout=5) for _ in workers]
+        self.assertEqual(1, len({item[0] for item in results}))
+        self.assertEqual(1, len({item[1] for item in results}))
+        self.assertTrue(all(item[2] == "prepared" for item in results))
+        intent = self.durable.get_dispatch_intent("owner-a", "run-a", key)
+        self.assertEqual("prepared", intent["status"])
 
     def test_same_attempt_with_changed_request_is_a_hard_conflict(self):
         self._prepare()
