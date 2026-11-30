@@ -511,6 +511,17 @@ class DurableOrchestrationTests(unittest.TestCase):
                 "executor acknowledgement is unavailable",
                 cancel_result[0]["steps"][0]["error"],
             )
+            restarted = AgentOrchestrator(
+                runtime=AgentTaskQueue(context_store=SharedContextStore(root)),
+                storage_path=root / "agents" / "orchestrations.json",
+            )
+            recovered = restarted.get(created["run_id"])
+            self.assertEqual(recovered["status"], "reconciliation_required")
+            self.assertEqual(
+                recovered["steps"][0]["status"], "reconciliation_required"
+            )
+            with self.assertRaisesRegex(ValueError, "operator reconciliation"):
+                restarted.execute(created["run_id"])
 
     def test_duplicate_confirm_after_completion_is_idempotent(self) -> None:
         class ImmediateConfirmationRuntime:
