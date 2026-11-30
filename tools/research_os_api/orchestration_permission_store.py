@@ -49,9 +49,11 @@ class OrchestrationPermissionStore:
                 decision_reason TEXT NOT NULL DEFAULT '',
                 consumed_at_ms BIGINT,
                 dispatch_idempotency_key TEXT,
-                fencing_token BIGINT,
-                UNIQUE(owner_id,run_id,step_id,attempt,request_fingerprint)
+                fencing_token BIGINT
             )""",
+            """CREATE UNIQUE INDEX IF NOT EXISTS idx_ros_permission_active_request
+               ON research_os_orchestration_permission_grants(owner_id,run_id,step_id,attempt,request_fingerprint)
+               WHERE state IN ('pending','approved')""",
             "CREATE INDEX IF NOT EXISTS idx_ros_permission_owner_state ON research_os_orchestration_permission_grants(owner_id,state,expires_at_ms)",
             """CREATE TABLE IF NOT EXISTS research_os_orchestration_permission_audit (
                 audit_id TEXT PRIMARY KEY,
@@ -184,11 +186,15 @@ class OrchestrationPermissionStore:
             existing = self.store._execute(
                 db,
                 """SELECT * FROM research_os_orchestration_permission_grants
-                   WHERE owner_id=? AND run_id=? AND step_id=? AND attempt=? AND request_fingerprint=?""",
+                   WHERE owner_id=? AND run_id=? AND step_id=? AND attempt=? AND request_fingerprint=?
+                   ORDER BY requested_at_ms DESC LIMIT 1""",
                 (owner, run, step, attempt_number, fingerprint),
             ).fetchone()
             if existing is not None:
-                return self._payload(existing)
+                if existing["state"] in {"pending", "approved"}:
+                    return self._payload(existing)
+                if existing["state"] not in {"expired", "revoked"}:
+                    raise PermissionError("permission_grant_attempt_already_decided")
             grant_id = str(uuid.uuid4())
             expires = now + ttl * 1000
             self.store._execute(
