@@ -162,3 +162,17 @@ At the latest status refresh, 15 of 21 PR workflows had completed successfully, 
 ### WP-01 post-merge verification — 2026-11-30
 
 PR #136 is merged. Its exact PR head `efcd1559fb70f2ac6f2a8ce2c846c6e34d24e23f` completed 22/22 workflows successfully (0 failed, 0 skipped, 0 pending). The main merge commit `0fd0874d8036663b8df41f314f111081a8230658` has the identical Git tree SHA `e628f2feb818a600cb95e062e15222e0349e42a8`, confirming the tested source tree is exactly what landed on main. WP-01 is therefore marked merged and post-merge tree-verified.
+
+
+### Final Windows package E2E refresh — 2026-11-30
+
+On PR #137 head `49c5a0f45469d43629c3ebf54cd4ef9fa10305a6`, the unified Windows distribution job has completed all substantive build and acceptance steps successfully:
+
+- Research OS Flutter Windows build and Owner Special build — PASS.
+- ServiceHosts and bundled runtime staging, API import smoke, manifest/package validation and canonical Platform ZIP — PASS.
+- Owner Special Platform Setup.exe build — PASS.
+- Installer clean install, Research OS API health (`status=ok`, `ui=true`), Friend health/provider, memory persistence across Friend service reinstall, API process/health stability, Research OS desktop process launch, clean uninstall and port/service cleanup — PASS.
+- Authenticode signing — SKIPPED because this run was not explicitly authorized for signing; candidate remains unsigned and is not a signed release.
+- Exact-head workflow status at refresh: 20/21 completed successfully, 0 failed, 1 workflow still running only the artifact-upload/finalization step.
+
+This establishes the Windows installer E2E on the disposable CI runner. It does not establish a real authenticated user login or interactive UI journey on the user's PC. PR #137 remains Draft pending the final workflow terminal state, review, branch protection and merge authorization.
