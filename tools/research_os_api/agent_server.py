@@ -269,7 +269,17 @@ class AgentResearchOSHandler(ResearchOSHandler):
         if abs(int(time.time()) - timestamp_value) > 300:
             self._send(HTTPStatus.UNAUTHORIZED, {"error": "callback_timestamp_expired"})
             return
-        signed = timestamp.encode("ascii") + b"." + raw
+        executor_id = str(self.headers.get("X-Research-OS-Executor-ID", "")).strip()
+        if (
+            not executor_id
+            or len(executor_id) > 128
+            or any(character.isspace() for character in executor_id)
+        ):
+            self._send(HTTPStatus.BAD_REQUEST, {"error": "callback_executor_identity_invalid"})
+            return
+        signed = (
+            timestamp.encode("ascii") + b"." + executor_id.encode("utf-8") + b"." + raw
+        )
         expected = "sha256=" + hmac.new(
             secret.encode("utf-8"), signed, hashlib.sha256
         ).hexdigest()
@@ -300,8 +310,7 @@ class AgentResearchOSHandler(ResearchOSHandler):
         if intent is None:
             self._send(HTTPStatus.NOT_FOUND, {"error": "dispatch_intent_not_found"})
             return
-        executor_id = str(self.headers.get("X-Research-OS-Executor-ID", "")).strip()
-        if not executor_id or executor_id != intent["executor_id"]:
+        if executor_id != intent["executor_id"]:
             self._send(HTTPStatus.FORBIDDEN, {"error": "callback_executor_mismatch"})
             return
         try:
