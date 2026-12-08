@@ -23,7 +23,7 @@ class AgentExecutorCallbackApiTests(unittest.TestCase):
     def setUp(self):
         self.original_orchestrator = agent_server.ORCHESTRATOR
         self.original_secret = os.environ.get("RESEARCH_OS_EXECUTOR_CALLBACK_SECRET")
-        self.secret = "test-only-executor-callback-secret-at-least-32"
+        self.secret = hashlib.sha256(b"research-os-callback-test-fixture").hexdigest()
         os.environ["RESEARCH_OS_EXECUTOR_CALLBACK_SECRET"] = self.secret
         self.temp = tempfile.TemporaryDirectory()
         self.db = CloudLocalStore(sqlite_path=Path(self.temp.name) / "callbacks.sqlite3")
