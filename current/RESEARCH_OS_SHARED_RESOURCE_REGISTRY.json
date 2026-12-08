@@ -438,6 +438,78 @@
         "SBOM/provenance evidence reconciliation",
         "installer upgrade/rollback and actual Windows acceptance"
       ]
+    },
+    {
+      "id": "execution_queue",
+      "name": "V3 durable execution queue, worker pool, leases and outbox",
+      "authority": "Existing v3/research_os_v3 SQLite queue, lease/ownership checks, retry and dead-letter handling, bounded worker pool, durable event/outbox delivery; distinct from the API orchestration run/dispatch-intent ledger.",
+      "source_of_truth_paths": [
+        "v3/research_os_v3/queue.py",
+        "v3/worker_pool.py",
+        "v3/research_os_v3/durable_events.py",
+        "v3/scripts/drain_outbox.py"
+      ],
+      "maturity": "local_queue_worker_and_outbox_implemented_distributed_cloud_ownership_and_deployment_unverified",
+      "shared_across": [
+        "Cloud worker",
+        "Local Agent",
+        "Orchestration",
+        "Audit/Evidence"
+      ],
+      "dependencies": [
+        "durable_orchestration",
+        "cloud_persistence",
+        "identity_session_tenant"
+      ],
+      "must_not_duplicate": [
+        "second queue or scheduler",
+        "using API dispatch-intent ledger as a replacement for queue delivery",
+        "treating process-local worker pool or local SQLite as distributed production execution"
+      ],
+      "gaps": [
+        "document queue authority versus API dispatch-intent authority and transactional handoff",
+        "distributed multi-process ownership and Cloud deployment/recovery",
+        "queue/outbox PostgreSQL or shared broker topology and operational monitoring"
+      ]
+    },
+    {
+      "id": "plugin_marketplace",
+      "name": "Signed Plugin Marketplace and scoped plugin lifecycle",
+      "authority": "Proposed marketplace control plane for plugin catalog, provenance/signature verification, owner-scoped install/enable/disable/update and capability grants; reuse existing package/function inventory, API management, policy/grants, audit and release provenance rather than creating parallel authorities.",
+      "source_of_truth_paths": [
+        "docs/PLUGIN_MARKETPLACE_EVOLUTION_PLAN.md",
+        "current/PACKAGE_FUNCTION_CONTROL_SURFACE.json",
+        "docs/API_MANAGEMENT_PLATFORM_CONTRACT.md",
+        ".github/workflows/"
+      ],
+      "maturity": "gap_registered_issue_157_not_implemented_or_security_qualified",
+      "shared_across": [
+        "Control Center",
+        "API management",
+        "Policy/Grants",
+        "Release/Provenance",
+        "MCP"
+      ],
+      "dependencies": [
+        "identity_session_tenant",
+        "policy_permission_grants",
+        "api_management",
+        "audit_evidence",
+        "release_provenance",
+        "cloud_persistence"
+      ],
+      "must_not_duplicate": [
+        "independent API key or permission store",
+        "unsigned/unverified plugin installation",
+        "plugin-supplied owner or capability authority",
+        "unrestricted plugin code execution"
+      ],
+      "gaps": [
+        "catalog/package manifest and signer/provenance verification contract",
+        "owner-scoped install lifecycle, revocation and rollback",
+        "sandboxing, capability allowlist, dependency and supply-chain scanning",
+        "marketplace UI and adversarial security tests"
+      ]
     }
   ],
   "open_decisions": [
@@ -446,7 +518,8 @@
     "Complete Local Agent enrollment, outbound transport and Cloud worker deployment.",
     "Finalize the canonical client-shell boundary while preserving the existing Flutter app and separate web surface.",
     "Select production telemetry export/backend and retention policy.",
-    "Complete the existing release trust-root and signed artifact evidence with owner approval."
+    "Complete the existing release trust-root and signed artifact evidence with owner approval.",
+    "Define the execution-queue handoff boundary: V3 queue/worker/outbox owns delivery and lease lifecycle; API orchestration store owns run/step/dispatch intent and callback reconciliation."
   ],
   "external_references": [
     "https://render.com/docs/free",
@@ -461,6 +534,8 @@
     "This registry is a source-backed proposal and does not assert production readiness.",
     "Render service observations are time-bound; external database and object-storage credentials were not inspected.",
     "No production environment, database, storage, deployment, restart, or owner-local data was changed.",
-    "Implementation changes require scoped issues/PRs, exact-head CI, review and post-merge verification."
+    "Implementation changes require scoped issues/PRs, exact-head CI, review and post-merge verification.",
+    "The V3 execution queue is a distinct delivery authority and must not be collapsed into or duplicated by the orchestration dispatch-intent ledger.",
+    "Plugin Marketplace is a proposed capability tracked by issue #157; registry presence is not implementation or security acceptance."
   ]
 }
