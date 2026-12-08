@@ -115,7 +115,7 @@ class DurableDispatchIntentTests(unittest.TestCase):
             operation="agent_task.submit",
         )
         intent = self.durable.get_dispatch_intent("owner-a", created["run_id"], key)
-        self.assertEqual("completed", completed["status"])
+        self.assertEqual("completed", completed["status"], f"run={completed!r}; intent={intent!r}")
         self.assertEqual(1, runtime.calls)
         self.assertEqual(key, runtime.last_context["idempotency_key"])
         self.assertEqual("completed", intent["status"])
