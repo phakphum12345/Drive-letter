@@ -401,19 +401,33 @@ class AgentOrchestrator:
                             task_id=task.get("task_id"),
                             result=dispatch_snapshot if intent_status != "reconciliation_required" else None,
                         ) if claim is not None else None
-                    except ValueError:
+                    except ValueError as exc:
                         if claim is not None:
                             self.durable_store.transition_dispatch(
                                 claim, dispatch_key,
                                 expected_status="dispatching",
                                 status="reconciliation_required",
                             )
+                        # Store validation errors are fixed internal reason codes;
+                        # retain only an allowlisted code for operator diagnostics.
+                        safe_store_error = str(exc)
+                        if safe_store_error not in {
+                            "dispatch_transition_invalid",
+                            "dispatch_result_must_be_object",
+                            "dispatch_result_contains_secret_like_field",
+                            "dispatch_result_too_large",
+                        }:
+                            safe_store_error = "dispatch_result_rejected"
                         step.status = "reconciliation_required"
                         step.error = "executor result failed safe persistence validation; operator reconciliation required"
                         run.status = "reconciliation_required"
                         self._record_event(
                             run, "step.reconciliation_required", step_id=step.step_id,
-                            detail={"attempt": context["attempt"], "reason": "executor_result_persistence_rejected"},
+                            detail={
+                                "attempt": context["attempt"],
+                                "reason": "executor_result_persistence_rejected",
+                                "storage_error_code": safe_store_error,
+                            },
                         )
                         self._persist()
                         return self._payload(run)
