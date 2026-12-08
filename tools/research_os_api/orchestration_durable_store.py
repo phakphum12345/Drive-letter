@@ -22,6 +22,7 @@ except ImportError:  # pragma: no cover - direct unittest discovery
 _UNSAFE_AFTER_EXPIRED_CLAIM = {
     "running", "queued", "blocked", "interrupted", "awaiting_confirmation"
 }
+_TERMINAL_RUN_STATES = {"completed", "failed", "cancelled"}
 
 
 def _token_hash(token: str) -> str:
