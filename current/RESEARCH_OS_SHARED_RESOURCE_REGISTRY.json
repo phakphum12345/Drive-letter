@@ -477,7 +477,7 @@
       "name": "Signed Plugin Marketplace and scoped plugin lifecycle",
       "authority": "Proposed marketplace control plane for plugin catalog, provenance/signature verification, owner-scoped install/enable/disable/update and capability grants; reuse existing package/function inventory, API management, policy/grants, audit and release provenance rather than creating parallel authorities.",
       "source_of_truth_paths": [
-        "docs/PLUGIN_MARKETPLACE_EVOLUTION_PLAN.md",
+        "docs/FINAL_REMAINING_GAP_REGISTER.md",
         "current/PACKAGE_FUNCTION_CONTROL_SURFACE.json",
         "docs/API_MANAGEMENT_PLATFORM_CONTRACT.md",
         ".github/workflows/"
