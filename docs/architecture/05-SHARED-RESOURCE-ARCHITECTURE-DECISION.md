@@ -9,7 +9,7 @@
 
 The repository contains a mature but multi-layered application: Python API/control-plane services, an Owner Friend runtime, a canonical Flutter client, a separate browser client, Cloud/Local orchestration contracts, provider integrations, API management, MCP experiments and Windows distribution. The global capability register marks data durability, API deployment, identity, security, platform/Agent, resilience, E2E and observability as partial or blocked.
 
-This ADR prevents new work from creating duplicate databases, queues, schedulers, permission stores, provider registries, audit pipelines or UI shells.
+This ADR prevents new work from creating duplicate databases, queues, schedulers, permission stores, provider registries, audit pipelines or UI shells. It distinguishes the V3 execution-delivery queue from the API orchestration dispatch-intent ledger: they are complementary authorities, not competing queue implementations.
 
 ## 2. Proposed target architecture
 
@@ -38,10 +38,15 @@ Adopt a **Shared Control Plane with separate Cloud and Local Execution Planes**:
 | MCP | Read-only STDIO prototype | No writes, shell execution, public listener or release authority |
 | Observability | Existing structured events/correlation IDs with OpenTelemetry-compatible export | Production backend, alerting and retention remain open |
 | Release/provenance | Existing release authority and Authenticode gates (PRs #114/#117), Windows distribution CI (#138) | Reconcile missing SBOM/provenance/signing evidence; do not create a parallel pipeline |
+| Execution queue/delivery | Existing V3 SQLite queue, bounded worker pool, lease ownership, retries/DLQ and durable outbox | Distinct from API run/step/dispatch-intent ledger; distributed Cloud topology and handoff remain open |
+| Plugin Marketplace | Proposed signed catalog and scoped lifecycle reusing API management, policy/grants, audit and release provenance (#157) | Not implemented or security-qualified; no parallel key/permission authority or unrestricted plugin execution |
 
 The machine-readable companion is `current/RESEARCH_OS_SHARED_RESOURCE_REGISTRY.json`. Its maturity values are evidence labels, not acceptance claims.
 
 ## 4. Data and execution boundaries
+
+- The V3 queue/worker pool owns delivery leases, retry/DLQ and outbox publication. The API orchestration store owns run/step state, dispatch intent, executor idempotency identity and callback reconciliation. Handoff must be transactional or recoverable and must never create a second scheduler.
+- The Plugin Marketplace (#157) is a proposed capability only. It must reuse API management, policy/grants, audit and release provenance; install/update/revoke operations require verified owner scope, signature/provenance checks and sandboxed capability allowlists.
 
 1. Classify every store as LOCAL_ONLY, CLOUD_ELIGIBLE_METADATA, APPROVED_ARTIFACT or SECRET before migration.
 2. Never infer an owner for legacy ownerless data. Preserve source data and require owner-approved mapping.
