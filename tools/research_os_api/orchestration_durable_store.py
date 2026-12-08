@@ -35,13 +35,13 @@ _SENSITIVE_FIELD_MARKERS = (
     "authorization", "credential", "private_key", "cookie",
 )
 _SENSITIVE_VALUE_PATTERNS = (
-    re.compile(r"(?i)\\bbearer\\s+[A-Za-z0-9._~+/=-]{24,}\\b"),
+    re.compile(r"(?i)\bbearer\s+[A-Za-z0-9._~+/=-]{24,}\b"),
     re.compile(r"-----BEGIN (?:RSA |EC |OPENSSH |DSA )?PRIVATE KEY-----"),
-    re.compile(r"\\b(?:ghp|gho|ghu|ghs|ghr)_[A-Za-z0-9_]{20,}\\b"),
-    re.compile(r"\\bgithub_pat_[A-Za-z0-9_]{20,}\\b"),
-    re.compile(r"\\bsk-[A-Za-z0-9_-]{20,}\\b"),
-    re.compile(r"\\bAKIA[0-9A-Z]{16}\\b"),
-    re.compile(r"\\bxox[baprs]-[A-Za-z0-9-]{20,}\\b"),
+    re.compile(r"\b(?:ghp|gho|ghu|ghs|ghr)_[A-Za-z0-9_]{20,}\b"),
+    re.compile(r"\bgithub_pat_[A-Za-z0-9_]{20,}\b"),
+    re.compile(r"\bsk-[A-Za-z0-9_-]{20,}\b"),
+    re.compile(r"\bAKIA[0-9A-Z]{16}\b"),
+    re.compile(r"\bxox[baprs]-[A-Za-z0-9-]{20,}\b"),
 )
 
 
