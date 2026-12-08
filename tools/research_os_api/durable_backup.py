@@ -141,7 +141,12 @@ def verify_backup(archive: Path) -> dict[str, Any]:
 
 def restore_backup(archive: Path, destination: Path, *, apply: bool = False) -> dict[str, Any]:
     manifest = verify_backup(archive)
-    destination = destination.expanduser().resolve()
+    destination = destination.expanduser()
+    # Do not silently follow a caller-supplied destination symlink. Resolve only
+    # after this check so a link cannot redirect a restore into another tree.
+    if destination.is_symlink():
+        raise BackupError("restore destination must not be a symbolic link")
+    destination = destination.resolve()
     if destination.exists() and not destination.is_dir():
         raise BackupError("restore destination exists and is not a directory")
     conflicts = []
