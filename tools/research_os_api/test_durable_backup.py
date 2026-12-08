@@ -83,7 +83,7 @@ class DurableBackupTests(unittest.TestCase):
             destination.symlink_to(target, target_is_directory=True)
         except (OSError, NotImplementedError) as exc:
             self.skipTest(f"directory symlinks unavailable: {exc}")
-        with self.assertRaisesRegex(BackupError, "must not be a symbolic link"):
+        with self.assertRaisesRegex(BackupError, "path must not contain symbolic links"):
             restore_backup(self.archive, destination, apply=True)
         self.assertEqual(list(target.iterdir()), [])
 
