@@ -10,6 +10,7 @@ from __future__ import annotations
 import hashlib
 import json
 import secrets
+import re
 import uuid
 from typing import Any
 
@@ -33,6 +34,15 @@ _SENSITIVE_FIELD_MARKERS = (
     "secret", "password", "api_key", "access_token", "refresh_token",
     "authorization", "credential", "private_key", "cookie",
 )
+_SENSITIVE_VALUE_PATTERNS = (
+    re.compile(r"(?i)\\bbearer\\s+[A-Za-z0-9._~+/=-]{24,}\\b"),
+    re.compile(r"-----BEGIN (?:RSA |EC |OPENSSH |DSA )?PRIVATE KEY-----"),
+    re.compile(r"\\b(?:ghp|gho|ghu|ghs|ghr)_[A-Za-z0-9_]{20,}\\b"),
+    re.compile(r"\\bgithub_pat_[A-Za-z0-9_]{20,}\\b"),
+    re.compile(r"\\bsk-[A-Za-z0-9_-]{20,}\\b"),
+    re.compile(r"\\bAKIA[0-9A-Z]{16}\\b"),
+    re.compile(r"\\bxox[baprs]-[A-Za-z0-9-]{20,}\\b"),
+)
 
 
 def _contains_sensitive_fields(value: Any) -> bool:
@@ -46,11 +56,7 @@ def _contains_sensitive_fields(value: Any) -> bool:
     elif isinstance(value, (list, tuple)):
         return any(_contains_sensitive_fields(item) for item in value)
     elif isinstance(value, str):
-        lowered = value.casefold()
-        return any(marker in lowered for marker in (
-            "bearer ", "-----begin", "ghp_", "github_pat_", "sk-proj-",
-            "sk-", "xoxb-", "xoxp-", "akia",
-        ))
+        return any(pattern.search(value) for pattern in _SENSITIVE_VALUE_PATTERNS)
     return False
 
 
