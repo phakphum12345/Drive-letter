@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import re
 import uuid
 from typing import Any
 
@@ -24,15 +25,27 @@ _SENSITIVE_FIELD_MARKERS = (
     "secret", "password", "api_key", "access_token", "refresh_token",
     "authorization", "credential", "private_key", "cookie",
 )
+_SENSITIVE_VALUE_PATTERNS = (
+    re.compile(r"(?i)\\bbearer\\s+[A-Za-z0-9._~+/=-]{24,}\\b"),
+    re.compile(r"-----BEGIN (?:RSA |EC |OPENSSH |DSA )?PRIVATE KEY-----"),
+    re.compile(r"\\b(?:ghp|gho|ghu|ghs|ghr)_[A-Za-z0-9_]{20,}\\b"),
+    re.compile(r"\\bgithub_pat_[A-Za-z0-9_]{20,}\\b"),
+    re.compile(r"\\bsk-[A-Za-z0-9_-]{20,}\\b"),
+    re.compile(r"\\bAKIA[0-9A-Z]{16}\\b"),
+    re.compile(r"\\bxox[baprs]-[A-Za-z0-9-]{20,}\\b"),
+)
+
+
+def _contains_sensitive_value(value: str) -> bool:
+    return any(pattern.search(value) for pattern in _SENSITIVE_VALUE_PATTERNS)
 
 
 def _safe_reason(reason: Any) -> str:
     value = str(reason or "").strip()[:500]
     lowered = value.casefold()
     if any(marker in lowered for marker in (
-        "bearer ", "api_key", "access_token", "refresh_token",
-        "-----begin", "ghp_", "sk-",
-    )):
+        "bearer ", "api_key", "access_token", "refresh_token", "-----begin",
+    )) or _contains_sensitive_value(value):
         raise ValueError("permission_grant_reason_contains_secret_like_value")
     return value
 
@@ -48,11 +61,7 @@ def _contains_sensitive_fields(value: Any) -> bool:
     elif isinstance(value, (list, tuple)):
         return any(_contains_sensitive_fields(item) for item in value)
     elif isinstance(value, str):
-        lowered = value.casefold()
-        return any(marker in lowered for marker in (
-            "bearer ", "-----begin", "ghp_", "github_pat_", "sk-proj-",
-            "sk-", "xoxb-", "xoxp-", "akia",
-        ))
+        return _contains_sensitive_value(value)
     return False
 
 
@@ -375,6 +384,8 @@ class OrchestrationPermissionStore:
             executor_id=str(executor_id), operation=str(operation),
             request_payload=request_payload,
         ))
+        expired_grant = False
+        consumed_payload = None
         with self.store._transaction() as db:
             now = self._db_now_ms(db)
             lock = " FOR UPDATE" if self.store.backend == "postgres" else ""
@@ -425,28 +436,32 @@ class OrchestrationPermissionStore:
                     (owner, grant_id, now),
                 )
                 self._audit(db, grant_id, owner, "grant.expired", None, now)
-                raise PermissionError("permission_grant_not_usable")
-            if row["state"] != "approved":
-                raise PermissionError("permission_grant_not_usable")
-            result = self.store._execute(
-                db,
-                """UPDATE research_os_orchestration_permission_grants
-                   SET state='consumed',consumed_at_ms=?,dispatch_idempotency_key=?,fencing_token=?
-                   WHERE owner_id=? AND grant_id=? AND state='approved' AND expires_at_ms>?""",
-                (now, dispatch_idempotency_key, int(claim["fencing_token"]),
-                 owner, grant_id, now),
-            )
-            if result.rowcount != 1:
-                raise PermissionError("permission_grant_already_consumed")
-            self._audit(db, grant_id, owner, "grant.consumed", principal_id, now,
-                        {"dispatch_idempotency_key": dispatch_idempotency_key,
-                         "fencing_token": int(claim["fencing_token"])})
-            updated = self.store._execute(
-                db,
-                "SELECT * FROM research_os_orchestration_permission_grants WHERE owner_id=? AND grant_id=?",
-                (owner, grant_id),
-            ).fetchone()
-            return self._payload(updated)
+                expired_grant = True
+            else:
+                if row["state"] != "approved":
+                    raise PermissionError("permission_grant_not_usable")
+                result = self.store._execute(
+                    db,
+                    """UPDATE research_os_orchestration_permission_grants
+                       SET state='consumed',consumed_at_ms=?,dispatch_idempotency_key=?,fencing_token=?
+                       WHERE owner_id=? AND grant_id=? AND state='approved' AND expires_at_ms>?""",
+                    (now, dispatch_idempotency_key, int(claim["fencing_token"]),
+                     owner, grant_id, now),
+                )
+                if result.rowcount != 1:
+                    raise PermissionError("permission_grant_already_consumed")
+                self._audit(db, grant_id, owner, "grant.consumed", principal_id, now,
+                            {"dispatch_idempotency_key": dispatch_idempotency_key,
+                             "fencing_token": int(claim["fencing_token"])})
+                updated = self.store._execute(
+                    db,
+                    "SELECT * FROM research_os_orchestration_permission_grants WHERE owner_id=? AND grant_id=?",
+                    (owner, grant_id),
+                ).fetchone()
+                consumed_payload = self._payload(updated)
+        if expired_grant:
+            raise PermissionError("permission_grant_not_usable")
+        return consumed_payload
 
     def revoke_grant(self, *, owner_id: str, grant_id: str, actor_id: str, reason: str = "") -> bool:
         owner, grant, actor = (str(v or "").strip() for v in (owner_id, grant_id, actor_id))
