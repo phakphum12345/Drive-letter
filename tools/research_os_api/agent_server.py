@@ -388,16 +388,18 @@ def main() -> int:
     parser.add_argument("--host", default=os.getenv("RESEARCH_OS_API_HOST", "127.0.0.1"))
     parser.add_argument("--port", type=int, default=int(os.getenv("RESEARCH_OS_API_PORT", "8787")))
     args = parser.parse_args()
-    configure_orchestrator()
-    server = ThreadingHTTPServer((args.host, args.port), AgentResearchOSHandler)
-    print(f"Research OS Agent API listening on http://{args.host}:{args.port}")
+    server = None
     try:
+        configure_orchestrator()
+        server = ThreadingHTTPServer((args.host, args.port), AgentResearchOSHandler)
+        print(f"Research OS Agent API listening on http://{args.host}:{args.port}")
         server.serve_forever()
     except KeyboardInterrupt:
         pass
     finally:
-        server.server_close()
-        ORCHESTRATOR.close()
+        if server is not None:
+            server.server_close()
+        close_orchestrator()
     return 0
 
 
