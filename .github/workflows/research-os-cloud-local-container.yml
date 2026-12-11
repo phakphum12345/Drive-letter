@@ -157,34 +157,25 @@ jobs:
             -e PORT=8080 \
             -p 127.0.0.1:18080:8080 \
             research-os-api:ci
-      - name: Verify health and fail-closed storage behavior
+      - name: Verify cloud API fails closed without database configuration
         shell: bash
         run: |
           set -euo pipefail
-          python - <<'PY'
-          import time
-          import urllib.error
-          import urllib.request
+          for attempt in $(seq 1 15); do
+            state="$(docker inspect --format='{{.State.Status}}' research-os-api-ci)"
+            if [ "$state" = "exited" ]; then
+              break
+            fi
+            sleep 1
+          done
 
-          base = "http://127.0.0.1:18080"
-          for _ in range(30):
-              try:
-                  with urllib.request.urlopen(base + "/health", timeout=2) as response:
-                      assert response.status == 200
-                  break
-              except Exception:
-                  time.sleep(1)
-          else:
-              raise SystemExit("API health endpoint did not become ready")
-
-          request = urllib.request.Request(base + "/api/v1/jobs", data=b"{}", headers={"Content-Type": "application/json"}, method="POST")
-          try:
-              urllib.request.urlopen(request, timeout=3)
-          except urllib.error.HTTPError as error:
-              assert error.code == 503, f"expected fail-closed 503, got {error.code}"
-          else:
-              raise SystemExit("cloud API unexpectedly accepted requests without PostgreSQL")
-          PY
+          state="$(docker inspect --format='{{.State.Status}}' research-os-api-ci)"
+          test "$state" = "exited"
+          exit_code="$(docker inspect --format='{{.State.ExitCode}}' research-os-api-ci)"
+          test "$exit_code" -ne 0
+          logs="$(docker logs research-os-api-ci 2>&1)"
+          printf '%s\n' "$logs"
+          grep -Fq "cloud mode requires explicit RESEARCH_OS_ORCHESTRATION_BACKEND=database configuration" <<<"$logs"
       - name: Container logs on failure
         if: failure()
         run: docker logs research-os-api-ci || true
