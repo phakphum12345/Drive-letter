@@ -6,7 +6,6 @@ import sys
 import unittest
 from pathlib import Path
 
-
 REPO_ROOT = Path(__file__).resolve().parents[2]
 API_ROOT = REPO_ROOT / "tools" / "research_os_api"
 
@@ -42,21 +41,21 @@ class CloudImportSafetyTests(unittest.TestCase):
 
     def test_cloud_startup_without_database_backend_fails_closed(self) -> None:
         result = self._run_isolated(
-            "import agent_server; "
-            "try: agent_server.configure_orchestrator()\n"
-            "except RuntimeError as exc:\n"
-            " assert 'requires explicit RESEARCH_OS_ORCHESTRATION_BACKEND=database' in str(exc)\n"
-            "else: raise AssertionError('Cloud startup unexpectedly accepted missing backend')\n"
+            "import agent_server\\n"
+            "try: agent_server.configure_orchestrator()\\n"
+            "except RuntimeError as exc:\\n"
+            " assert 'requires explicit RESEARCH_OS_ORCHESTRATION_BACKEND=database' in str(exc)\\n"
+            "else: raise AssertionError('Cloud startup unexpectedly accepted missing backend')\\n"
             "assert agent_server.ORCHESTRATOR is None"
         )
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
 
     def test_cloud_database_startup_failure_does_not_fall_back(self) -> None:
         result = self._run_isolated(
-            "import agent_server; "
-            "try: agent_server.configure_orchestrator()\n"
-            "except Exception:\n"
-            " assert agent_server.ORCHESTRATOR is None\n"
+            "import agent_server\\n"
+            "try: agent_server.configure_orchestrator()\\n"
+            "except Exception:\\n"
+            " assert agent_server.ORCHESTRATOR is None\\n"
             "else: raise AssertionError('Cloud startup unexpectedly accepted unavailable database')",
             backend="database",
         )
