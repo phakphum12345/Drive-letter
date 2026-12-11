@@ -191,12 +191,13 @@ class CloudResearchOSHandler(V2ResearchOSHandler):
 def main() -> int:
     host = os.getenv("HOST", "0.0.0.0")
     port = int(os.getenv("PORT", "10000"))
-    # Validate and initialize the required Cloud database backend before starting Friend.
-    # This remains fail-closed; no local JSON/SQLite fallback is permitted in Cloud.
-    agent_server.configure_orchestrator()
-    friend_service = _ensure_friend_service()
+    friend_service = None
     server = None
     try:
+        # Validate and initialize the required Cloud database backend before starting Friend.
+        # This remains fail-closed; no local JSON/SQLite fallback is permitted in Cloud.
+        agent_server.configure_orchestrator()
+        friend_service = _ensure_friend_service()
         server = ThreadingHTTPServer((host, port), CloudResearchOSHandler)
         actual_port = int(server.server_address[1])
         os.environ["RESEARCH_OS_API_PORT"] = str(actual_port)
