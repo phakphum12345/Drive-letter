@@ -73,8 +73,11 @@ def configure_orchestrator() -> AgentOrchestrator:
 
 def close_orchestrator() -> None:
     """Close the process-owned orchestrator when one was initialized."""
-    if ORCHESTRATOR is not None:
-        close_orchestrator()
+    global ORCHESTRATOR
+    orchestrator = ORCHESTRATOR
+    ORCHESTRATOR = None
+    if orchestrator is not None:
+        orchestrator.close()
 
 
 class AgentResearchOSHandler(ResearchOSHandler):
