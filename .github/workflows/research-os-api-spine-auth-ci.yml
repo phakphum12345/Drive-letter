@@ -92,7 +92,13 @@ jobs:
       - name: Install PostgreSQL storage dependencies
         run: python -m pip install -r tools/research_os_api/contract-requirements.txt -r tools/research_os_api/cloud-local-requirements.txt
       - name: Run durable orchestration SQLite and PostgreSQL adversarial tests
-        run: python -m unittest test_orchestration_durable_store test_agent_orchestrator_durable -v
+        run: >-
+          python -m unittest
+          test_orchestration_durable_store
+          test_agent_orchestrator_durable
+          test_orchestration_dispatch_idempotency
+          test_agent_executor_callback_api
+          -v
 
   package-control-browser:
     name: Package Control Chromium E2E

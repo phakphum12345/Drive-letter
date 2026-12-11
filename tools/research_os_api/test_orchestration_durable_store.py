@@ -60,9 +60,9 @@ class DurableOrchestrationStoreTests(unittest.TestCase):
         self.db_path = Path(self.temp.name) / "orchestration.sqlite3"
         self.store = CloudLocalStore(sqlite_path=self.db_path)
         self.durable = DurableOrchestrationStore(self.store)
-        self.assertEqual(1, self.durable.schema_version())
+        self.assertEqual(2, self.durable.schema_version())
         DurableOrchestrationStore(self.store)  # idempotent schema initialization
-        self.assertEqual(1, self.durable.schema_version())
+        self.assertEqual(2, self.durable.schema_version())
         self.durable.create_run("owner-a", {
             "run_id": "run-a", "owner_id": "owner-a", "status": "planned",
             "steps": [{"step_id": "one", "status": "planned"}], "events": [],
