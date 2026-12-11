@@ -12,6 +12,7 @@ from http.server import ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import urlsplit
 
+import agent_server
 from v2_server import V2ResearchOSHandler
 
 
@@ -190,9 +191,13 @@ class CloudResearchOSHandler(V2ResearchOSHandler):
 def main() -> int:
     host = os.getenv("HOST", "0.0.0.0")
     port = int(os.getenv("PORT", "10000"))
-    friend_service = _ensure_friend_service()
+    friend_service = None
     server = None
     try:
+        # Validate and initialize the required Cloud database backend before starting Friend.
+        # This remains fail-closed; no local JSON/SQLite fallback is permitted in Cloud.
+        agent_server.configure_orchestrator()
+        friend_service = _ensure_friend_service()
         server = ThreadingHTTPServer((host, port), CloudResearchOSHandler)
         actual_port = int(server.server_address[1])
         os.environ["RESEARCH_OS_API_PORT"] = str(actual_port)
@@ -205,6 +210,7 @@ def main() -> int:
             server.server_close()
         if friend_service is not None:
             friend_service.close()
+        agent_server.close_orchestrator()
     return 0
 
 

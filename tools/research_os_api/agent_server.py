@@ -57,7 +57,27 @@ def _configured_orchestrator() -> AgentOrchestrator:
         raise
 
 
-ORCHESTRATOR = _configured_orchestrator()
+# Backend construction is deliberately deferred until the process entrypoint starts.
+# Importing this module for handler registration or tests must not initialize
+# production storage or depend on the ambient Render environment.
+ORCHESTRATOR: AgentOrchestrator | None = None
+
+
+def configure_orchestrator() -> AgentOrchestrator:
+    """Initialize the configured backend once, at explicit application startup."""
+    global ORCHESTRATOR
+    if ORCHESTRATOR is None:
+        ORCHESTRATOR = _configured_orchestrator()
+    return ORCHESTRATOR
+
+
+def close_orchestrator() -> None:
+    """Close the process-owned orchestrator when one was initialized."""
+    global ORCHESTRATOR
+    orchestrator = ORCHESTRATOR
+    ORCHESTRATOR = None
+    if orchestrator is not None:
+        orchestrator.close()
 
 
 class AgentResearchOSHandler(ResearchOSHandler):
@@ -190,7 +210,7 @@ class AgentResearchOSHandler(ResearchOSHandler):
             try:
                 limit_raw = self._first_query_value(query, "limit")
                 limit = int(limit_raw) if limit_raw else None
-                runs = ORCHESTRATOR.list(
+                runs = configure_orchestrator().list(
                     status=self._first_query_value(query, "status"),
                     query=self._first_query_value(query, "q"),
                     agent=self._first_query_value(query, "agent"),
@@ -220,7 +240,7 @@ class AgentResearchOSHandler(ResearchOSHandler):
             if len(parts) == 2 and parts[1] == "timeline":
                 run_id = parts[0]
                 try:
-                    events = ORCHESTRATOR.timeline(run_id, owner_id=owner_id)
+                    events = configure_orchestrator().timeline(run_id, owner_id=owner_id)
                     self._send(HTTPStatus.OK, {"run_id": run_id, "events": events, "count": len(events)})
                 except ValueError as exc:
                     self._send(HTTPStatus.NOT_FOUND, {"error": "orchestration_not_found", "detail": str(exc)})
@@ -231,7 +251,7 @@ class AgentResearchOSHandler(ResearchOSHandler):
                 return
             run_id = parts[0]
             try:
-                self._send(HTTPStatus.OK, {"run": ORCHESTRATOR.get(run_id, owner_id=owner_id)})
+                self._send(HTTPStatus.OK, {"run": configure_orchestrator().get(run_id, owner_id=owner_id)})
             except ValueError as exc:
                 self._send(HTTPStatus.NOT_FOUND, {"error": "orchestration_not_found", "detail": str(exc)})
             return
@@ -302,7 +322,7 @@ class AgentResearchOSHandler(ResearchOSHandler):
                     raise ValueError("steps must be an array")
                 if not all(isinstance(item, dict) for item in steps):
                     raise ValueError("every step must be an object")
-                run = ORCHESTRATOR.create_run(
+                run = configure_orchestrator().create_run(
                     str(body.get("objective", "")),
                     [dict(item) for item in steps],
                     owner_id=owner_id,
@@ -330,14 +350,14 @@ class AgentResearchOSHandler(ResearchOSHandler):
                         return
                 body = self._read_json()
                 if action == "execute":
-                    run = ORCHESTRATOR.execute(run_id, confirmed=bool(body.get("confirmed", False)), owner_id=owner_id)
+                    run = configure_orchestrator().execute(run_id, confirmed=bool(body.get("confirmed", False)), owner_id=owner_id)
                 elif action == "confirm":
-                    run = ORCHESTRATOR.confirm(run_id, owner_id=owner_id)
+                    run = configure_orchestrator().confirm(run_id, owner_id=owner_id)
                 elif action == "retry":
                     step_id = body.get("step_id")
-                    run = ORCHESTRATOR.retry(run_id, step_id=str(step_id).strip() if step_id else None, owner_id=owner_id)
+                    run = configure_orchestrator().retry(run_id, step_id=str(step_id).strip() if step_id else None, owner_id=owner_id)
                 else:
-                    run = ORCHESTRATOR.cancel(run_id, owner_id=owner_id)
+                    run = configure_orchestrator().cancel(run_id, owner_id=owner_id)
                 self._send(HTTPStatus.OK, {"run": run})
             except ValueError as exc:
                 message = str(exc)
@@ -371,15 +391,18 @@ def main() -> int:
     parser.add_argument("--host", default=os.getenv("RESEARCH_OS_API_HOST", "127.0.0.1"))
     parser.add_argument("--port", type=int, default=int(os.getenv("RESEARCH_OS_API_PORT", "8787")))
     args = parser.parse_args()
-    server = ThreadingHTTPServer((args.host, args.port), AgentResearchOSHandler)
-    print(f"Research OS Agent API listening on http://{args.host}:{args.port}")
+    server = None
     try:
+        configure_orchestrator()
+        server = ThreadingHTTPServer((args.host, args.port), AgentResearchOSHandler)
+        print(f"Research OS Agent API listening on http://{args.host}:{args.port}")
         server.serve_forever()
     except KeyboardInterrupt:
         pass
     finally:
-        server.server_close()
-        ORCHESTRATOR.close()
+        if server is not None:
+            server.server_close()
+        close_orchestrator()
     return 0
 
 
