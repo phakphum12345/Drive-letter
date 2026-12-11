@@ -1,0 +1,541 @@
+{
+  "schema": "research-os.shared-resource-registry.v1",
+  "source_revision": "a1438ec35486355e77598b13da126fcf4d691e76",
+  "status": "proposed_inventory_not_runtime_acceptance",
+  "decision_status": "proposed_pending_architecture_review",
+  "principles": [
+    "One canonical authority per shared capability; reuse existing services before adding a new store, queue, scheduler, policy engine, provider registry or UI shell.",
+    "Shared Control Plane; separate Cloud and Local execution planes.",
+    "Cloud workers never receive arbitrary local filesystem access or direct Owner Friend loopback access.",
+    "Owner, tenant, profile, session and device scope are server-derived and enforced on every protected read/write.",
+    "Local JSON/SQLite and CI PostgreSQL fixtures are not evidence of hosted durability.",
+    "Unknown, blocked, skipped and unverified states are never promoted to PASS."
+  ],
+  "modes": {
+    "local": {
+      "purpose": "Use local files, installed tools, Windows applications and private Owner Friend capabilities under local policy.",
+      "authority": "Local Agent and Owner Friend remain private; loopback/private IPC only.",
+      "cloud_access": "Only explicitly approved metadata/artifacts; no implicit local data upload."
+    },
+    "cloud": {
+      "purpose": "Shared identity, policy, API, durable workflow metadata, approved cloud-eligible work and evidence.",
+      "authority": "Cloud Control Plane and separately deployed workers.",
+      "constraints": "Requires approved PostgreSQL/object storage, worker identity, leases/fencing, audit and production observability; Render Free filesystem is ephemeral."
+    },
+    "hybrid": {
+      "purpose": "Control Plane coordinates Cloud and Local work while each execution plane retains its own filesystem authority.",
+      "authority": "Outbound authenticated Local Agent connection; no public Friend endpoint.",
+      "constraints": "Source SHA, policy decision, grant, idempotency key and evidence are bound across handoff."
+    }
+  },
+  "resources": [
+    {
+      "id": "identity_session_tenant",
+      "name": "Identity, session, owner and tenant context",
+      "authority": "Python Research OS API verified server-side principal/session; Friend consumes verified owner/profile/session context.",
+      "source_of_truth_paths": [
+        "tools/research_os_api/",
+        "owner_special/research_os_friend/identity.py",
+        "owner_special/research_os_friend/identity_foundation.py"
+      ],
+      "maturity": "implemented_partial_live_two_principal_staging_unverified",
+      "shared_across": [
+        "API",
+        "Flutter",
+        "Web",
+        "Friend",
+        "Agent",
+        "MCP"
+      ],
+      "dependencies": [],
+      "must_not_duplicate": [
+        "client-supplied owner/profile/role",
+        "parallel session or token authority"
+      ],
+      "gaps": [
+        "approved OAuth test application and two independent staging principals",
+        "deployed cross-surface revoke/revoke-all and tenant-isolation evidence"
+      ]
+    },
+    {
+      "id": "policy_permission_grants",
+      "name": "Policy evaluation, capability classification and per-step grants",
+      "authority": "Server-side policy and durable grant/permission audit; protected mutation requires a current owner/session/run/step/attempt/executor/operation-bound grant.",
+      "source_of_truth_paths": [
+        "tools/research_os_api/",
+        "owner_special/research_os_friend/policy.py",
+        "owner_special/research_os_friend/capabilities.py"
+      ],
+      "maturity": "partial_wp04_pr141_draft",
+      "shared_across": [
+        "API",
+        "Control Center",
+        "Agent",
+        "Friend",
+        "MCP"
+      ],
+      "dependencies": [
+        "identity_session_tenant",
+        "durable_orchestration"
+      ],
+      "must_not_duplicate": [
+        "UI-only authorization",
+        "independent feature-specific permission stores"
+      ],
+      "gaps": [
+        "PR #141 exact-head CI and PostgreSQL concurrency/revocation",
+        "pending-grant Flutter UI and independent authorization review"
+      ]
+    },
+    {
+      "id": "durable_orchestration",
+      "name": "Run lifecycle, claims, fencing, dispatch intents and callback inbox",
+      "authority": "Existing AgentOrchestrator and DurableOrchestrationStore; WP-01/WP-02 merged, WP-03 PR #140 and WP-04 PR #141 remain under review.",
+      "source_of_truth_paths": [
+        "tools/research_os_api/agent_orchestrator.py",
+        "tools/research_os_api/orchestration_durable_store.py",
+        "tools/research_os_api/"
+      ],
+      "maturity": "partial_wp03_pr140_draft_wp04_pr141_draft",
+      "shared_across": [
+        "API",
+        "Cloud worker",
+        "Local Agent",
+        "Control Center"
+      ],
+      "dependencies": [
+        "identity_session_tenant",
+        "policy_permission_grants",
+        "cloud_persistence"
+      ],
+      "must_not_duplicate": [
+        "second scheduler/queue/run database",
+        "blind replay after ambiguous executor outcome"
+      ],
+      "gaps": [
+        "WP-03 callback/dispatch lifecycle exact-head CI",
+        "WP-04 grants and adversarial PostgreSQL tests",
+        "deployed worker and lease recovery"
+      ]
+    },
+    {
+      "id": "cloud_persistence",
+      "name": "CloudLocalStore, PostgreSQL and durable object/file storage",
+      "authority": "Existing CloudLocalStore and DurableOrchestrationStore contracts; PostgreSQL is required for Cloud multi-instance operation; object storage provider remains undecided.",
+      "source_of_truth_paths": [
+        "tools/research_os_api/cloud_local_store.py",
+        "tools/research_os_api/orchestration_durable_store.py",
+        "tools/platform_work_checkpoint.py",
+        "owner_special/research_os_friend/memory.py",
+        "owner_special/research_os_friend/evidence.py"
+      ],
+      "maturity": "local_and_contract_implemented_hosted_durability_unverified",
+      "shared_across": [
+        "API",
+        "Orchestration",
+        "Friend metadata",
+        "Evidence",
+        "Workspace",
+        "Artifacts"
+      ],
+      "dependencies": [
+        "identity_session_tenant"
+      ],
+      "must_not_duplicate": [
+        "per-feature databases",
+        "SQLite or ephemeral filesystem as Cloud production persistence"
+      ],
+      "gaps": [
+        "Render account has no managed PostgreSQL instance",
+        "Free Render web services cannot attach persistent disks",
+        "external PostgreSQL and object storage not verified",
+        "migration/export/restore/RPO/RTO drills absent"
+      ]
+    },
+    {
+      "id": "worker_local_agent",
+      "name": "Cloud worker and Windows Local Agent lifecycle",
+      "authority": "Cloud worker claims approved Cloud jobs; Local Agent owns local filesystem/tool access and connects outbound to Control Plane.",
+      "source_of_truth_paths": [
+        "docs/RESEARCH_OS_WORKER_POOL.md",
+        "docs/architecture/02-CLOUD-LOCAL-API-CONTRACT.md",
+        "tools/research_os_api/"
+      ],
+      "maturity": "contract_defined_deployment_and_e2e_incomplete",
+      "shared_across": [
+        "Orchestration",
+        "Windows",
+        "Cloud",
+        "Friend"
+      ],
+      "dependencies": [
+        "durable_orchestration",
+        "cloud_persistence",
+        "policy_permission_grants"
+      ],
+      "must_not_duplicate": [
+        "public Friend port",
+        "worker-side local filesystem authority",
+        "independent lease/fencing logic"
+      ],
+      "gaps": [
+        "Windows Agent enrollment/transport/heartbeat/revocation/upgrade",
+        "Cloud worker deployment and automatic recovery",
+        "real Windows acceptance separate from CI"
+      ]
+    },
+    {
+      "id": "owner_friend_runtime",
+      "name": "Private Owner Friend runtime, memory, evidence, approvals and learning",
+      "authority": "Owner Friend runtime and its owner/profile/session-scoped stores.",
+      "source_of_truth_paths": [
+        "owner_special/research_os_friend/runtime.py",
+        "owner_special/research_os_friend/orchestrator.py",
+        "owner_special/research_os_friend/memory.py",
+        "owner_special/research_os_friend/evidence.py",
+        "owner_special/research_os_friend/approval.py",
+        "owner_special/research_os_friend/agent_trace_store.py"
+      ],
+      "maturity": "local_runtime_implemented_cloud_data_transfer_not_approved",
+      "shared_across": [
+        "Local Agent",
+        "Flutter",
+        "API",
+        "Provider"
+      ],
+      "dependencies": [
+        "identity_session_tenant",
+        "policy_permission_grants"
+      ],
+      "must_not_duplicate": [
+        "Cloud copy of private Friend data without classification/consent",
+        "new memory or approval authority per UI"
+      ],
+      "gaps": [
+        "full owner data export/restore",
+        "store-by-store placement and retention",
+        "physical Windows runtime verification"
+      ]
+    },
+    {
+      "id": "provider_registry",
+      "name": "Local/cloud model provider registry and consent-controlled fallback",
+      "authority": "Existing Friend provider settings/router and provider readiness contracts.",
+      "source_of_truth_paths": [
+        "owner_special/research_os_friend/providers.py",
+        "owner_special/research_os_friend/provider_settings.py",
+        "docs/RESEARCH_OS_H4_FRIEND_RUNTIME.md"
+      ],
+      "maturity": "source_and_contract_tests_present_live_provider_health_unverified",
+      "shared_across": [
+        "Friend",
+        "API",
+        "Flutter",
+        "Cloud worker"
+      ],
+      "dependencies": [
+        "identity_session_tenant",
+        "policy_permission_grants"
+      ],
+      "must_not_duplicate": [
+        "separate provider selectors per surface",
+        "implicit fallback or reused consent"
+      ],
+      "gaps": [
+        "live Ollama test on owner-approved host",
+        "live Gemini staging test",
+        "provider timeout/quota/failure recovery evidence"
+      ]
+    },
+    {
+      "id": "audit_evidence",
+      "name": "Append-only audit, evidence and provenance",
+      "authority": "Existing API audit, Friend evidence/trace stores and orchestration claim/dispatch audit; one correlation identity across boundaries.",
+      "source_of_truth_paths": [
+        "owner_special/research_os_friend/evidence.py",
+        "owner_special/research_os_friend/agent_trace_store.py",
+        "owner_special/research_os_friend/evidence_provenance.py",
+        "tools/research_os_api/"
+      ],
+      "maturity": "partial_local_and_api_audit_production_durability_unverified",
+      "shared_across": [
+        "Identity",
+        "Policy",
+        "Orchestration",
+        "Agent",
+        "Provider",
+        "Control Center"
+      ],
+      "dependencies": [
+        "identity_session_tenant",
+        "cloud_persistence"
+      ],
+      "must_not_duplicate": [
+        "feature-local audit logs that cannot be correlated",
+        "secrets/prompts/personal content in logs"
+      ],
+      "gaps": [
+        "durable centralized event projection",
+        "retention/redaction/access controls",
+        "restore and correlation E2E"
+      ]
+    },
+    {
+      "id": "api_management",
+      "name": "API catalog, applications, keys, quotas, audit and usage",
+      "authority": "Existing Research OS API management service and canonical function/package inventory.",
+      "source_of_truth_paths": [
+        "tools/research_os_api/",
+        "current/PACKAGE_FUNCTION_CONTROL_SURFACE.json",
+        "docs/API_MANAGEMENT_PLATFORM_CONTRACT.md"
+      ],
+      "maturity": "partial_api_and_ui_inventory_incomplete",
+      "shared_across": [
+        "Control Center",
+        "External integrations",
+        "MCP",
+        "Developer access"
+      ],
+      "dependencies": [
+        "identity_session_tenant",
+        "policy_permission_grants",
+        "cloud_persistence",
+        "audit_evidence"
+      ],
+      "must_not_duplicate": [
+        "per-feature API key stores",
+        "parallel quota or audit systems"
+      ],
+      "gaps": [
+        "cross-store atomic key lifecycle",
+        "quota/rate/budget enforcement",
+        "full owner-only UI and API catalog lifecycle"
+      ]
+    },
+    {
+      "id": "canonical_clients_design",
+      "name": "Canonical client shells, design system, navigation and localization",
+      "authority": "Canonical Flutter app at apps/research_os_flutter; web client is a separate browser surface; shared API/capability contracts and design tokens.",
+      "source_of_truth_paths": [
+        "apps/research_os_flutter/lib/src/app_shell.dart",
+        "apps/research_os_flutter/lib/src/ui/",
+        "apps/research_os_flutter/assets/locales/en.json",
+        "apps/research_os_flutter/assets/locales/th.json",
+        "apps/research_os_web/"
+      ],
+      "maturity": "implemented_multiple_surfaces_architecture_reconciliation_required",
+      "shared_across": [
+        "Flutter",
+        "Web",
+        "Control Center",
+        "Localization"
+      ],
+      "dependencies": [
+        "identity_session_tenant",
+        "api_management"
+      ],
+      "must_not_duplicate": [
+        "historical or Owner-specific shells presented as a second canonical user shell",
+        "duplicated navigation or design token registries"
+      ],
+      "gaps": [
+        "formal shell/role ADR",
+        "18 packages/76 functions with only 16 verified bindings, 1 partial and 59 unbound in current inventory",
+        "Thai/English runtime coverage and accessibility evidence"
+      ]
+    },
+    {
+      "id": "mcp_read_only",
+      "name": "MCP interoperability adapter and capability boundary",
+      "authority": "Read-only STDIO prototype and repository MCP contract; no mutation capability in the initial scope.",
+      "source_of_truth_paths": [
+        "docs/MCP_PLATFORM_EVOLUTION_PLAN.md",
+        "docs/MCP_STDIO_ADAPTER.md",
+        ".github/workflows/native-mcp-engine-tests.yml"
+      ],
+      "maturity": "prototype_and_contract_tests_not_interoperability_qualified",
+      "shared_across": [
+        "Developer tools",
+        "Read-only discovery",
+        "Research"
+      ],
+      "dependencies": [
+        "identity_session_tenant",
+        "policy_permission_grants"
+      ],
+      "must_not_duplicate": [
+        "shell/process execution",
+        "public listener without separate ADR",
+        "write/deploy/merge capability"
+      ],
+      "gaps": [
+        "official client/Inspector interoperability",
+        "path traversal/symlink/TOCTOU hardening",
+        "bounded output/cancel/timeout and policy integration"
+      ]
+    },
+    {
+      "id": "observability",
+      "name": "Metrics, distributed tracing, structured logs, alerts and runbooks",
+      "authority": "Existing correlation IDs, structured request events and readiness evidence; production exporter/backend not qualified.",
+      "source_of_truth_paths": [
+        "tools/research_os_api/",
+        "docs/OBSERVABILITY_COVERAGE.md",
+        "docs/PRODUCTION_OBSERVABILITY_RUNBOOK.md"
+      ],
+      "maturity": "source_instrumentation_present_production_backend_unverified",
+      "shared_across": [
+        "API",
+        "Worker",
+        "Agent",
+        "Friend",
+        "Provider",
+        "Storage"
+      ],
+      "dependencies": [
+        "audit_evidence",
+        "cloud_persistence"
+      ],
+      "must_not_duplicate": [
+        "unbounded route labels",
+        "telemetry containing secrets/prompts/user content"
+      ],
+      "gaps": [
+        "OpenTelemetry-compatible trace/metric export",
+        "alert delivery and dashboards",
+        "retention and incident exercises"
+      ]
+    },
+    {
+      "id": "release_provenance",
+      "name": "Windows packaging, Authenticode, SBOM and release provenance",
+      "authority": "Existing release authority and Authenticode gates from PR #114/#117 plus Windows distribution CI from PR #138.",
+      "source_of_truth_paths": [
+        ".github/workflows/",
+        "docs/WINDOWS_CODE_SIGNING.md",
+        "docs/FINAL_WINDOWS_RELEASE_AUDIT.md",
+        "docs/RELEASE_ARTIFACT_INSTALLER_ALIGNMENT.md"
+      ],
+      "maturity": "release_gates_implemented_actual_signing_and_user_pc_acceptance_unverified",
+      "shared_across": [
+        "Flutter",
+        "API",
+        "Friend",
+        "Windows ServiceHost",
+        "Installer"
+      ],
+      "dependencies": [
+        "durable_orchestration",
+        "worker_local_agent",
+        "cloud_persistence"
+      ],
+      "must_not_duplicate": [
+        "second release/signing pipeline",
+        "unsigned artifact represented as production"
+      ],
+      "gaps": [
+        "owner-approved signer/trust root",
+        "SBOM/provenance evidence reconciliation",
+        "installer upgrade/rollback and actual Windows acceptance"
+      ]
+    },
+    {
+      "id": "execution_queue",
+      "name": "V3 durable execution queue, worker pool, leases and outbox",
+      "authority": "Existing v3/research_os_v3 SQLite queue, lease/ownership checks, retry and dead-letter handling, bounded worker pool, durable event/outbox delivery; distinct from the API orchestration run/dispatch-intent ledger.",
+      "source_of_truth_paths": [
+        "v3/research_os_v3/queue.py",
+        "v3/worker_pool.py",
+        "v3/research_os_v3/durable_events.py",
+        "v3/scripts/drain_outbox.py"
+      ],
+      "maturity": "local_queue_worker_and_outbox_implemented_distributed_cloud_ownership_and_deployment_unverified",
+      "shared_across": [
+        "Cloud worker",
+        "Local Agent",
+        "Orchestration",
+        "Audit/Evidence"
+      ],
+      "dependencies": [
+        "durable_orchestration",
+        "cloud_persistence",
+        "identity_session_tenant"
+      ],
+      "must_not_duplicate": [
+        "second queue or scheduler",
+        "using API dispatch-intent ledger as a replacement for queue delivery",
+        "treating process-local worker pool or local SQLite as distributed production execution"
+      ],
+      "gaps": [
+        "document queue authority versus API dispatch-intent authority and transactional handoff",
+        "distributed multi-process ownership and Cloud deployment/recovery",
+        "queue/outbox PostgreSQL or shared broker topology and operational monitoring"
+      ]
+    },
+    {
+      "id": "plugin_marketplace",
+      "name": "Signed Plugin Marketplace and scoped plugin lifecycle",
+      "authority": "Proposed marketplace control plane for plugin catalog, provenance/signature verification, owner-scoped install/enable/disable/update and capability grants; reuse existing package/function inventory, API management, policy/grants, audit and release provenance rather than creating parallel authorities.",
+      "source_of_truth_paths": [
+        "docs/FINAL_REMAINING_GAP_REGISTER.md",
+        "current/PACKAGE_FUNCTION_CONTROL_SURFACE.json",
+        "docs/API_MANAGEMENT_PLATFORM_CONTRACT.md",
+        ".github/workflows/"
+      ],
+      "maturity": "gap_registered_issue_157_not_implemented_or_security_qualified",
+      "shared_across": [
+        "Control Center",
+        "API management",
+        "Policy/Grants",
+        "Release/Provenance",
+        "MCP"
+      ],
+      "dependencies": [
+        "identity_session_tenant",
+        "policy_permission_grants",
+        "api_management",
+        "audit_evidence",
+        "release_provenance",
+        "cloud_persistence"
+      ],
+      "must_not_duplicate": [
+        "independent API key or permission store",
+        "unsigned/unverified plugin installation",
+        "plugin-supplied owner or capability authority",
+        "unrestricted plugin code execution"
+      ],
+      "gaps": [
+        "catalog/package manifest and signer/provenance verification contract",
+        "owner-scoped install lifecycle, revocation and rollback",
+        "sandboxing, capability allowlist, dependency and supply-chain scanning",
+        "marketplace UI and adversarial security tests"
+      ]
+    }
+  ],
+  "open_decisions": [
+    "Select and approve hosted PostgreSQL and object/file storage topology; current Render Free service cannot provide persistent disk.",
+    "Define the canonical transactional database boundary and migration/backup/restore policy for every local store.",
+    "Complete Local Agent enrollment, outbound transport and Cloud worker deployment.",
+    "Finalize the canonical client-shell boundary while preserving the existing Flutter app and separate web surface.",
+    "Select production telemetry export/backend and retention policy.",
+    "Complete the existing release trust-root and signed artifact evidence with owner approval.",
+    "Define the execution-queue handoff boundary: V3 queue/worker/outbox owns delivery and lease lifecycle; API orchestration store owns run/step/dispatch intent and callback reconciliation."
+  ],
+  "external_references": [
+    "https://render.com/docs/free",
+    "https://render.com/docs/disks",
+    "https://datatracker.ietf.org/doc/html/rfc9700",
+    "https://opentelemetry.io/docs/concepts/semantic-conventions/",
+    "https://github.com/modelcontextprotocol/modelcontextprotocol/blob/main/docs/specification/2025-11-25/basic/authorization.mdx",
+    "https://github.com/slsa-framework/slsa/blob/main/spec/build-provenance.md",
+    "https://docs.sigstore.dev/quickstart/quickstart-cosign/"
+  ],
+  "constraints": [
+    "This registry is a source-backed proposal and does not assert production readiness.",
+    "Render service observations are time-bound; external database and object-storage credentials were not inspected.",
+    "No production environment, database, storage, deployment, restart, or owner-local data was changed.",
+    "Implementation changes require scoped issues/PRs, exact-head CI, review and post-merge verification.",
+    "The V3 execution queue is a distinct delivery authority and must not be collapsed into or duplicated by the orchestration dispatch-intent ledger.",
+    "Plugin Marketplace is a proposed capability tracked by issue #157; registry presence is not implementation or security acceptance."
+  ]
+}
