@@ -54,7 +54,8 @@ class CloudImportSafetyTests(unittest.TestCase):
         result = self._run_isolated(
             "import agent_server\\n"
             "try: agent_server.configure_orchestrator()\\n"
-            "except Exception:\\n"
+            "except RuntimeError as exc:\\n"
+            " assert 'must point to PostgreSQL in cloud mode' in str(exc)\\n"
             " assert agent_server.ORCHESTRATOR is None\\n"
             "else: raise AssertionError('Cloud startup unexpectedly accepted unavailable database')",
             backend="database",
