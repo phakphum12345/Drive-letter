@@ -72,7 +72,7 @@ def _normalize_run(run: Any, expected_sha: str) -> dict[str, Any]:
 
 def normalize_github_actions_snapshot(
     *, repository_full_name: str, expected_sha: str, expected_event: str,
-    workflow_runs: list[dict[str, Any]], required_workflows: list[str],
+    workflow_runs: list[dict[str, Any]], required_workflows: list[dict[str, Any]],
     complete_snapshot: bool,
 ) -> dict[str, Any]:
     """Normalize fully paginated workflow evidence; partial or missing evidence never passes."""
@@ -87,9 +87,18 @@ def normalize_github_actions_snapshot(
         raise ExternalAssuranceError("workflow_runs_must_be_array")
     if not isinstance(required_workflows, list) or not required_workflows:
         raise ExternalAssuranceError("required_workflows_must_be_nonempty")
-    required = [_required_text(name, "required_workflow") for name in required_workflows]
-    if len(set(required)) != len(required):
-        raise ExternalAssuranceError("duplicate_required_workflow")
+    required = []
+    for policy in required_workflows:
+        if not isinstance(policy, dict):
+            raise ExternalAssuranceError("required_workflow_must_be_object")
+        required.append({
+            "workflow_id": _positive_int(policy.get("workflow_id"), "required_workflow_id"),
+            "name": _required_text(policy.get("name"), "required_workflow_name"),
+        })
+    required_ids = [item["workflow_id"] for item in required]
+    if len(set(required_ids)) != len(required_ids):
+        raise ExternalAssuranceError("duplicate_required_workflow_id")
+    required_by_id = {item["workflow_id"]: item for item in required}
     if not isinstance(complete_snapshot, bool):
         raise ExternalAssuranceError("complete_snapshot_must_be_boolean")
 
@@ -98,17 +107,18 @@ def normalize_github_actions_snapshot(
     if len(set(run_ids)) != len(run_ids):
         raise ExternalAssuranceError("duplicate_workflow_run_id")
 
-    latest: dict[str, dict[str, Any]] = {}
+    latest: dict[int, dict[str, Any]] = {}
     for item in normalized:
-        if item["event"] != event_filter or item["name"] not in required:
+        policy = required_by_id.get(item["workflow_id"])
+        if item["event"] != event_filter or policy is None or item["name"] != policy["name"]:
             continue
-        previous = latest.get(item["name"])
+        previous = latest.get(item["workflow_id"])
         order = (item["run_number"], item["run_attempt"], item["run_id"])
         if previous is None or order > (previous["run_number"], previous["run_attempt"], previous["run_id"]):
-            latest[item["name"]] = item
+            latest[item["workflow_id"]] = item
 
-    missing = sorted(set(required) - set(latest))
-    selected = [latest[name] for name in required if name in latest]
+    missing = [item for item in required if item["workflow_id"] not in latest]
+    selected = [latest[item["workflow_id"]] for item in required if item["workflow_id"] in latest]
     results = [item["result"] for item in selected]
     if not complete_snapshot or missing:
         overall = "INSUFFICIENT_EVIDENCE"
@@ -129,7 +139,7 @@ def normalize_github_actions_snapshot(
 
     payload = {
         "schema": SCHEMA, "repository_full_name": repository, "source_sha": sha,
-        "event": event_filter, "complete_snapshot": complete_snapshot, "required_workflows": sorted(required),
+        "event": event_filter, "complete_snapshot": complete_snapshot, "required_workflows": sorted(required, key=lambda item: item["workflow_id"]),
         "missing_required_workflows": missing, "workflow_results": selected, "status": overall,
     }
     canonical = json.dumps(payload, sort_keys=True, separators=(",", ":"), ensure_ascii=False).encode("utf-8")
