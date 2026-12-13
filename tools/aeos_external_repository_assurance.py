@@ -71,17 +71,18 @@ def _normalize_run(run: Any, expected_sha: str) -> dict[str, Any]:
 
 
 def normalize_github_actions_snapshot(
-    *, repository_full_name: str, expected_sha: str,
+    *, repository_full_name: str, expected_sha: str, expected_event: str,
     workflow_runs: list[dict[str, Any]], required_workflows: list[str],
     complete_snapshot: bool,
 ) -> dict[str, Any]:
     """Normalize fully paginated workflow evidence; partial or missing evidence never passes."""
     repository = _required_text(repository_full_name, "repository")
-    if not REPOSITORY_RE.fullmatch(repository):
+    if not REPOSITORY_RE.fullmatch(repository) or any(part in {".", ".."} for part in repository.split("/")):
         raise ExternalAssuranceError("invalid_repository")
     sha = expected_sha.lower() if isinstance(expected_sha, str) else ""
     if not SHA_RE.fullmatch(sha):
         raise ExternalAssuranceError("invalid_expected_sha")
+    event_filter = _required_text(expected_event, "expected_event", 64)
     if not isinstance(workflow_runs, list):
         raise ExternalAssuranceError("workflow_runs_must_be_array")
     if not isinstance(required_workflows, list) or not required_workflows:
@@ -99,7 +100,7 @@ def normalize_github_actions_snapshot(
 
     latest: dict[str, dict[str, Any]] = {}
     for item in normalized:
-        if item["name"] not in required:
+        if item["event"] != event_filter or item["name"] not in required:
             continue
         previous = latest.get(item["name"])
         order = (item["run_number"], item["run_attempt"], item["run_id"])
@@ -128,7 +129,7 @@ def normalize_github_actions_snapshot(
 
     payload = {
         "schema": SCHEMA, "repository_full_name": repository, "source_sha": sha,
-        "complete_snapshot": complete_snapshot, "required_workflows": sorted(required),
+        "event": event_filter, "complete_snapshot": complete_snapshot, "required_workflows": sorted(required),
         "missing_required_workflows": missing, "workflow_results": selected, "status": overall,
     }
     canonical = json.dumps(payload, sort_keys=True, separators=(",", ":"), ensure_ascii=False).encode("utf-8")

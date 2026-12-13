@@ -14,7 +14,7 @@ It performs no network calls, subprocess execution, local repository checkout, t
 ## Fail-closed semantics
 
 - The repository must be `owner/name`; the expected and per-run commit IDs must be full 40-character SHAs.
-- The latest run per required workflow is selected by `run_number`, `run_attempt` and `run_id`.
+- The latest run per required workflow and the explicitly requested GitHub event is selected by `run_number`, `run_attempt` and `run_id`. Runs from other events cannot satisfy or mask the requested event.
 - A latest run on a different SHA is STALE; an older PASS cannot mask it.
 - Missing required workflows or incomplete pagination produce INSUFFICIENT_EVIDENCE.
 - Completed success is PASS; failure/cancelled/timed_out/action_required is FAIL; queued/running is PENDING; skipped is SKIPPED; stale is STALE; neutral or missing conclusion is non-PASS.
@@ -29,6 +29,7 @@ from tools.aeos_external_repository_assurance import normalize_github_actions_sn
 evidence = normalize_github_actions_snapshot(
     repository_full_name="phakphum12345/phakphum-calendar",
     expected_sha="<full-40-character-commit-sha>",
+    expected_event="pull_request",
     workflow_runs=all_pages["workflow_runs"],
     required_workflows=["Build Web", "Flutter Tests"],
     complete_snapshot=all_pages["pagination_complete"],
