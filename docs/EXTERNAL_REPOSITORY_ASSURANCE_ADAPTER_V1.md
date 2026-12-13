@@ -31,7 +31,10 @@ evidence = normalize_github_actions_snapshot(
     expected_sha="<full-40-character-commit-sha>",
     expected_event="pull_request",
     workflow_runs=all_pages["workflow_runs"],
-    required_workflows=[\n        {"workflow_id": 123, "name": "Build Web"},\n        {"workflow_id": 456, "name": "Flutter Tests"},\n    ],
+    required_workflows=[
+        {"workflow_id": 123, "name": "Build Web"},
+        {"workflow_id": 456, "name": "Flutter Tests"},
+    ],
     complete_snapshot=all_pages["pagination_complete"],
 )
 if evidence["status"] != "PASS":
