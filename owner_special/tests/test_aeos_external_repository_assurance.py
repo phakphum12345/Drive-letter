@@ -1,0 +1,67 @@
+from __future__ import annotations
+import unittest
+from tools.aeos_external_repository_assurance import ExternalAssuranceError, normalize_github_actions_snapshot
+
+SHA = "a" * 40
+OTHER_SHA = "b" * 40
+
+def run(*, name="Build", sha=SHA, status="completed", conclusion="success", run_id=1, run_number=1, attempt=1):
+    return {"id": run_id, "workflow_id": 10 if name == "Build" else 20, "name": name,
+            "head_sha": sha, "status": status, "conclusion": conclusion,
+            "run_number": run_number, "run_attempt": attempt, "event": "push"}
+
+def snapshot(runs, *, complete=True, required=("Build",)):
+    return normalize_github_actions_snapshot(repository_full_name="owner/calendar", expected_sha=SHA,
+        workflow_runs=runs, required_workflows=list(required), complete_snapshot=complete)
+
+class ExternalRepositoryAssuranceTests(unittest.TestCase):
+    def test_exact_sha_complete_required_workflows_pass(self):
+        result = snapshot([run(), run(name="Test", run_id=2)], required=("Build", "Test"))
+        self.assertEqual(result["status"], "PASS")
+        self.assertEqual(result["source_sha"], SHA)
+        self.assertEqual(len(result["evidence_id"]), 64)
+
+    def test_partial_pagination_never_passes(self):
+        self.assertEqual(snapshot([run()], complete=False)["status"], "INSUFFICIENT_EVIDENCE")
+
+    def test_missing_required_workflow_never_passes(self):
+        result = snapshot([run()], required=("Build", "Test"))
+        self.assertEqual(result["status"], "INSUFFICIENT_EVIDENCE")
+        self.assertEqual(result["missing_required_workflows"], ["Test"])
+
+    def test_latest_wrong_sha_is_stale_not_old_pass(self):
+        result = snapshot([run(), run(sha=OTHER_SHA, run_id=2, run_number=2)])
+        self.assertEqual(result["status"], "STALE")
+        self.assertEqual(result["workflow_results"][0]["head_sha"], OTHER_SHA)
+
+    def test_failed_required_workflow_fails(self):
+        self.assertEqual(snapshot([run(conclusion="failure")])["status"], "FAIL")
+
+    def test_in_progress_required_workflow_is_pending(self):
+        self.assertEqual(snapshot([run(status="in_progress", conclusion=None)])["status"], "PENDING")
+
+    def test_skipped_required_workflow_is_not_pass(self):
+        self.assertEqual(snapshot([run(conclusion="skipped")])["status"], "SKIPPED")
+
+    def test_unknown_completed_conclusion_is_rejected(self):
+        with self.assertRaises(ExternalAssuranceError):
+            snapshot([run(conclusion="made_up")])
+
+    def test_duplicate_run_ids_are_rejected(self):
+        with self.assertRaises(ExternalAssuranceError):
+            snapshot([run(), run(name="Test", run_id=1)], required=("Build", "Test"))
+
+    def test_invalid_or_short_sha_is_rejected(self):
+        with self.assertRaises(ExternalAssuranceError):
+            normalize_github_actions_snapshot(repository_full_name="owner/calendar", expected_sha="abc",
+                workflow_runs=[run()], required_workflows=["Build"], complete_snapshot=True)
+
+    def test_empty_required_workflows_are_rejected(self):
+        with self.assertRaises(ExternalAssuranceError):
+            snapshot([run()], required=())
+
+    def test_evidence_id_is_deterministic(self):
+        self.assertEqual(snapshot([run()])["evidence_id"], snapshot([run()])["evidence_id"])
+
+if __name__ == "__main__":
+    unittest.main()
