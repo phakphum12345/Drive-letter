@@ -94,4 +94,4 @@ AEOS may inspect its own consistency, coverage and drift, but self-observation c
 
 ## Implementation status
 
-This document defines the extensible architecture. Current implementation adds pure, side-effect-free boundaries for authority/risk, semantic diff, blast radius, decision replay, post-merge verification, and the open-ended assurance registry/compiler. Concrete external reality scanners are deliberately adapter work and are not fabricated by this foundation layer.
+This document defines the extensible architecture. Current implementation adds pure, side-effect-free boundaries for authority/risk, semantic diff, blast radius, decision replay, post-merge verification, and the open-ended assurance registry/compiler. A read-only exact-SHA GitHub Actions evidence adapter is implemented in `tools/aeos_external_repository_assurance.py`; it normalizes caller-supplied fully paginated snapshots but does not fetch or authenticate them. Other concrete external reality scanners, runtime observers and governed certifiers remain separate adapter work.
