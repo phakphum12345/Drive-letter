@@ -46,11 +46,11 @@ class CloudImportSafetyTests(unittest.TestCase):
     def test_importing_cloud_handlers_does_not_create_legacy_runtime_storage(self) -> None:
         with tempfile.TemporaryDirectory() as home:
             result = self._run_isolated(
-                "from pathlib import Path\\n"
-                "import agent_orchestrator, agent_server, render_server\\n"
-                "assert agent_server.ORCHESTRATOR is None\\n"
-                "assert agent_orchestrator.ORCHESTRATOR is None\\n"
-                "assert not (Path.home() / \\\"ResearchOSData\\\" / \\\"agents\\\").exists()",
+                "from pathlib import Path\n"
+                "import agent_orchestrator, agent_server, render_server\n"
+                "assert agent_server.ORCHESTRATOR is None\n"
+                "assert agent_orchestrator.ORCHESTRATOR is None\n"
+                "assert not (Path.home() / 'ResearchOSData' / 'agents').exists()",
                 home=home,
             )
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
