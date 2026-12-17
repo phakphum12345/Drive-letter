@@ -2,8 +2,8 @@ from __future__ import annotations
 
 import os
 import subprocess
-import tempfile
 import sys
+import tempfile
 import unittest
 from pathlib import Path
 
@@ -12,7 +12,9 @@ API_ROOT = REPO_ROOT / "tools" / "research_os_api"
 
 
 class CloudImportSafetyTests(unittest.TestCase):
-    def _run_isolated(self, script: str, *, backend: str | None = None, home: str | None = None) -> subprocess.CompletedProcess[str]:
+    def _run_isolated(
+        self, script: str, *, backend: str | None = None, home: str | None = None
+    ) -> subprocess.CompletedProcess[str]:
         env = os.environ.copy()
         env["PYTHONPATH"] = os.pathsep.join(
             [str(API_ROOT), str(REPO_ROOT), env.get("PYTHONPATH", "")]
