@@ -34,7 +34,7 @@ class FriendStorageRestartMatrixTests(unittest.TestCase):
                 profile_id=profile_id,
                 session_id=session_id,
                 event="storage.matrix",
-                data={"authorization": "Bearer abcdefghijklmnopqrstuvwxyz"},
+                data={"authorization": "unit-test-placeholder"},
             )
 
             learning = LearningRecord(
