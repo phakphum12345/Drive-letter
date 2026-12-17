@@ -34,6 +34,9 @@ services:
       # Keep the connection string in Render Environment only; never commit credentials.
       - key: RESEARCH_OS_DATABASE_URL
         sync: false
+      # Cloud orchestration must be explicitly selected; never infer it from RENDER=true.
+      - key: RESEARCH_OS_ORCHESTRATION_BACKEND
+        sync: false
       - key: GEMINI_API_KEY
         sync: false
       - key: RESEARCH_OS_GEMINI_API_KEY
