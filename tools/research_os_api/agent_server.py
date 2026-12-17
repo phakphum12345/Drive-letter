@@ -9,7 +9,7 @@ from http import HTTPStatus
 from http.server import ThreadingHTTPServer
 from urllib.parse import parse_qs, urlsplit
 
-from agent_orchestrator import AgentOrchestrator, ORCHESTRATOR as _LEGACY_ORCHESTRATOR
+from agent_orchestrator import AgentOrchestrator, close_legacy_orchestrator, get_legacy_orchestrator
 from agent_platform import REGISTRY
 from api_auth import require_session
 from file_acl import ACLAuthorizationError, FileACLStore
@@ -37,7 +37,7 @@ def _configured_orchestrator() -> AgentOrchestrator:
     if cloud_mode and backend != "database":
         raise RuntimeError("cloud mode requires the database orchestration backend")
     if backend in {"", "json", "legacy"}:
-        return _LEGACY_ORCHESTRATOR
+        return get_legacy_orchestrator()
     if backend != "database":
         raise RuntimeError("RESEARCH_OS_ORCHESTRATION_BACKEND must be json or database")
     try:
@@ -78,6 +78,7 @@ def close_orchestrator() -> None:
     ORCHESTRATOR = None
     if orchestrator is not None:
         orchestrator.close()
+    close_legacy_orchestrator()
 
 
 class AgentResearchOSHandler(ResearchOSHandler):
