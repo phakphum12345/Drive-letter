@@ -49,9 +49,10 @@ class CloudImportSafetyTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as home:
             result = self._run_isolated(
                 "from pathlib import Path\n"
-                "import agent_orchestrator, agent_server, render_server\n"
+                "import agent_orchestrator, agent_runtime, agent_server, render_server\n"
                 "assert agent_server.ORCHESTRATOR is None\n"
                 "assert agent_orchestrator.ORCHESTRATOR is None\n"
+                "assert agent_runtime.RUNTIME is None\n"
                 "assert not (Path.home() / 'ResearchOSData' / 'agents').exists()",
                 home=home,
             )
