@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import os
 import subprocess
+import tempfile
 import sys
 import unittest
 from pathlib import Path
@@ -11,12 +12,15 @@ API_ROOT = REPO_ROOT / "tools" / "research_os_api"
 
 
 class CloudImportSafetyTests(unittest.TestCase):
-    def _run_isolated(self, script: str, *, backend: str | None = None) -> subprocess.CompletedProcess[str]:
+    def _run_isolated(self, script: str, *, backend: str | None = None, home: str | None = None) -> subprocess.CompletedProcess[str]:
         env = os.environ.copy()
         env["PYTHONPATH"] = os.pathsep.join(
             [str(API_ROOT), str(REPO_ROOT), env.get("PYTHONPATH", "")]
         ).rstrip(os.pathsep)
         env["RENDER"] = "true"
+        if home is not None:
+            env["HOME"] = home
+            env["USERPROFILE"] = home
         env.pop("RESEARCH_OS_RUNTIME_MODE", None)
         env.pop("RESEARCH_OS_ORCHESTRATION_BACKEND", None)
         env.pop("RESEARCH_OS_DATABASE_URL", None)
@@ -37,6 +41,18 @@ class CloudImportSafetyTests(unittest.TestCase):
             "import agent_server, render_server; "
             "assert agent_server.ORCHESTRATOR is None"
         )
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+
+    def test_importing_cloud_handlers_does_not_create_legacy_runtime_storage(self) -> None:
+        with tempfile.TemporaryDirectory() as home:
+            result = self._run_isolated(
+                "from pathlib import Path\\n"
+                "import agent_orchestrator, agent_server, render_server\\n"
+                "assert agent_server.ORCHESTRATOR is None\\n"
+                "assert agent_orchestrator.ORCHESTRATOR is None\\n"
+                "assert not (Path.home() / \\\"ResearchOSData\\\" / \\\"agents\\\").exists()",
+                home=home,
+            )
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
 
     def test_cloud_startup_without_database_backend_fails_closed(self) -> None:
