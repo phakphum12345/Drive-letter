@@ -89,7 +89,7 @@ The integration test `owner_special/tests/test_friend_storage_restart_matrix.py`
 
 | Store | Source-defined path under `owners/<owner>` | Test evidence |
 |---|---|---|
-| Evidence | `evidence/events.jsonl` | Record survives on disk with owner/profile/session metadata; authorization value is redacted before persistence |
+| Evidence | `evidence/events.jsonl` | Record survives on disk with owner/profile/session metadata; token-like authorization value is redacted before persistence |
 | Learning | `learning/learning.json` | Candidate → validated → reusable lifecycle survives runtime recreation and remains owner-filtered |
 | Agent traces | `agent/traces.json` | Lifecycle trace survives runtime recreation and owner-filtered lookup |
 | Approvals | `agent/approvals.json` | Pending and approved decisions survive separate runtime recreations |
