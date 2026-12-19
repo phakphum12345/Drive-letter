@@ -51,6 +51,11 @@ class ExternalAgentServiceContractTests(unittest.TestCase):
         self.assertIn("scheme: bearer", self.text)
         self.assertGreaterEqual(self.text.count("ResearchOSServiceBearer: []"), 5)
 
+    def test_mission_response_supports_all_orchestration_lifecycle_states(self):
+        mission = self.text.split("    AnalysisMission:", 1)[1].split("    AnalysisStep:", 1)[0]
+        for state in ("planned", "interrupted", "awaiting_confirmation", "reconciliation_required", "unknown"):
+            self.assertIn(state, mission)
+
     def test_readiness_publishes_authoritative_policy_version(self):
         readiness = self.text.split("    AgentReadiness:", 1)[1].split("    CreateAnalysisMissionRequest:", 1)[0]
         self.assertIn("required: [contract_version, state, policy_version, checked_at]", readiness)
