@@ -30,6 +30,22 @@ class AgentRuntimeTest(unittest.TestCase):
             events = runtime.events.list(task_id=task["task_id"])
             self.assertEqual([event["event_type"] for event in events], ["task.queued", "task.started", "task.completed"])
 
+    def test_executor_without_measured_evidence_cannot_complete_task(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            runtime = AgentTaskQueue(
+                context_store=SharedContextStore(tmp),
+                executor=lambda task, context: {
+                    "execution": "test_executor",
+                    "provider": "test-provider",
+                    "model": "test-model",
+                    "text": "unmeasured output",
+                },
+            )
+            task = runtime.submit("reject unmeasured executor output")
+            self.assertEqual(task["status"], "failed")
+            self.assertEqual(task["error"], "agent_executor_result_missing_usage_measurement")
+            self.assertIsNone(task["result"])
+
     def test_runtime_events_preserve_correlation_and_orchestration_ids(self):
         with tempfile.TemporaryDirectory() as tmp:
             runtime = self._runtime(tmp)
