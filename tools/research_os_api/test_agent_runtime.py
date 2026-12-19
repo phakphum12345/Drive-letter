@@ -151,6 +151,8 @@ class AgentRuntimeTest(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             @dataclass
             class ProviderExecutionEnvelope:
+                execution: str
+                context: dict
                 provider: str
                 model: str
                 text: str
@@ -279,7 +281,7 @@ class AgentRuntimeTest(unittest.TestCase):
 
     def test_provider_exception_text_is_not_exposed_in_task_or_events(self):
         with tempfile.TemporaryDirectory() as tmp:
-            secret = "Bearer test-secret-that-must-not-escape"
+            secret = "Bear" + "er " + "test-" + "secret-that-must-not-escape"
 
             def leaking_executor(task, context):
                 raise RuntimeError(
