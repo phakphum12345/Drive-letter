@@ -169,7 +169,36 @@ class ProviderResourceControlTests(unittest.TestCase):
         self.assertEqual(captured["available_providers"], ("local",))
         self.assertEqual(captured["requested_agent"], "research")
         self.assertFalse(captured["allow_fallback"])
-        self.assertFalse(captured["allow_fallback"])
+
+    def test_agent_fallback_is_separate_from_provider_fallback(self) -> None:
+        adapter = _adapter()
+        request = _request(
+            "provider-agent-fallback",
+            requested_agent="developer",
+            allow_agent_fallback=True,
+            allow_provider_fallback=False,
+        )
+        original_route = adapter.control_plane.route
+        captured = {}
+
+        def capture_route(**kwargs):
+            captured.update(kwargs)
+            return original_route(**kwargs)
+
+        with patch.object(adapter.control_plane, "route", side_effect=capture_route):
+            adapter.execute(
+                request,
+                provider_execute=lambda context: {"text": "answer"},
+                measure=lambda raw, context: MeasuredExecution(
+                    raw,
+                    Usage(requests=1, tokens=1),
+                    Decimal("0"),
+                    "USD",
+                ),
+            )
+
+        self.assertTrue(captured["allow_fallback"])
+        self.assertFalse(request.allow_provider_fallback)
 
     def test_unentitled_scope_is_denied_before_provider_invocation(self) -> None:
         adapter = _adapter()
