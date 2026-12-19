@@ -111,6 +111,34 @@ class AgentRuntimeIdempotencyTests(unittest.TestCase):
                          "request_fingerprint": "b" * 64},
             )
 
+    def test_same_claimed_fingerprint_cannot_hide_different_objective(self):
+        context = {
+            "idempotency_key": "ros-dispatch-v1-body-check",
+            "request_fingerprint": "a" * 64,
+            "orchestration_run_id": "run-body-check",
+            "orchestration_principal_scope": "owner-scope-one",
+        }
+        self.runtime.submit("summarize project metadata", context=context)
+        with self.assertRaisesRegex(ValueError, "reused with different request"):
+            self.runtime.submit("delete all project data", context=context)
+        self.assertEqual(len(self.runtime._tasks), 1)
+
+    def test_idempotency_key_is_scoped_to_authenticated_principal(self):
+        first = {
+            "idempotency_key": "ros-dispatch-v1-owner-scope",
+            "request_fingerprint": "b" * 64,
+            "orchestration_run_id": "run-owner-one",
+            "orchestration_principal_scope": "principal-one-hash",
+        }
+        second = {
+            **first,
+            "orchestration_run_id": "run-owner-two",
+            "orchestration_principal_scope": "principal-two-hash",
+        }
+        one = self.runtime.submit("summarize project metadata", context=first)
+        two = self.runtime.submit("summarize project metadata", context=second)
+        self.assertNotEqual(one["task_id"], two["task_id"])
+        self.assertEqual(len(self.runtime._tasks), 2)
     def test_concurrent_same_key_submission_executes_only_one_task(self):
         entered = Event()
         release = Event()
