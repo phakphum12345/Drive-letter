@@ -92,8 +92,10 @@ class ProviderResourceControlAdapter:
         measure: Callable[[object, ExecutionContext], MeasuredExecution],
     ) -> ExecutionResult:
         def run(route: dict[str, object]) -> MeasuredExecution:
-            selected_provider = str(route.get("provider") or request.provider).strip()
+            selected_provider = str(route.get("provider") or "").strip()
             selected_model = str(route.get("model") or request.model).strip()
+            if not selected_provider:
+                raise PermissionError("admitted route did not select a ready provider")
             allowed = {provider.casefold() for provider in request.available_providers}
             if selected_provider.casefold() not in allowed:
                 raise PermissionError("admitted route selected a provider outside the server allowlist")
