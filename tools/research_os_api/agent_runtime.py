@@ -3,13 +3,15 @@ from __future__ import annotations
 import hashlib
 import hmac
 import json
+import math
 import os
 import re
 import threading
 import time
 import uuid
 from dataclasses import asdict, dataclass, field, is_dataclass
-from datetime import datetime
+from datetime import date, datetime
+from enum import Enum
 from pathlib import Path
 from decimal import Decimal, InvalidOperation
 from typing import Any, Callable
@@ -139,7 +141,7 @@ class AgentTaskQueue:
         self.executor = executor
         self._tasks: dict[str, RuntimeTask] = {}
         # Process-local fast-path dedupe; durable cross-process protection lives in the orchestration store.
-        self._idempotency_index: dict[str, tuple[str, str]] = {}
+        self._idempotency_index: dict[tuple[str, str], tuple[str, str, str]] = {}
         self._lock = threading.RLock()
 
     def submit(self, objective: str, requested_agent: str | None = None, context: dict[str, Any] | None = None, confirmed: bool = False) -> dict[str, Any]:
@@ -157,13 +159,30 @@ class AgentTaskQueue:
             or any(char not in "0123456789abcdef" for char in request_fingerprint.lower())
         ):
             raise ValueError("invalid executor idempotency identity")
-        if idempotency_key:
+        # The supplied request fingerprint is an upstream durable-dispatch
+        # identity, not proof that the actual submission body is unchanged.
+        # Independently fingerprint the objective, requested capability,
+        # confirmation state, and all effective context (excluding the two
+        # idempotency envelope fields).
+        principal_scope = self._text(task_context.get("orchestration_owner_id")) or "local"
+        effective_context = {
+            key: value for key, value in task_context.items()
+            if key not in {"idempotency_key", "request_fingerprint"}
+        }
+        submission_fingerprint = self._submission_fingerprint(
+            objective, requested_agent, effective_context, confirmed
+        )
+        idempotency_scope = (principal_scope, idempotency_key) if idempotency_key else None
+        if idempotency_scope is not None:
             with self._lock:
-                existing = self._idempotency_index.get(idempotency_key)
+                existing = self._idempotency_index.get(idempotency_scope)
                 if existing is not None:
-                    if existing[0] != request_fingerprint:
+                    if (
+                        existing[0] != request_fingerprint
+                        or existing[1] != submission_fingerprint
+                    ):
                         raise ValueError("executor idempotency key reused with different request")
-                    prior = self._tasks.get(existing[1])
+                    prior = self._tasks.get(existing[2])
                     if prior is None:
                         raise RuntimeError("executor idempotency record is incomplete")
                     return self._task_payload(prior)
@@ -186,18 +205,23 @@ class AgentTaskQueue:
             run_id=run_id,
         )
         with self._lock:
-            if idempotency_key:
-                existing = self._idempotency_index.get(idempotency_key)
+            if idempotency_scope is not None:
+                existing = self._idempotency_index.get(idempotency_scope)
                 if existing is not None:
-                    if existing[0] != request_fingerprint:
+                    if (
+                        existing[0] != request_fingerprint
+                        or existing[1] != submission_fingerprint
+                    ):
                         raise ValueError("executor idempotency key reused with different request")
-                    prior = self._tasks.get(existing[1])
+                    prior = self._tasks.get(existing[2])
                     if prior is None:
                         raise RuntimeError("executor idempotency record is incomplete")
                     return self._task_payload(prior)
             self._tasks[task.task_id] = task
-            if idempotency_key:
-                self._idempotency_index[idempotency_key] = (request_fingerprint, task.task_id)
+            if idempotency_scope is not None:
+                self._idempotency_index[idempotency_scope] = (
+                    request_fingerprint, submission_fingerprint, task.task_id
+                )
         self._publish(task, "task.queued", objective=objective)
         return self.execute(task.task_id)
 
@@ -272,6 +296,65 @@ class AgentTaskQueue:
             task.updated_at = time.time()
             self._publish(task, "task.failed", error=safe_error)
         return self._task_payload(task)
+
+    @staticmethod
+    def _json_primitive(value: Any) -> Any:
+        """Convert provider/ledger data to deterministic JSON primitives.
+
+        ResourceControlPlane results can contain dataclasses, Decimal values,
+        datetime objects, enums and immutable collections. Orchestration
+        persistence is JSON-backed; no provider success may be lost merely
+        because a nested measurement object was not serialized first.
+        """
+        if is_dataclass(value):
+            value = asdict(value)
+        if isinstance(value, Enum):
+            return AgentTaskQueue._json_primitive(value.value)
+        if isinstance(value, Decimal):
+            if not value.is_finite():
+                raise ValueError("agent_executor_result_contains_non_finite_decimal")
+            return str(value)
+        if isinstance(value, (datetime, date)):
+            return value.isoformat()
+        if value is None or isinstance(value, (str, int, bool)):
+            return value
+        if isinstance(value, float):
+            if not math.isfinite(value):
+                raise ValueError("agent_executor_result_contains_non_finite_number")
+            return value
+        if isinstance(value, dict):
+            normalized: dict[str, Any] = {}
+            for key, item in value.items():
+                if not isinstance(key, str):
+                    raise ValueError("agent_executor_result_contains_non_string_key")
+                normalized[key] = AgentTaskQueue._json_primitive(item)
+            return normalized
+        if isinstance(value, (list, tuple)):
+            return [AgentTaskQueue._json_primitive(item) for item in value]
+        if isinstance(value, (set, frozenset)):
+            items = [AgentTaskQueue._json_primitive(item) for item in value]
+            return sorted(
+                items,
+                key=lambda item: json.dumps(item, sort_keys=True, separators=(",", ":")),
+            )
+        raise ValueError("agent_executor_result_contains_unsupported_value")
+
+    @classmethod
+    def _submission_fingerprint(
+        cls,
+        objective: str,
+        requested_agent: str | None,
+        context: dict[str, Any],
+        confirmed: bool,
+    ) -> str:
+        payload = cls._json_primitive({
+            "objective": objective,
+            "requested_agent": requested_agent,
+            "context": context,
+            "confirmed": bool(confirmed),
+        })
+        canonical = json.dumps(payload, sort_keys=True, separators=(",", ":"), ensure_ascii=False)
+        return hashlib.sha256(canonical.encode("utf-8")).hexdigest()
 
     @staticmethod
     def _safe_execution_error(exc: Exception) -> str:
@@ -351,6 +434,10 @@ class AgentTaskQueue:
         that exact ledger entry. This validates the envelope structure; it does
         not replace the authoritative ResourceControlPlane that creates it.
         """
+        value = cls._json_primitive(value)
+        if not isinstance(value, dict):
+            raise ValueError("agent_executor_result_invalid_envelope")
+
         required_text = ("provider", "model", "text", "currency")
         if any(not isinstance(value.get(key), str) or not value[key].strip() for key in required_text):
             raise ValueError("agent_executor_result_missing_provider_metadata")
@@ -444,6 +531,8 @@ class AgentTaskQueue:
             raise ValueError("agent_executor_result_invalid_ledger_entry")
 
         evidence = value.get("evidence")
+        if is_dataclass(evidence):
+            evidence = asdict(evidence)
         if not isinstance(evidence, dict):
             raise ValueError("agent_executor_result_missing_evidence")
 
