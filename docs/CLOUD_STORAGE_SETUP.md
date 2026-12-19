@@ -2,7 +2,7 @@
 
 ## Purpose and current state
 
-The Render API can be healthy while Cloud + Local job storage is unavailable. The API deliberately fails closed when `RESEARCH_OS_DATABASE_URL` is missing; it does not silently use SQLite on Render's ephemeral filesystem.
+The Render API can be healthy while Cloud + Local job storage is unavailable. The API deliberately fails closed unless both `RESEARCH_OS_ORCHESTRATION_BACKEND=database` and a valid `RESEARCH_OS_DATABASE_URL` are configured in the effective Cloud environment; it does not silently use JSON or SQLite on Render's ephemeral filesystem.
 
 Research OS uses a provider-neutral PostgreSQL connection URL. Choose the provider that matches the required cost, ownership, and availability; the application does not require Render PostgreSQL specifically.
 
@@ -34,9 +34,11 @@ After choosing and creating a PostgreSQL database with the provider:
 2. Obtain the provider's PostgreSQL connection URL. Use its documented pooled URL only if supported by the provider's pooler and the application's driver.
 3. Open the existing Render service `research-os-api-phakphoum` → **Environment**.
 4. Add `RESEARCH_OS_DATABASE_URL` and paste the connection URL as its secret value.
-5. Save the environment change and wait for the existing service's deployment/restart to complete.
-6. Sign in to Research OS and refresh Control Center. Cloud + Local jobs, Local Agents, and evidence routes should stop returning `cloud_local_storage_not_configured` if the database is reachable and permits the required schema operations.
-7. Verify with a real authenticated create/read test using a non-sensitive test job, then verify that the record remains after a service restart. Do not use real LOCAL_ONLY data for this cloud test.
+5. Set the non-secret `RESEARCH_OS_ORCHESTRATION_BACKEND` value to exactly `database`; this explicit selector is required in Cloud/Render mode and is not inferred from `RENDER=true` or from the presence of a database URL.
+6. If using a linked Render Environment Group, verify that both keys are linked to the existing service and that the effective values are correct. Service-level variable listings do not include inherited group variables. Do not paste secret values into issues, chat, or screenshots.
+7. Save the environment change and wait for the existing service's deployment/restart to complete.
+8. Sign in to Research OS and refresh Control Center. Cloud + Local jobs, Local Agents, and evidence routes should stop returning `cloud_local_storage_not_configured` if the database is reachable and permits the required schema operations.
+9. Verify with a real authenticated create/read test using a non-sensitive test job, then verify that the record remains after a service restart. Do not use real LOCAL_ONLY data for this cloud test.
 
 Changing provider means replacing the secret with the new provider's connection URL, then running the same verification. Before switching a populated database, plan and test a data migration; do not simply point production at an empty database.
 
@@ -51,7 +53,7 @@ Changing provider means replacing the secret with the new provider's connection 
 
 ## Scope and remaining work
 
-Configuring this variable enables the PostgreSQL-backed Cloud + Local jobs, agent enrollment, leases, checkpoints, and evidence store. It does not deploy a Cloud worker, enroll a Windows Local Agent, or enable Cloud/AUTO execution by itself.
+Configuring both the explicit backend selector and PostgreSQL URL enables the PostgreSQL-backed Cloud + Local jobs, agent enrollment, leases, checkpoints, and evidence store. It does not deploy a Cloud worker, enroll a Windows Local Agent, or enable Cloud/AUTO execution by itself.
 
 The existing Render Free service still has an ephemeral filesystem. Render documents that local file changes are lost on deploy/restart/spin-down and persistent disks require a paid service. PostgreSQL configuration therefore does not certify durable storage for V2 workspace files, OAuth/session state, Research artifacts, or Owner Friend stores. Those require a separate owner-approved storage migration and restore drill.
 
