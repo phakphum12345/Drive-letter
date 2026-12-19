@@ -1,6 +1,8 @@
 import json
 import hashlib
 import os
+from datetime import datetime, timezone
+from decimal import Decimal
 import tempfile
 import unittest
 from unittest.mock import patch
@@ -93,7 +95,7 @@ class AgentRuntimeTest(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             runtime = AgentTaskQueue(context_store=SharedContextStore(tmp))
             task = runtime.submit("review repository without configured executor")
-            self.assertEqual(task["status"], "failed")
+            self.assertEqual(task["status"], "reconciliation_required")
             self.assertEqual(task["error"], "provider_execution_unconfigured")
             self.assertIsNone(task["result"])
             event_types = [
@@ -120,7 +122,7 @@ class AgentRuntimeTest(unittest.TestCase):
                 executor=lambda task, context: {"execution": "runtime_ready"},
             )
             task = runtime.submit("reject placeholder completion")
-            self.assertEqual(task["status"], "failed")
+            self.assertEqual(task["status"], "reconciliation_required")
             self.assertEqual(
                 task["error"],
                 "placeholder_execution_cannot_complete",
@@ -140,10 +142,47 @@ class AgentRuntimeTest(unittest.TestCase):
                 },
             )
             task = runtime.submit("reject unmeasured executor output")
-            self.assertEqual(task["status"], "failed")
+            self.assertEqual(task["status"], "reconciliation_required")
             self.assertEqual(task["error"], "agent_executor_result_missing_usage_measurement")
             self.assertIsNone(task["result"])
 
+    def test_executor_result_is_json_safe_before_orchestration_persistence(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            def dataclass_executor(task, context):
+                result = _test_executor(task, context)
+                result["admission_snapshot"] = {
+                    "reserved_cost": Decimal("1.250"),
+                    "created_at": datetime(2026, 12, 20, tzinfo=timezone.utc),
+                    "scopes": frozenset({"agent:execute", "agent:read"}),
+                }
+                return result
+
+            runtime = AgentTaskQueue(
+                context_store=SharedContextStore(tmp),
+                executor=dataclass_executor,
+            )
+            task = runtime.submit("summarize project metadata")
+            self.assertEqual(task["status"], "completed")
+            serialized = json.dumps(task, sort_keys=True)
+            self.assertIn('"reserved_cost": "1.250"', serialized)
+            self.assertIn("2026-12-20T00:00:00+00:00", serialized)
+            self.assertIn('"scopes": ["agent:execute", "agent:read"]', serialized)
+
+    def test_unconfigured_executor_fails_without_reconciliation(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            runtime = AgentTaskQueue(
+                context_store=SharedContextStore(tmp),
+                executor=None,
+            )
+            task = runtime.submit("summarize project metadata")
+            self.assertEqual(task["status"], "failed")
+            self.assertEqual(task["error"], "provider_execution_unconfigured")
+            self.assertFalse(
+                any(
+                    event["event_type"] == "task.reconciliation_required"
+                    for event in runtime.events.list(task_id=task["task_id"])
+                )
+            )
     def test_malformed_usage_measurement_cannot_complete_task(self):
         with tempfile.TemporaryDirectory() as tmp:
             def malformed_executor(task, context):
@@ -158,7 +197,7 @@ class AgentRuntimeTest(unittest.TestCase):
                 executor=malformed_executor,
             )
             task = runtime.submit("reject malformed usage")
-            self.assertEqual(task["status"], "failed")
+            self.assertEqual(task["status"], "reconciliation_required")
             self.assertEqual(
                 task["error"],
                 "agent_executor_result_invalid_usage_measurement",
@@ -177,7 +216,7 @@ class AgentRuntimeTest(unittest.TestCase):
                 executor=unlinked_executor,
             )
             task = runtime.submit("reject unlinked evidence")
-            self.assertEqual(task["status"], "failed")
+            self.assertEqual(task["status"], "reconciliation_required")
             self.assertEqual(
                 task["error"],
                 "agent_executor_result_invalid_linked_evidence",
@@ -196,7 +235,7 @@ class AgentRuntimeTest(unittest.TestCase):
                 executor=tampered_executor,
             )
             task = runtime.submit("reject tampered usage ledger")
-            self.assertEqual(task["status"], "failed")
+            self.assertEqual(task["status"], "reconciliation_required")
             self.assertEqual(
                 task["error"],
                 "agent_executor_result_invalid_ledger_entry",
@@ -215,7 +254,7 @@ class AgentRuntimeTest(unittest.TestCase):
                 executor=tampered_executor,
             )
             task = runtime.submit("reject tampered execution evidence")
-            self.assertEqual(task["status"], "failed")
+            self.assertEqual(task["status"], "reconciliation_required")
             self.assertEqual(
                 task["error"],
                 "agent_executor_result_invalid_linked_evidence",
@@ -239,7 +278,7 @@ class AgentRuntimeTest(unittest.TestCase):
             events = runtime.events.list(task_id=task["task_id"])
             serialized = json.dumps({"task": task, "events": events})
 
-            self.assertEqual(task["status"], "failed")
+            self.assertEqual(task["status"], "reconciliation_required")
             self.assertEqual(task["error"], "agent_execution_failed")
             self.assertNotIn(secret, serialized)
             self.assertNotIn("Authorization", serialized)
