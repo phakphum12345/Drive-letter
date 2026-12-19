@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import threading
 import time
 import uuid
@@ -229,30 +230,96 @@ class AgentTaskQueue:
             )
             self._publish(task, "task.completed")
         except Exception as exc:
+            safe_error = self._safe_execution_error(exc)
             task.status = "failed"
-            task.error = str(exc)
+            task.error = safe_error
             task.updated_at = time.time()
-            self._publish(task, "task.failed", error=str(exc))
+            self._publish(task, "task.failed", error=safe_error)
         return self._task_payload(task)
 
     @staticmethod
-    def _validate_governed_result(value: dict[str, Any]) -> dict[str, Any]:
-        """Accept only a measured result emitted by the governed execution adapter.
+    def _safe_execution_error(exc: Exception) -> str:
+        """Return a stable error code; never serialize provider exception text.
 
-        The adapter is responsible for invoking ResourceControlPlane and
-        returning its provider, usage, cost and evidence outputs. A callback
-        without that measurement envelope is not proof of execution.
+        Provider and transport exceptions may embed prompts, headers, credentials,
+        or remote request fragments. Those values are not safe task/event fields.
+        """
+        if isinstance(exc, TimeoutError):
+            return "provider_execution_timeout"
+        if isinstance(exc, PermissionError):
+            return "execution_denied"
+
+        candidate = exc.args[0] if exc.args else None
+        safe_codes = {
+            "provider_execution_unconfigured",
+            "agent_executor_must_return_non_empty_result",
+            "placeholder_execution_cannot_complete",
+            "agent_executor_result_missing_provider_metadata",
+            "agent_executor_result_missing_usage_measurement",
+            "agent_executor_result_invalid_usage_measurement",
+            "agent_executor_result_missing_cost_measurement",
+            "agent_executor_result_invalid_cost_measurement",
+            "agent_executor_result_invalid_currency",
+            "agent_executor_result_missing_ledger_entry",
+            "agent_executor_result_invalid_ledger_entry",
+            "agent_executor_result_missing_evidence",
+            "agent_executor_result_invalid_linked_evidence",
+        }
+        if isinstance(candidate, str) and candidate in safe_codes:
+            return candidate
+        return "agent_execution_failed"
+
+    @staticmethod
+    def _is_sha256(value: Any) -> bool:
+        return (
+            isinstance(value, str)
+            and re.fullmatch(r"[0-9a-f]{64}", value) is not None
+        )
+
+    @staticmethod
+    def _normalize_usage(value: Any) -> dict[str, int]:
+        if is_dataclass(value):
+            value = asdict(value)
+        if not isinstance(value, dict):
+            raise ValueError("agent_executor_result_invalid_usage_measurement")
+
+        dimensions = (
+            "requests",
+            "tokens",
+            "compute_units",
+            "concurrent_jobs",
+            "workers",
+            "storage_bytes",
+            "bandwidth_bytes",
+        )
+        if set(value) != set(dimensions):
+            raise ValueError("agent_executor_result_invalid_usage_measurement")
+
+        normalized: dict[str, int] = {}
+        for dimension in dimensions:
+            count = value.get(dimension)
+            if not isinstance(count, int) or isinstance(count, bool) or count < 0:
+                raise ValueError("agent_executor_result_invalid_usage_measurement")
+            normalized[dimension] = count
+        if normalized["requests"] < 1:
+            raise ValueError("agent_executor_result_invalid_usage_measurement")
+        return normalized
+
+    @classmethod
+    def _validate_governed_result(cls, value: dict[str, Any]) -> dict[str, Any]:
+        """Accept only the canonical measured ResourceControlPlane result envelope.
+
+        A provider/model label or arbitrary non-empty usage/evidence dictionaries
+        are not proof of execution. The adapter must return the canonical usage
+        dimensions, a committed hash-linked ledger entry, and evidence bound to
+        that exact ledger entry. This validates the envelope structure; it does
+        not replace the authoritative ResourceControlPlane that creates it.
         """
         required_text = ("provider", "model", "text", "currency")
         if any(not isinstance(value.get(key), str) or not value[key].strip() for key in required_text):
             raise ValueError("agent_executor_result_missing_provider_metadata")
 
-        usage = value.get("usage")
-        if is_dataclass(usage):
-            usage = asdict(usage)
-        if not isinstance(usage, dict) or not usage:
-            raise ValueError("agent_executor_result_missing_usage_measurement")
-
+        usage = cls._normalize_usage(value.get("usage"))
         try:
             cost = Decimal(str(value.get("cost")))
         except (InvalidOperation, TypeError, ValueError) as exc:
@@ -264,15 +331,80 @@ class AgentTaskQueue:
         if len(currency) != 3 or not currency.isalpha():
             raise ValueError("agent_executor_result_invalid_currency")
 
+        ledger_entry = value.get("ledger_entry")
+        if is_dataclass(ledger_entry):
+            ledger_entry = asdict(ledger_entry)
+        if not isinstance(ledger_entry, dict):
+            raise ValueError("agent_executor_result_missing_ledger_entry")
+
+        ledger_usage = cls._normalize_usage(ledger_entry.get("usage"))
+        ledger_cost = ledger_entry.get("cost")
+        try:
+            ledger_cost = Decimal(str(ledger_cost))
+        except (InvalidOperation, TypeError, ValueError) as exc:
+            raise ValueError("agent_executor_result_invalid_ledger_entry") from exc
+
+        ledger_request_id = ledger_entry.get("request_id")
+        ledger_provider = ledger_entry.get("provider")
+        ledger_model = ledger_entry.get("model")
+        ledger_currency = str(ledger_entry.get("currency") or "").strip().upper()
+        ledger_status = ledger_entry.get("status")
+        ledger_sequence = ledger_entry.get("sequence")
+        ledger_hash = ledger_entry.get("entry_hash")
+        ledger_previous_hash = ledger_entry.get("previous_hash")
+        ledger_admission_id = ledger_entry.get("admission_id")
+        ledger_principal_id = ledger_entry.get("principal_id")
+
+        if (
+            not isinstance(ledger_request_id, str) or not ledger_request_id.strip()
+            or not isinstance(ledger_provider, str) or ledger_provider != value["provider"]
+            or not isinstance(ledger_model, str) or ledger_model != value["model"]
+            or ledger_usage != usage
+            or ledger_cost != cost
+            or ledger_currency != currency
+            or ledger_status != "committed"
+            or not isinstance(ledger_sequence, int) or isinstance(ledger_sequence, bool) or ledger_sequence < 1
+            or not cls._is_sha256(ledger_hash)
+            or not cls._is_sha256(ledger_previous_hash)
+            or not isinstance(ledger_admission_id, str) or not ledger_admission_id.strip()
+            or not isinstance(ledger_principal_id, str) or not ledger_principal_id.strip()
+        ):
+            raise ValueError("agent_executor_result_invalid_ledger_entry")
+
         evidence = value.get("evidence")
-        if not isinstance(evidence, dict) or not evidence:
+        if not isinstance(evidence, dict):
             raise ValueError("agent_executor_result_missing_evidence")
+
+        evidence_usage = cls._normalize_usage(evidence.get("usage"))
+        evidence_cost = evidence.get("cost")
+        try:
+            evidence_cost = Decimal(str(evidence_cost))
+        except (InvalidOperation, TypeError, ValueError) as exc:
+            raise ValueError("agent_executor_result_invalid_linked_evidence") from exc
+
+        evidence_hash = evidence.get("evidence_hash")
+        if (
+            evidence.get("request_id") != ledger_request_id
+            or evidence.get("principal_id") != ledger_principal_id
+            or evidence.get("admission_id") != ledger_admission_id
+            or evidence.get("provider") != value["provider"]
+            or evidence.get("model") != value["model"]
+            or evidence_usage != usage
+            or evidence_cost != cost
+            or str(evidence.get("currency") or "").strip().upper() != currency
+            or evidence.get("ledger_hash") != ledger_hash
+            or not cls._is_sha256(evidence.get("previous_hash"))
+            or not cls._is_sha256(evidence_hash)
+        ):
+            raise ValueError("agent_executor_result_invalid_linked_evidence")
 
         return {
             **value,
             "usage": usage,
             "cost": str(cost),
             "currency": currency,
+            "ledger_entry": ledger_entry,
+            "evidence": evidence,
         }
 
     def cancel(self, task_id: str) -> dict[str, Any]:
