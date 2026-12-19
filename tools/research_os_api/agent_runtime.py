@@ -7,7 +7,7 @@ import time
 import uuid
 from dataclasses import asdict, dataclass, field
 from pathlib import Path
-from typing import Any
+from typing import Any, Callable
 
 from agent_platform import ROUTER, AgentRouter
 from v2_completion_crew import register_completion_crew
@@ -119,10 +119,19 @@ class SharedContextStore:
 
 
 class AgentTaskQueue:
-    def __init__(self, router: AgentRouter | None = None, event_bus: AgentEventBus | None = None, context_store: SharedContextStore | None = None) -> None:
+    def __init__(
+        self,
+        router: AgentRouter | None = None,
+        event_bus: AgentEventBus | None = None,
+        context_store: SharedContextStore | None = None,
+        executor: Callable[[RuntimeTask, dict[str, Any]], dict[str, Any]] | None = None,
+    ) -> None:
         self.router = router or ROUTER
         self.events = event_bus or AgentEventBus()
         self.context_store = context_store or SharedContextStore()
+        # A router/registry selection is not an executor. Production execution
+        # must inject the canonical governed adapter; absent one, fail closed.
+        self.executor = executor
         self._tasks: dict[str, RuntimeTask] = {}
         self._lock = threading.RLock()
 
@@ -190,14 +199,20 @@ class AgentTaskQueue:
         try:
             shared = self.context_store.get(f"shared:{task.selected_agent}")
             merged_context = {**shared, **task.context}
+            if self.executor is None:
+                raise RuntimeError("provider_execution_unconfigured")
+            execution_result = self.executor(task, merged_context)
+            if not isinstance(execution_result, dict) or not execution_result:
+                raise TypeError("agent_executor_must_return_non_empty_result")
+            if execution_result.get("execution") == "runtime_ready":
+                raise ValueError("placeholder_execution_cannot_complete")
             task.result = {
+                **execution_result,
                 "agent_id": task.selected_agent,
                 "objective": task.objective,
                 "context": merged_context,
-                "execution": "runtime_ready",
                 "correlation_id": task.correlation_id,
                 "run_id": task.run_id,
-                "note": "Agent Runtime 2.0 dispatch is active with shared dynamic registry and readiness-aware routing.",
             }
             task.status = "completed"
             task.updated_at = time.time()
