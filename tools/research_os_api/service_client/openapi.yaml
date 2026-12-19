@@ -137,6 +137,12 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/ServiceError"
+        "412":
+          description: Expected policy version does not match the current server-authoritative policy version
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ServiceError"
         "413":
           description: Input exceeds the configured payload or evidence bounds
           content:
