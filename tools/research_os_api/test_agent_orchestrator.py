@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import tempfile
+import hashlib
 import unittest
 
 from agent_orchestrator import AgentOrchestrator
@@ -18,10 +19,44 @@ def _test_executor(task, context):
         "storage_bytes": 0,
         "bandwidth_bytes": 0,
     }
-    ledger_hash = "a" * 64
     request_id = "test-request"
     principal_id = "test-principal"
     admission_id = "test-admission"
+    recorded_at = "2026-12-20T00:00:00+00:00"
+    ledger_payload = {
+        "sequence": 1,
+        "request_id": request_id,
+        "principal_id": principal_id,
+        "admission_id": admission_id,
+        "provider": "test-provider",
+        "model": "test-model",
+        "usage": usage,
+        "cost": "0",
+        "currency": "USD",
+        "status": "committed",
+        "recorded_at": recorded_at,
+        "previous_hash": "0" * 64,
+    }
+    ledger_hash = hashlib.sha256(
+        json.dumps(ledger_payload, sort_keys=True, separators=(",", ":")).encode()
+    ).hexdigest()
+    evidence_payload = {
+        "request_id": request_id,
+        "principal_id": principal_id,
+        "admission_id": admission_id,
+        "provider": "test-provider",
+        "model": "test-model",
+        "usage": usage,
+        "cost": "0",
+        "currency": "USD",
+        "ledger_hash": ledger_hash,
+        "sequence": 1,
+        "previous_hash": "0" * 64,
+        "recorded_at": recorded_at,
+    }
+    evidence_hash = hashlib.sha256(
+        json.dumps(evidence_payload, sort_keys=True, separators=(",", ":")).encode()
+    ).hexdigest()
     return {
         "execution": "test_executor",
         "context": context,
@@ -31,34 +66,8 @@ def _test_executor(task, context):
         "usage": usage,
         "cost": "0",
         "currency": "USD",
-        "ledger_entry": {
-            "sequence": 1,
-            "request_id": request_id,
-            "principal_id": principal_id,
-            "admission_id": admission_id,
-            "provider": "test-provider",
-            "model": "test-model",
-            "usage": usage,
-            "cost": "0",
-            "currency": "USD",
-            "status": "committed",
-            "previous_hash": "0" * 64,
-            "entry_hash": ledger_hash,
-        },
-        "evidence": {
-            "request_id": request_id,
-            "principal_id": principal_id,
-            "admission_id": admission_id,
-            "provider": "test-provider",
-            "model": "test-model",
-            "usage": usage,
-            "cost": "0",
-            "currency": "USD",
-            "ledger_hash": ledger_hash,
-            "sequence": 1,
-            "previous_hash": "0" * 64,
-            "evidence_hash": "b" * 64,
-        },
+        "ledger_entry": {**ledger_payload, "entry_hash": ledger_hash},
+        "evidence": {**evidence_payload, "evidence_hash": evidence_hash},
     }
 
 class AgentOrchestratorTests(unittest.TestCase):
