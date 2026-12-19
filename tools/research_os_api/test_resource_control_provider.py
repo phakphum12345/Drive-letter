@@ -113,6 +113,10 @@ class ProviderResourceControlTests(unittest.TestCase):
         self.assertEqual(observed["context"].model, "test-model")
         self.assertEqual(observed["context"].principal_id, "user-1")
         self.assertEqual(observed["context"].route["agent"]["agent_id"], "research")
+        self.assertEqual(
+            set(observed["context"].__dataclass_fields__),
+            {"request_id", "principal_id", "provider", "model", "route"},
+        )
 
     def test_measurement_failure_releases_reservation(self) -> None:
         adapter = _adapter()
@@ -237,10 +241,15 @@ class ProviderResourceControlTests(unittest.TestCase):
             return GovernedRoute(governed.admission, route)
 
         observed = {}
+
+        def fallback_execute(context):
+            observed["context"] = context
+            return {"text": "answer"}
+
         with patch.object(adapter.control_plane.router, "route", side_effect=select_other_provider):
             result = adapter.execute(
                 request,
-                provider_execute=lambda context: observed.setdefault("context", context) or {"text": "answer"},
+                provider_execute=fallback_execute,
                 measure=lambda raw, context: MeasuredExecution(
                     {"text": "fallback answer", "provider": context.provider, "model": context.model},
                     Usage(requests=1, tokens=1),
