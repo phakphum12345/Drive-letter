@@ -16,6 +16,10 @@ from agent_orchestrator import AgentOrchestrator
 from auth_session import issue_session
 
 
+def _test_executor(task, context):
+    return {"execution": "test_executor", "context": context}
+
+
 class AgentServerTests(unittest.TestCase):
     def setUp(self) -> None:
         self.original = agent_server.ORCHESTRATOR
@@ -27,6 +31,7 @@ class AgentServerTests(unittest.TestCase):
         agent_server.ORCHESTRATOR = AgentOrchestrator(
             runtime=AgentTaskQueue(
                 context_store=SharedContextStore(self.temp_dir.name),
+                executor=_test_executor,
             ),
             storage_path=Path(self.temp_dir.name) / "agents" / "orchestrations.json",
         )
