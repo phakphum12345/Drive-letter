@@ -31,7 +31,8 @@ class ProviderControlRequest:
     available_providers: tuple[str, ...]
     principal_type: str = "user"
     requested_agent: str | None = None
-    allow_fallback: bool = False
+    allow_agent_fallback: bool = False
+    allow_provider_fallback: bool = False
 
     def __post_init__(self) -> None:
         for name in ("request_id", "principal_id", "objective", "provider", "model", "currency", "idempotency_key", "principal_type"):
@@ -74,8 +75,10 @@ class ProviderControlRequest:
                 raise ValueError("requested_agent must be a non-empty string when supplied")
             object.__setattr__(self, "requested_agent", self.requested_agent.strip())
 
-        if not isinstance(self.allow_fallback, bool):
-            raise TypeError("allow_fallback must be a boolean")
+        if not isinstance(self.allow_agent_fallback, bool):
+            raise TypeError("allow_agent_fallback must be a boolean")
+        if not isinstance(self.allow_provider_fallback, bool):
+            raise TypeError("allow_provider_fallback must be a boolean")
 
 
 class ProviderResourceControlAdapter:
@@ -99,7 +102,7 @@ class ProviderResourceControlAdapter:
             allowed = {provider.casefold() for provider in request.available_providers}
             if selected_provider.casefold() not in allowed:
                 raise PermissionError("admitted route selected a provider outside the server allowlist")
-            if not request.allow_fallback and selected_provider.casefold() != request.provider.casefold():
+            if not request.allow_provider_fallback and selected_provider.casefold() != request.provider.casefold():
                 raise PermissionError("provider fallback was not authorized")
 
             context = ExecutionContext(
@@ -153,5 +156,5 @@ class ProviderResourceControlAdapter:
             idempotency_key=request.idempotency_key,
             available_providers=request.available_providers,
             requested_agent=request.requested_agent,
-            allow_fallback=request.allow_fallback,
+            allow_fallback=request.allow_agent_fallback,
         )
