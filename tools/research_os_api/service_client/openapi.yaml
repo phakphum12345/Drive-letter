@@ -575,7 +575,7 @@ components:
           type: string
         status:
           type: string
-          enum: [accepted, queued, running, awaiting_confirmation, blocked, completed, failed, cancelled, reconciliation_required, unknown]
+          enum: [accepted, planned, queued, running, awaiting_confirmation, blocked, completed, failed, cancelled, interrupted, reconciliation_required, unknown]
         source:
           $ref: "#/components/schemas/SourceBinding"
         task_revision:
