@@ -355,6 +355,8 @@ class AgentTaskQueue:
         if any(not isinstance(value.get(key), str) or not value[key].strip() for key in required_text):
             raise ValueError("agent_executor_result_missing_provider_metadata")
 
+        if value.get("usage") is None:
+            raise ValueError("agent_executor_result_missing_usage_measurement")
         usage = cls._normalize_usage(value.get("usage"))
         try:
             cost = Decimal(str(value.get("cost")))
