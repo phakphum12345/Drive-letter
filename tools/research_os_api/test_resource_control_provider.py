@@ -3,7 +3,9 @@ from __future__ import annotations
 from decimal import Decimal
 import os
 import unittest
+from unittest.mock import patch
 
+from admission import AdmissionStatus
 from budgets import BudgetLimit
 from execution_contract import MeasuredExecution
 from policy import PolicyEffect, PolicyRule
@@ -19,7 +21,7 @@ def _adapter() -> ProviderResourceControlAdapter:
         "user-1",
         Entitlement(
             "pro",
-            scopes=frozenset({"agent:run"}),
+            scopes=frozenset({"agent:run", "agent:analyze"}),
             limits=(Limit(QuotaDimension.REQUESTS, Window.HOUR, 10),),
             max_concurrency=2,
         ),
@@ -30,25 +32,43 @@ def _adapter() -> ProviderResourceControlAdapter:
             rule_id="provider-agent-run",
             effect=PolicyEffect.ALLOW,
             required_scopes=frozenset({"agent:run"}),
-            principal_types=frozenset({"user"}),
+            principal_types=frozenset({"user", "service"}),
         )
     )
     return ProviderResourceControlAdapter(plane)
 
 
+def _request(
+    request_id: str,
+    *,
+    scopes: frozenset[str] = frozenset({"agent:run"}),
+    principal_type: str = "user",
+    available_providers: tuple[str, ...] = ("test-provider",),
+    requested_agent: str | None = None,
+    allow_fallback: bool = False,
+) -> ProviderControlRequest:
+    return ProviderControlRequest(
+        request_id=request_id,
+        principal_id="user-1",
+        objective="answer",
+        provider="test-provider",
+        model="test-model",
+        estimated_usage=Usage(requests=1, tokens=10),
+        estimated_cost=Decimal("0.10"),
+        currency="usd",
+        scopes=scopes,
+        idempotency_key=f"idempotency-{request_id}",
+        principal_type=principal_type,
+        available_providers=available_providers,
+        requested_agent=requested_agent,
+        allow_fallback=allow_fallback,
+    )
+
+
 class ProviderResourceControlTests(unittest.TestCase):
     def test_provider_requires_measured_execution(self) -> None:
         adapter = _adapter()
-        request = ProviderControlRequest(
-            request_id="provider-1",
-            principal_id="user-1",
-            objective="answer",
-            provider="test-provider",
-            model="test-model",
-            estimated_usage=Usage(requests=1, tokens=10),
-            estimated_cost=Decimal("0.10"),
-            currency="usd",
-        )
+        request = _request("provider-1")
 
         with self.assertRaisesRegex(TypeError, "MeasuredExecution"):
             adapter.execute(
@@ -56,29 +76,28 @@ class ProviderResourceControlTests(unittest.TestCase):
                 provider_execute=lambda context: "raw-result",
                 measure=lambda raw, context: raw,
             )
+        self.assertEqual(adapter.control_plane.ledger(), ())
+        reservation = next(iter(adapter.control_plane.admission._reservations.values()))
+        self.assertEqual(reservation.status, AdmissionStatus.RELEASED)
 
     def test_provider_measured_execution_is_committed(self) -> None:
         adapter = _adapter()
-        request = ProviderControlRequest(
-            request_id="provider-2",
-            principal_id="user-1",
-            objective="answer",
-            provider="test-provider",
-            model="test-model",
-            estimated_usage=Usage(requests=1, tokens=10),
-            estimated_cost=Decimal("0.10"),
-            currency="USD",
-        )
+        request = _request("provider-2", requested_agent="research")
         measured = MeasuredExecution(
-            value="answer",
+            value={"text": "answer"},
             usage=Usage(requests=1, tokens=8),
             cost=Decimal("0.08"),
             currency="USD",
         )
+        observed = {}
+
+        def provider_execute(context):
+            observed["context"] = context
+            return {"text": "answer"}
 
         result = adapter.execute(
             request,
-            provider_execute=lambda context: {"text": "answer", "provider": context.provider},
+            provider_execute=provider_execute,
             measure=lambda raw, context: measured,
         )
 
@@ -89,21 +108,16 @@ class ProviderResourceControlTests(unittest.TestCase):
         self.assertEqual(result.cost, Decimal("0.08"))
         self.assertEqual(result.currency, "USD")
         self.assertEqual(len(adapter.control_plane.ledger()), 1)
+        self.assertEqual(observed["context"].provider, "test-provider")
+        self.assertEqual(observed["context"].model, "test-model")
+        self.assertEqual(observed["context"].principal_id, "user-1")
+        self.assertEqual(observed["context"].route["agent"]["agent_id"], "research")
 
-    def test_provider_measurement_failure_releases_control_plane_reservation(self) -> None:
+    def test_measurement_failure_releases_reservation(self) -> None:
         adapter = _adapter()
-        request = ProviderControlRequest(
-            request_id="provider-3",
-            principal_id="user-1",
-            objective="answer",
-            provider="test-provider",
-            model="test-model",
-            estimated_usage=Usage(requests=1, tokens=10),
-            estimated_cost=Decimal("0.10"),
-            currency="USD",
-        )
+        request = _request("provider-3")
 
-        with self.assertRaises(TypeError):
+        with self.assertRaisesRegex(TypeError, "MeasuredExecution"):
             adapter.execute(
                 request,
                 provider_execute=lambda context: "raw-result",
@@ -111,6 +125,105 @@ class ProviderResourceControlTests(unittest.TestCase):
             )
 
         self.assertEqual(adapter.control_plane.ledger(), ())
+        reservation = next(iter(adapter.control_plane.admission._reservations.values()))
+        self.assertEqual(reservation.status, AdmissionStatus.RELEASED)
+
+    def test_scopes_principal_type_idempotency_and_provider_allowlist_are_forwarded(self) -> None:
+        adapter = _adapter()
+        request = _request(
+            "provider-4",
+            scopes=frozenset({"agent:run", "agent:analyze"}),
+            principal_type="service",
+            requested_agent="research",
+        )
+        original_route = adapter.control_plane.route
+        captured = {}
+
+        def capture_route(**kwargs):
+            captured.update(kwargs)
+            return original_route(**kwargs)
+
+        with patch.object(adapter.control_plane, "route", side_effect=capture_route):
+            result = adapter.execute(
+                request,
+                provider_execute=lambda context: "answer",
+                measure=lambda raw, context: MeasuredExecution(
+                    raw,
+                    Usage(requests=1, tokens=2),
+                    Decimal("0.01"),
+                    "USD",
+                ),
+            )
+
+        self.assertEqual(result.admission.decision.value, "allow")
+        self.assertEqual(captured["scopes"], frozenset({"agent:run", "agent:analyze"}))
+        self.assertEqual(captured["principal_type"], "service")
+        self.assertEqual(captured["idempotency_key"], "idempotency-provider-4")
+        self.assertEqual(captured["available_providers"], ("test-provider",))
+        self.assertEqual(captured["requested_agent"], "research")
+        self.assertFalse(captured["allow_fallback"])
+
+    def test_unentitled_scope_is_denied_before_provider_invocation(self) -> None:
+        adapter = _adapter()
+        request = _request("provider-5", scopes=frozenset({"admin:write"}))
+        calls = []
+
+        result = adapter.execute(
+            request,
+            provider_execute=lambda context: calls.append(context),
+            measure=lambda raw, context: MeasuredExecution(
+                raw,
+                Usage(requests=1, tokens=1),
+                Decimal("0"),
+                "USD",
+            ),
+        )
+
+        self.assertEqual(result.admission.decision.value, "deny")
+        self.assertEqual(result.admission.reason, "scope_not_entitled")
+        self.assertEqual(calls, [])
+        self.assertEqual(adapter.control_plane.ledger(), ())
+
+    def test_provider_outside_server_allowlist_is_rejected(self) -> None:
+        with self.assertRaisesRegex(ValueError, "included in the allowed provider list"):
+            _request("provider-6", available_providers=("other-provider",))
+
+    def test_provider_result_identity_must_match_admitted_route(self) -> None:
+        adapter = _adapter()
+        request = _request("provider-7")
+
+        with self.assertRaisesRegex(ValueError, "does not match the admitted route"):
+            adapter.execute(
+                request,
+                provider_execute=lambda context: {"text": "answer"},
+                measure=lambda raw, context: MeasuredExecution(
+                    {"text": "answer", "provider": "other-provider", "model": context.model},
+                    Usage(requests=1, tokens=2),
+                    Decimal("0.01"),
+                    "USD",
+                ),
+            )
+        self.assertEqual(adapter.control_plane.ledger(), ())
+        reservation = next(iter(adapter.control_plane.admission._reservations.values()))
+        self.assertEqual(reservation.status, AdmissionStatus.RELEASED)
+
+    def test_request_requires_scope_and_idempotency_identity(self) -> None:
+        with self.assertRaisesRegex(ValueError, "at least one operation scope"):
+            _request("provider-8", scopes=frozenset())
+
+        with self.assertRaisesRegex(ValueError, "idempotency_key is required"):
+            ProviderControlRequest(
+                request_id="provider-9",
+                principal_id="user-1",
+                objective="answer",
+                provider="test-provider",
+                model="test-model",
+                estimated_usage=Usage(requests=1, tokens=1),
+                estimated_cost=Decimal("0"),
+                currency="USD",
+                scopes=frozenset({"agent:run"}),
+                idempotency_key="",
+            )
 
 
 if __name__ == "__main__":
