@@ -530,7 +530,7 @@ components:
           type: string
         status:
           type: string
-          enum: [accepted, planned, queued, running, blocked, failed]
+          enum: [accepted, planned, queued, running, awaiting_confirmation, blocked, completed, failed, cancelled, interrupted, reconciliation_required, unknown]
         source:
           $ref: "#/components/schemas/SourceBinding"
         policy_version:
@@ -678,6 +678,7 @@ components:
           maxItems: 50
           items:
             type: string
+            maxLength: 300
         alternative_hypotheses:
           type: array
           maxItems: 10
@@ -788,6 +789,9 @@ components:
                 format: date-time
               step_id:
                 type: [string, "null"]
+              correlation_id:
+                type: [string, "null"]
+                maxLength: 128
               evidence_refs:
                 type: array
                 items:
