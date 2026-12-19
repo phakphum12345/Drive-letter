@@ -164,7 +164,7 @@ class AgentTaskQueue:
         # Independently fingerprint the objective, requested capability,
         # confirmation state, and all effective context (excluding the two
         # idempotency envelope fields).
-        principal_scope = self._text(task_context.get("orchestration_owner_id")) or "local"
+        principal_scope = self._text(task_context.get("orchestration_principal_scope")) or "local"
         effective_context = {
             key: value for key, value in task_context.items()
             if key not in {"idempotency_key", "request_fingerprint"}
@@ -263,6 +263,19 @@ class AgentTaskQueue:
             merged_context = {**shared, **task.context}
             if self.executor is None:
                 raise RuntimeError("provider_execution_unconfigured")
+        except Exception as exc:
+            safe_error = self._safe_execution_error(exc)
+            task.status = "failed"
+            task.error = safe_error
+            task.updated_at = time.time()
+            self._publish(task, "task.failed", error=safe_error)
+            return self._task_payload(task)
+
+        # From this point onward the provider/resource executor may have
+        # accepted a billable or otherwise externally visible operation. A
+        # timeout, malformed response, evidence failure or local persistence
+        # exception is therefore ambiguous: do not present it as retryable.
+        try:
             execution_result = self.executor(task, merged_context)
             if not isinstance(execution_result, dict) or not execution_result:
                 raise TypeError("agent_executor_must_return_non_empty_result")
@@ -273,12 +286,10 @@ class AgentTaskQueue:
                 **execution_result,
                 "agent_id": task.selected_agent,
                 "objective": task.objective,
-                "context": merged_context,
+                "context": self._json_primitive(merged_context),
                 "correlation_id": task.correlation_id,
                 "run_id": task.run_id,
             }
-            task.status = "completed"
-            task.updated_at = time.time()
             self.context_store.merge(
                 f"shared:{task.selected_agent}",
                 {
@@ -288,13 +299,21 @@ class AgentTaskQueue:
                     "last_run_id": task.run_id,
                 },
             )
+            task.status = "completed"
+            task.error = None
+            task.updated_at = time.time()
             self._publish(task, "task.completed")
         except Exception as exc:
             safe_error = self._safe_execution_error(exc)
-            task.status = "failed"
+            task.status = "reconciliation_required"
             task.error = safe_error
             task.updated_at = time.time()
-            self._publish(task, "task.failed", error=safe_error)
+            self._publish(
+                task,
+                "task.reconciliation_required",
+                error=safe_error,
+                automatic_retry=False,
+            )
         return self._task_payload(task)
 
     @staticmethod
