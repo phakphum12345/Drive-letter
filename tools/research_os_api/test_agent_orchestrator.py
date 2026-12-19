@@ -158,6 +158,36 @@ class AgentOrchestratorTests(unittest.TestCase):
         self.assertEqual(confirmed["status"], "completed")
         self.assertEqual(confirmed["steps"][0]["status"], "completed")
 
+    def test_ambiguous_provider_timeout_requires_reconciliation_before_retry(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            runtime = AgentTaskQueue(
+                event_bus=AgentEventBus(),
+                context_store=SharedContextStore(tmp),
+                executor=lambda _task, _context: (_ for _ in ()).throw(
+                    TimeoutError("provider response timed out after submission")
+                ),
+            )
+            orchestrator = AgentOrchestrator(runtime=runtime)
+            run = orchestrator.create_run(
+                "Ambiguous provider request",
+                [{
+                    "step_id": "analysis",
+                    "objective": "summarize project metadata",
+                    "requested_agent": "research",
+                }],
+            )
+
+            result = orchestrator.execute(run["run_id"])
+            self.assertEqual(result["status"], "reconciliation_required")
+            self.assertEqual(
+                result["steps"][0]["status"], "reconciliation_required"
+            )
+            self.assertEqual(
+                result["steps"][0]["error"], "provider_execution_timeout"
+            )
+            with self.assertRaisesRegex(ValueError, "operator reconciliation before retry"):
+                orchestrator.retry(run["run_id"])
+            self.assertEqual(runtime.list()[0]["status"], "reconciliation_required")
     def test_failed_dependency_prevents_dependent_execution(self) -> None:
         class FailingRuntime:
             def __init__(self) -> None:
