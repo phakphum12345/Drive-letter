@@ -151,16 +151,26 @@ class AgentRuntimeTest(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             @dataclass
             class ProviderExecutionEnvelope:
-                result: dict
+                provider: str
+                model: str
+                text: str
+                usage: dict
+                cost: str
+                currency: str
+                ledger_entry: dict
+                evidence: dict
+                admission_snapshot: dict
 
             def dataclass_executor(task, context):
                 result = _test_executor(task, context)
-                result["admission_snapshot"] = {
-                    "reserved_cost": Decimal("1.250"),
-                    "created_at": datetime(2026, 12, 20, tzinfo=timezone.utc),
-                    "scopes": frozenset({"agent:execute", "agent:read"}),
-                }
-                return ProviderExecutionEnvelope(result)
+                return ProviderExecutionEnvelope(
+                    **result,
+                    admission_snapshot={
+                        "reserved_cost": Decimal("1.250"),
+                        "created_at": datetime(2026, 12, 20, tzinfo=timezone.utc),
+                        "scopes": frozenset({"agent:execute", "agent:read"}),
+                    },
+                )
 
             runtime = AgentTaskQueue(
                 context_store=SharedContextStore(tmp),
