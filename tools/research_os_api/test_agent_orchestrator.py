@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import tempfile
+import json
 import hashlib
 import unittest
 
