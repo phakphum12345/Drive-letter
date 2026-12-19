@@ -16,8 +16,13 @@ import hmac
 
 import agent_server
 from agent_orchestrator import AgentOrchestrator
+from agent_runtime import AgentTaskQueue, SharedContextStore
 from auth_session import issue_session
 from v2_server import Provenance, V2ResearchOSHandler, WorkspaceKnowledgeEngine
+
+
+def _test_executor(task, context):
+    return {"execution": "test_executor", "context": context}
 
 
 class V2CompatibilityTests(unittest.TestCase):
@@ -31,6 +36,10 @@ class V2CompatibilityTests(unittest.TestCase):
         self.session = issue_session({"sub": "v2-test-owner", "email": "v2-owner@example.test", "role": "owner"})
         self.other_session = issue_session({"sub": "v2-other-owner", "email": "other-owner@example.test", "role": "owner"})
         agent_server.ORCHESTRATOR = AgentOrchestrator(
+            runtime=AgentTaskQueue(
+                context_store=SharedContextStore(self.temp.name),
+                executor=_test_executor,
+            ),
             storage_path=Path(self.temp.name) / "agents" / "orchestrations.json"
         )
         self.server = ThreadingHTTPServer(("127.0.0.1", 0), V2ResearchOSHandler)
