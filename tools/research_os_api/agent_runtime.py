@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+import hashlib
+import hmac
 import json
 import os
 import re
@@ -7,6 +9,7 @@ import threading
 import time
 import uuid
 from dataclasses import asdict, dataclass, field, is_dataclass
+from datetime import datetime
 from pathlib import Path
 from decimal import Decimal, InvalidOperation
 from typing import Any, Callable
@@ -387,9 +390,18 @@ class AgentTaskQueue:
         ledger_previous_hash = ledger_entry.get("previous_hash")
         ledger_admission_id = ledger_entry.get("admission_id")
         ledger_principal_id = ledger_entry.get("principal_id")
+        ledger_recorded_at = ledger_entry.get("recorded_at")
+        if isinstance(ledger_recorded_at, datetime):
+            ledger_recorded_at = ledger_recorded_at.isoformat()
 
+        ledger_fields = {
+            "sequence", "request_id", "principal_id", "admission_id",
+            "provider", "model", "usage", "cost", "currency", "status",
+            "recorded_at", "previous_hash", "entry_hash",
+        }
         if (
-            not isinstance(ledger_request_id, str) or not ledger_request_id.strip()
+            set(ledger_entry) != ledger_fields
+            or not isinstance(ledger_request_id, str) or not ledger_request_id.strip()
             or not isinstance(ledger_provider, str) or ledger_provider != value["provider"]
             or not isinstance(ledger_model, str) or ledger_model != value["model"]
             or ledger_usage != usage
@@ -401,7 +413,32 @@ class AgentTaskQueue:
             or not cls._is_sha256(ledger_previous_hash)
             or not isinstance(ledger_admission_id, str) or not ledger_admission_id.strip()
             or not isinstance(ledger_principal_id, str) or not ledger_principal_id.strip()
+            or not isinstance(ledger_recorded_at, str) or not ledger_recorded_at.strip()
         ):
+            raise ValueError("agent_executor_result_invalid_ledger_entry")
+
+        try:
+            datetime.fromisoformat(ledger_recorded_at.replace("Z", "+00:00"))
+            ledger_payload = {
+                "sequence": ledger_sequence,
+                "request_id": ledger_request_id,
+                "principal_id": ledger_principal_id,
+                "admission_id": ledger_admission_id,
+                "provider": ledger_provider,
+                "model": ledger_model,
+                "usage": ledger_usage,
+                "cost": str(ledger_cost),
+                "currency": ledger_currency,
+                "status": ledger_status,
+                "recorded_at": ledger_recorded_at,
+                "previous_hash": ledger_previous_hash,
+            }
+            expected_ledger_hash = hashlib.sha256(
+                json.dumps(ledger_payload, sort_keys=True, separators=(",", ":")).encode()
+            ).hexdigest()
+        except (TypeError, ValueError, OverflowError) as exc:
+            raise ValueError("agent_executor_result_invalid_ledger_entry") from exc
+        if not hmac.compare_digest(str(ledger_hash), expected_ledger_hash):
             raise ValueError("agent_executor_result_invalid_ledger_entry")
 
         evidence = value.get("evidence")
@@ -416,8 +453,16 @@ class AgentTaskQueue:
             raise ValueError("agent_executor_result_invalid_linked_evidence") from exc
 
         evidence_hash = evidence.get("evidence_hash")
+        evidence_sequence = evidence.get("sequence")
+        evidence_previous_hash = evidence.get("previous_hash")
+        evidence_recorded_at = evidence.get("recorded_at")
         if (
-            evidence.get("request_id") != ledger_request_id
+            set(evidence) != {
+                "request_id", "principal_id", "admission_id", "provider", "model",
+                "usage", "cost", "currency", "ledger_hash", "sequence",
+                "previous_hash", "recorded_at", "evidence_hash",
+            }
+            or evidence.get("request_id") != ledger_request_id
             or evidence.get("principal_id") != ledger_principal_id
             or evidence.get("admission_id") != ledger_admission_id
             or evidence.get("provider") != value["provider"]
@@ -426,10 +471,45 @@ class AgentTaskQueue:
             or evidence_cost != cost
             or str(evidence.get("currency") or "").strip().upper() != currency
             or evidence.get("ledger_hash") != ledger_hash
-            or not cls._is_sha256(evidence.get("previous_hash"))
+            or not isinstance(evidence_sequence, int) or isinstance(evidence_sequence, bool) or evidence_sequence < 1
+            or not cls._is_sha256(evidence_previous_hash)
+            or not isinstance(evidence_recorded_at, str) or not evidence_recorded_at.strip()
             or not cls._is_sha256(evidence_hash)
         ):
             raise ValueError("agent_executor_result_invalid_linked_evidence")
+
+        try:
+            datetime.fromisoformat(evidence_recorded_at.replace("Z", "+00:00"))
+            evidence_payload = {
+                "request_id": ledger_request_id,
+                "principal_id": ledger_principal_id,
+                "admission_id": ledger_admission_id,
+                "provider": value["provider"],
+                "model": value["model"],
+                "usage": evidence_usage,
+                "cost": str(evidence_cost),
+                "currency": currency,
+                "ledger_hash": ledger_hash,
+                "sequence": evidence_sequence,
+                "previous_hash": evidence_previous_hash,
+                "recorded_at": evidence_recorded_at,
+            }
+            expected_evidence_hash = hashlib.sha256(
+                json.dumps(evidence_payload, sort_keys=True, separators=(",", ":")).encode()
+            ).hexdigest()
+        except (TypeError, ValueError, OverflowError) as exc:
+            raise ValueError("agent_executor_result_invalid_linked_evidence") from exc
+        if not hmac.compare_digest(str(evidence_hash), expected_evidence_hash):
+            raise ValueError("agent_executor_result_invalid_linked_evidence")
+
+        ledger_entry["recorded_at"] = ledger_recorded_at
+        ledger_entry["usage"] = ledger_usage
+        ledger_entry["cost"] = str(ledger_cost)
+        ledger_entry["currency"] = ledger_currency
+        evidence["recorded_at"] = evidence_recorded_at
+        evidence["usage"] = evidence_usage
+        evidence["cost"] = str(evidence_cost)
+        evidence["currency"] = currency
 
         return {
             **value,
