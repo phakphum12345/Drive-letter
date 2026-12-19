@@ -19,7 +19,6 @@ info:
     repository-and-github-state: Consumer
     issue-pr-ci-mutations: Consumer-only
     acceptance-evidence: Independently-observed-source-and-ci
-servers: []
 security:
   - ResearchOSServiceBearer: []
 tags:
