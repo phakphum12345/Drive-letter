@@ -235,7 +235,7 @@ class AgentRuntimeTest(unittest.TestCase):
                 context_store=SharedContextStore(tmp),
                 executor=leaking_executor,
             )
-            task = runtime.submit("exercise safe provider error projection")
+            task = runtime.submit("summarize project metadata")
             events = runtime.events.list(task_id=task["task_id"])
             serialized = json.dumps({"task": task, "events": events})
 
