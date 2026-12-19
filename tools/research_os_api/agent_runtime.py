@@ -331,7 +331,11 @@ class AgentTaskQueue:
             "event_bus": "active",
             "task_queue": "active",
             "shared_context": "local_persistent",
-            "agent_readiness": readiness,
+            "agent_catalog_readiness": readiness,
+            "execution_readiness": {
+                "ready": self.executor is not None,
+                "status": "configured" if self.executor is not None else "provider_execution_unconfigured",
+            },
             "events": self.events.list(limit=20),
         }
 
