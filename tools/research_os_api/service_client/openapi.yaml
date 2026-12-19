@@ -372,13 +372,18 @@ components:
     AgentReadiness:
       type: object
       additionalProperties: false
-      required: [contract_version, state, checked_at]
+      required: [contract_version, state, policy_version, checked_at]
       properties:
         contract_version:
           const: "1"
         state:
           type: string
           enum: [ready, degraded, unavailable, unknown]
+        policy_version:
+          type: string
+          minLength: 1
+          maxLength: 80
+          description: Authoritative active analysis policy version for the authenticated service client.
         provider_state:
           type: string
           enum: [configured, connected, qualified, unavailable, unknown]
