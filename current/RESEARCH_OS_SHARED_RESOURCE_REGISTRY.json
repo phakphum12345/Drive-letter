@@ -1,6 +1,6 @@
 {
   "schema": "research-os.shared-resource-registry.v1",
-  "source_revision": "a1438ec35486355e77598b13da126fcf4d691e76",
+  "source_revision": "a3069a81c3fec6638afe340082730325538b62e0",
   "status": "proposed_inventory_not_runtime_acceptance",
   "decision_status": "proposed_pending_architecture_review",
   "principles": [
@@ -510,6 +510,47 @@
         "sandboxing, capability allowlist, dependency and supply-chain scanning",
         "marketplace UI and adversarial security tests"
       ]
+    },
+    {
+      "id": "external_agent_api",
+      "name": "Versioned external Agent Platform service API",
+      "authority": "Research OS Agent API over the existing AgentRegistry, AgentRouter, AgentOrchestrator, AgentTaskQueue, API Management identity/key/entitlement and ResourceControlPlane admission/policy authorities. DCP consumes the versioned API; DCP retains project work graph and GitHub lifecycle authority.",
+      "source_of_truth_paths": [
+        "tools/research_os_api/agent_server.py",
+        "tools/research_os_api/agent_platform.py",
+        "tools/research_os_api/agent_runtime.py",
+        "tools/research_os_api/agent_orchestrator.py",
+        "tools/research_os_api/api_keys.py",
+        "tools/research_os_api/resource_control_plane.py",
+        "tools/research_os_api/api_platform/API_PLATFORM_CONTRACT.yaml"
+      ],
+      "maturity": "existing_user_session_agent_api_service_client_contract_open_issue_165_not_yet_wired",
+      "shared_across": [
+        "DCP Work Playlist",
+        "Approved external project clients",
+        "Research OS Agent Center"
+      ],
+      "dependencies": [
+        "identity_session_tenant",
+        "policy_permission_grants",
+        "api_management",
+        "durable_orchestration",
+        "audit_evidence",
+        "cloud_persistence"
+      ],
+      "must_not_duplicate": [
+        "second Agent Runtime, model router, provider registry, queue, scheduler or memory store",
+        "DCP-owned provider credentials or API key/permission/quota/policy system",
+        "DCP direct access to Research OS domain databases",
+        "Research OS mutation of DCP Issues, PRs or GitHub state"
+      ],
+      "gaps": [
+        "machine/service-client authentication is not yet wired to the current /v1/agents session-protected routes",
+        "audience/resource-bound client identity and operation-specific scopes",
+        "versioned OpenAPI/JSON Schema for read-only analysis and structured evidence responses",
+        "cross-repository contract, prompt-injection, replay, tenant-isolation and stale-SHA tests",
+        "hosted key/audit durability and owner-approved staging acceptance"
+      ]
     }
   ],
   "open_decisions": [
@@ -519,7 +560,8 @@
     "Finalize the canonical client-shell boundary while preserving the existing Flutter app and separate web surface.",
     "Select production telemetry export/backend and retention policy.",
     "Complete the existing release trust-root and signed artifact evidence with owner approval.",
-    "Define the execution-queue handoff boundary: V3 queue/worker/outbox owns delivery and lease lifecycle; API orchestration store owns run/step/dispatch intent and callback reconciliation."
+    "Define the execution-queue handoff boundary: V3 queue/worker/outbox owns delivery and lease lifecycle; API orchestration store owns run/step/dispatch intent and callback reconciliation.",
+    "Define an audience/resource-bound Research OS service-client contract for approved external Agent Platform consumers by reusing API Management, APIKeyManager and ResourceControlPlane; DCP #529 is the consumer and Research OS #165 owns the service API. Initial scope is read-only analysis; no duplicate credential, Agent Runtime or queue authority."
   ],
   "external_references": [
     "https://render.com/docs/free",
@@ -536,6 +578,9 @@
     "No production environment, database, storage, deployment, restart, or owner-local data was changed.",
     "Implementation changes require scoped issues/PRs, exact-head CI, review and post-merge verification.",
     "The V3 execution queue is a distinct delivery authority and must not be collapsed into or duplicated by the orchestration dispatch-intent ledger.",
-    "Plugin Marketplace is a proposed capability tracked by issue #157; registry presence is not implementation or security acceptance."
-  ]
+    "Plugin Marketplace is a proposed capability tracked by issue #157; registry presence is not implementation or security acceptance.",
+    "External Agent API is tracked by Research OS issue #165 and DCP consumer integration by DCP issue #529; issue registration and contract inventory do not establish service-client runtime readiness."
+  ],
+  "reviewed_at": "2026-12-20",
+  "inventory_scope": "Focused shared-resource ownership snapshot; not an exhaustive runtime, staging, or production acceptance inventory."
 }
