@@ -8,6 +8,13 @@ from agent_platform import AgentRouter
 from agent_runtime import AgentEventBus, AgentTaskQueue, SharedContextStore
 
 
+def _test_executor(task, context):
+    return {
+        "execution": "test_executor",
+        "context": context,
+    }
+
+
 class AgentOrchestratorTests(unittest.TestCase):
     def _orchestrator(self) -> AgentOrchestrator:
         self.temp = tempfile.TemporaryDirectory()
@@ -15,6 +22,7 @@ class AgentOrchestratorTests(unittest.TestCase):
         runtime = AgentTaskQueue(
             event_bus=AgentEventBus(),
             context_store=SharedContextStore(self.temp.name),
+            executor=_test_executor,
         )
         return AgentOrchestrator(runtime=runtime)
 
