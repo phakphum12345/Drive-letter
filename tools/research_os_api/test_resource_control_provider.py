@@ -207,6 +207,22 @@ class ProviderResourceControlTests(unittest.TestCase):
         reservation = next(iter(adapter.control_plane.admission._reservations.values()))
         self.assertEqual(reservation.status, AdmissionStatus.RELEASED)
 
+    def test_request_requires_server_derived_provider_allowlist(self) -> None:
+        with self.assertRaisesRegex(ValueError, "server-derived available_providers is required"):
+            ProviderControlRequest(
+                request_id="provider-allowlist-missing",
+                principal_id="user-1",
+                objective="answer",
+                provider="test-provider",
+                model="test-model",
+                estimated_usage=Usage(requests=1, tokens=1),
+                estimated_cost=Decimal("0"),
+                currency="USD",
+                scopes=frozenset({"agent:run"}),
+                idempotency_key="idempotency-provider-allowlist-missing",
+                available_providers=(),
+            )
+
     def test_request_requires_scope_and_idempotency_identity(self) -> None:
         with self.assertRaisesRegex(ValueError, "at least one operation scope"):
             _request("provider-8", scopes=frozenset())
@@ -223,6 +239,7 @@ class ProviderResourceControlTests(unittest.TestCase):
                 currency="USD",
                 scopes=frozenset({"agent:run"}),
                 idempotency_key="",
+                available_providers=("test-provider",),
             )
 
 
