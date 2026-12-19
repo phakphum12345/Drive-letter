@@ -22,7 +22,7 @@ from v2_server import Provenance, V2ResearchOSHandler, WorkspaceKnowledgeEngine
 
 
 def _test_executor(task, context):
-    return {"execution": "test_executor", "context": context}
+    return {"execution": "test_executor", "context": context, "provider": "test-provider", "model": "test-model", "text": task.objective, "usage": {"requests": 1, "tokens": 1}, "cost": "0", "currency": "USD", "evidence": {"event_id": "test-event", "test_only": True}}
 
 
 class V2CompatibilityTests(unittest.TestCase):
