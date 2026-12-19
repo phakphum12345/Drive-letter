@@ -2,7 +2,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from decimal import Decimal
-from typing import Callable, Iterable
+from typing import Callable
 
 from execution_contract import ExecutionContext, MeasuredExecution
 from resource_control_plane import ExecutionResult, ResourceControlPlane
