@@ -51,6 +51,11 @@ class ExternalAgentServiceContractTests(unittest.TestCase):
         self.assertIn("scheme: bearer", self.text)
         self.assertGreaterEqual(self.text.count("ResearchOSServiceBearer: []"), 5)
 
+    def test_readiness_publishes_authoritative_policy_version(self):
+        readiness = self.text.split("    AgentReadiness:", 1)[1].split("    CreateAnalysisMissionRequest:", 1)[0]
+        self.assertIn("required: [contract_version, state, policy_version, checked_at]", readiness)
+        self.assertIn("Authoritative active analysis policy version", readiness)
+
     def test_submission_is_idempotent_and_source_sha_bound(self):
         for marker in (
             "Idempotency-Key",
