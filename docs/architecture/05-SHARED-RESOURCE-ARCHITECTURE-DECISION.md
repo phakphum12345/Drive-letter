@@ -1,7 +1,7 @@
 # Research OS Shared Resources and Platform Boundaries
 
 - Status: Proposed; requires architecture review before it becomes the accepted target.
-- Source baseline: `a1438ec35486355e77598b13da126fcf4d691e76`.
+- Source baseline: `a3069a81c3fec6638afe340082730325538b62e0` (observed 2026-12-20).
 - Parent: #86.
 - Work package: #155.
 
@@ -21,6 +21,16 @@ Adopt a **Shared Control Plane with separate Cloud and Local Execution Planes**:
 - **Owner Friend:** remains private/local behind the Local Agent; no public loopback endpoint and no direct Cloud-worker connection to Friend.
 - **Clients:** `apps/research_os_flutter` is the canonical Flutter application. `apps/research_os_web` is a separate browser client surface. Existing Owner-specific applications remain scoped until a reviewed migration proves equivalence; do not delete or merge them by appearance alone.
 
+
+## 2A. External Agent Platform consumers
+
+- DCP consumes Research OS Agent capabilities through a versioned, authenticated service API. It does not access Research OS domain databases, provider credentials or local Friend resources directly.
+- Research OS owns model/provider selection, provider credentials, Agent Registry/Router/Runtime/Orchestrator, inference usage/cost and Research OS execution grants.
+- DCP owns its project work graph, GitHub Issues/PRs/checks, source-SHA verification and GitHub mutations. Agent output is a proposal and never establishes that a test, security gate or acceptance criterion passed.
+- The existing `APIKeyManager`, API Management service-account/Application/Entitlement records and `ResourceControlPlane` are the canonical starting points for machine-client identity and admission. The current `/v1/agents` routes still require a Research OS user session; they are not yet a qualified machine-client API.
+- Initial service-client scope is read-only analysis/planning. Protected execution and any future side-effecting tools require explicit operation scopes, current grants, idempotency/fencing, budget admission, audit and separate acceptance.
+- Research OS API contract work is issue #165; the DCP Work Playlist adapter is DCP issue #529. These issues define the cross-repository boundary and must not create a second Agent Runtime, queue, scheduler, provider registry, credential store or permission engine.
+
 ## 3. Canonical shared-resource ownership
 
 | Capability | Canonical authority to reuse | Current maturity / boundary |
@@ -39,6 +49,7 @@ Adopt a **Shared Control Plane with separate Cloud and Local Execution Planes**:
 | Observability | Existing structured events/correlation IDs with OpenTelemetry-compatible export | Production backend, alerting and retention remain open |
 | Release/provenance | Existing release authority and Authenticode gates (PRs #114/#117), Windows distribution CI (#138) | Reconcile missing SBOM/provenance/signing evidence; do not create a parallel pipeline |
 | Execution queue/delivery | Existing V3 SQLite queue, bounded worker pool, lease ownership, retries/DLQ and durable outbox | Distinct from API run/step/dispatch-intent ledger; distributed Cloud topology and handoff remain open |
+| External Agent Platform API | Existing Agent Registry/Router/Runtime/Orchestrator plus API Management service account, APIKeyManager and ResourceControlPlane | Current `/v1/agents` routes are user-session protected; machine-client authentication is not yet wired. Versioned DCP consumer contract is tracked by Research OS #165 and DCP #529; read-only first. |
 | Plugin Marketplace | Proposed signed catalog and scoped lifecycle reusing API management, policy/grants, audit and release provenance (#157) | Not implemented or security-qualified; no parallel key/permission authority or unrestricted plugin execution |
 
 The machine-readable companion is `current/RESEARCH_OS_SHARED_RESOURCE_REGISTRY.json`. Its maturity values are evidence labels, not acceptance claims.
