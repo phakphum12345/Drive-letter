@@ -1,12 +1,75 @@
 from __future__ import annotations
 
 import tempfile
+import json
+import hashlib
 import unittest
 
 from agent_orchestrator import AgentOrchestrator
 from agent_platform import AgentRouter
 from agent_runtime import AgentEventBus, AgentTaskQueue, SharedContextStore
 
+
+def _test_executor(task, context):
+    usage = {
+        "requests": 1,
+        "tokens": 1,
+        "compute_units": 0,
+        "concurrent_jobs": 0,
+        "workers": 0,
+        "storage_bytes": 0,
+        "bandwidth_bytes": 0,
+    }
+    request_id = "test-request"
+    principal_id = "test-principal"
+    admission_id = "test-admission"
+    recorded_at = "2026-12-20T00:00:00+00:00"
+    ledger_payload = {
+        "sequence": 1,
+        "request_id": request_id,
+        "principal_id": principal_id,
+        "admission_id": admission_id,
+        "provider": "test-provider",
+        "model": "test-model",
+        "usage": usage,
+        "cost": "0",
+        "currency": "USD",
+        "status": "committed",
+        "recorded_at": recorded_at,
+        "previous_hash": "0" * 64,
+    }
+    ledger_hash = hashlib.sha256(
+        json.dumps(ledger_payload, sort_keys=True, separators=(",", ":")).encode()
+    ).hexdigest()
+    evidence_payload = {
+        "request_id": request_id,
+        "principal_id": principal_id,
+        "admission_id": admission_id,
+        "provider": "test-provider",
+        "model": "test-model",
+        "usage": usage,
+        "cost": "0",
+        "currency": "USD",
+        "ledger_hash": ledger_hash,
+        "sequence": 1,
+        "previous_hash": "0" * 64,
+        "recorded_at": recorded_at,
+    }
+    evidence_hash = hashlib.sha256(
+        json.dumps(evidence_payload, sort_keys=True, separators=(",", ":")).encode()
+    ).hexdigest()
+    return {
+        "execution": "test_executor",
+        "context": context,
+        "provider": "test-provider",
+        "model": "test-model",
+        "text": task.objective,
+        "usage": usage,
+        "cost": "0",
+        "currency": "USD",
+        "ledger_entry": {**ledger_payload, "entry_hash": ledger_hash},
+        "evidence": {**evidence_payload, "evidence_hash": evidence_hash},
+    }
 
 class AgentOrchestratorTests(unittest.TestCase):
     def _orchestrator(self) -> AgentOrchestrator:
@@ -15,9 +78,38 @@ class AgentOrchestratorTests(unittest.TestCase):
         runtime = AgentTaskQueue(
             event_bus=AgentEventBus(),
             context_store=SharedContextStore(self.temp.name),
+            executor=_test_executor,
         )
         return AgentOrchestrator(runtime=runtime)
 
+    def test_server_owner_scope_overrides_untrusted_step_context(self) -> None:
+        orchestrator = self._orchestrator()
+        run = orchestrator.create_run(
+            "Owner-bound execution",
+            [{
+                "step_id": "inspect",
+                "objective": "summarize repository metadata",
+                "requested_agent": "research",
+                "context": {
+                    "orchestration_principal_scope": "attacker-controlled-scope",
+                    "orchestration_run_id": "forged-run",
+                    "orchestration_step_id": "forged-step",
+                },
+            }],
+            owner_id="verified-owner-123",
+        )
+        result = orchestrator.execute(run["run_id"], owner_id="verified-owner-123")
+        context = result["steps"][0]["result"]["context"]
+        self.assertEqual(context["orchestration_run_id"], run["run_id"])
+        self.assertEqual(context["orchestration_step_id"], "inspect")
+        self.assertEqual(
+            context["orchestration_principal_scope"],
+            hashlib.sha256(b"verified-owner-123").hexdigest(),
+        )
+        self.assertNotEqual(
+            context["orchestration_principal_scope"],
+            "attacker-controlled-scope",
+        )
     def test_dependency_chain_passes_previous_result_to_next_step(self) -> None:
         orchestrator = self._orchestrator()
         run = orchestrator.create_run(
@@ -66,6 +158,36 @@ class AgentOrchestratorTests(unittest.TestCase):
         self.assertEqual(confirmed["status"], "completed")
         self.assertEqual(confirmed["steps"][0]["status"], "completed")
 
+    def test_ambiguous_provider_timeout_requires_reconciliation_before_retry(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            runtime = AgentTaskQueue(
+                event_bus=AgentEventBus(),
+                context_store=SharedContextStore(tmp),
+                executor=lambda _task, _context: (_ for _ in ()).throw(
+                    TimeoutError("provider response timed out after submission")
+                ),
+            )
+            orchestrator = AgentOrchestrator(runtime=runtime)
+            run = orchestrator.create_run(
+                "Ambiguous provider request",
+                [{
+                    "step_id": "analysis",
+                    "objective": "summarize project metadata",
+                    "requested_agent": "research",
+                }],
+            )
+
+            result = orchestrator.execute(run["run_id"])
+            self.assertEqual(result["status"], "reconciliation_required")
+            self.assertEqual(
+                result["steps"][0]["status"], "reconciliation_required"
+            )
+            self.assertEqual(
+                result["steps"][0]["error"], "provider_execution_timeout"
+            )
+            with self.assertRaisesRegex(ValueError, "operator reconciliation before retry"):
+                orchestrator.retry(run["run_id"])
+            self.assertEqual(runtime.list()[0]["status"], "reconciliation_required")
     def test_failed_dependency_prevents_dependent_execution(self) -> None:
         class FailingRuntime:
             def __init__(self) -> None:

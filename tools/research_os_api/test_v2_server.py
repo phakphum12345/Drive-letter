@@ -16,9 +16,71 @@ import hmac
 
 import agent_server
 from agent_orchestrator import AgentOrchestrator
+from agent_runtime import AgentTaskQueue, SharedContextStore
 from auth_session import issue_session
 from v2_server import Provenance, V2ResearchOSHandler, WorkspaceKnowledgeEngine
 
+
+def _test_executor(task, context):
+    usage = {
+        "requests": 1,
+        "tokens": 1,
+        "compute_units": 0,
+        "concurrent_jobs": 0,
+        "workers": 0,
+        "storage_bytes": 0,
+        "bandwidth_bytes": 0,
+    }
+    request_id = "test-request"
+    principal_id = "test-principal"
+    admission_id = "test-admission"
+    recorded_at = "2026-12-20T00:00:00+00:00"
+    ledger_payload = {
+        "sequence": 1,
+        "request_id": request_id,
+        "principal_id": principal_id,
+        "admission_id": admission_id,
+        "provider": "test-provider",
+        "model": "test-model",
+        "usage": usage,
+        "cost": "0",
+        "currency": "USD",
+        "status": "committed",
+        "recorded_at": recorded_at,
+        "previous_hash": "0" * 64,
+    }
+    ledger_hash = hashlib.sha256(
+        json.dumps(ledger_payload, sort_keys=True, separators=(",", ":")).encode()
+    ).hexdigest()
+    evidence_payload = {
+        "request_id": request_id,
+        "principal_id": principal_id,
+        "admission_id": admission_id,
+        "provider": "test-provider",
+        "model": "test-model",
+        "usage": usage,
+        "cost": "0",
+        "currency": "USD",
+        "ledger_hash": ledger_hash,
+        "sequence": 1,
+        "previous_hash": "0" * 64,
+        "recorded_at": recorded_at,
+    }
+    evidence_hash = hashlib.sha256(
+        json.dumps(evidence_payload, sort_keys=True, separators=(",", ":")).encode()
+    ).hexdigest()
+    return {
+        "execution": "test_executor",
+        "context": context,
+        "provider": "test-provider",
+        "model": "test-model",
+        "text": task.objective,
+        "usage": usage,
+        "cost": "0",
+        "currency": "USD",
+        "ledger_entry": {**ledger_payload, "entry_hash": ledger_hash},
+        "evidence": {**evidence_payload, "evidence_hash": evidence_hash},
+    }
 
 class V2CompatibilityTests(unittest.TestCase):
     def setUp(self) -> None:
@@ -31,6 +93,10 @@ class V2CompatibilityTests(unittest.TestCase):
         self.session = issue_session({"sub": "v2-test-owner", "email": "v2-owner@example.test", "role": "owner"})
         self.other_session = issue_session({"sub": "v2-other-owner", "email": "other-owner@example.test", "role": "owner"})
         agent_server.ORCHESTRATOR = AgentOrchestrator(
+            runtime=AgentTaskQueue(
+                context_store=SharedContextStore(self.temp.name),
+                executor=_test_executor,
+            ),
             storage_path=Path(self.temp.name) / "agents" / "orchestrations.json"
         )
         self.server = ThreadingHTTPServer(("127.0.0.1", 0), V2ResearchOSHandler)

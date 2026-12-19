@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import hashlib
 import json
 import os
 import time
@@ -251,6 +252,12 @@ class AgentOrchestrator:
                 context = {
                     **step.context,
                     "orchestration_run_id": run.run_id,
+                    "orchestration_step_id": step.step_id,
+                    # Server-derived from the authenticated owner on the run;
+                    # never accept an identity scope from delegated step context.
+                    "orchestration_principal_scope": hashlib.sha256(
+                        (run.owner_id or "local").encode("utf-8")
+                    ).hexdigest(),
                     "dependency_results": inherited,
                     "attempt": step.attempt_count + 1,
                     "max_attempts": step.max_attempts,
