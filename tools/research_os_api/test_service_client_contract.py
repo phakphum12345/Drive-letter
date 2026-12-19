@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-import re
 import unittest
 from pathlib import Path
 
@@ -18,7 +17,7 @@ class ExternalAgentServiceContractTests(unittest.TestCase):
         self.assertIn("x-owner-issue:", self.text)
         self.assertIn("x-consumer-issue:", self.text)
         self.assertNotIn("servers:", self.text)
-        self.assertTrue((SPEC.parent / "README.md").exists() is False)
+        self.assertIn("DRAFT CONTRACT", (SPEC.parents[3] / "docs" / "RESEARCH_OS_EXTERNAL_AGENT_SERVICE_API.md").read_text(encoding="utf-8"))
 
     def test_initial_surface_contains_only_catalog_and_read_only_analysis(self):
         for route in (
@@ -98,7 +97,7 @@ class ExternalAgentServiceContractTests(unittest.TestCase):
             self.assertIn(marker, self.text)
 
     def test_scopes_are_separated_by_read_catalog_create_analysis_and_read_runs(self):
-        doc = (SPEC.parents[2] / "docs" / "RESEARCH_OS_EXTERNAL_AGENT_SERVICE_API.md").read_text(
+        doc = (SPEC.parents[3] / "docs" / "RESEARCH_OS_EXTERNAL_AGENT_SERVICE_API.md").read_text(
             encoding="utf-8"
         )
         for scope in (
