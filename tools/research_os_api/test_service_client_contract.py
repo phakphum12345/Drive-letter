@@ -51,6 +51,10 @@ class ExternalAgentServiceContractTests(unittest.TestCase):
         self.assertIn("scheme: bearer", self.text)
         self.assertGreaterEqual(self.text.count("ResearchOSServiceBearer: []"), 5)
 
+    def test_mission_list_filter_supports_unknown_lifecycle_state(self):
+        status_filter = self.text.split("- name: status", 1)[1].split("- name: limit", 1)[0]
+        self.assertIn("unknown", status_filter)
+
     def test_mission_response_supports_all_orchestration_lifecycle_states(self):
         mission = self.text.split("    AnalysisMission:", 1)[1].split("    AnalysisStep:", 1)[0]
         for state in ("planned", "interrupted", "awaiting_confirmation", "reconciliation_required", "unknown"):
