@@ -28,8 +28,8 @@ class ProviderControlRequest:
     currency: str
     scopes: frozenset[str]
     idempotency_key: str
+    available_providers: tuple[str, ...]
     principal_type: str = "user"
-    available_providers: tuple[str, ...] = ()
     requested_agent: str | None = None
     allow_fallback: bool = False
 
@@ -60,11 +60,11 @@ class ProviderControlRequest:
         if len(self.idempotency_key) > 256:
             raise ValueError("idempotency_key exceeds 256 characters")
 
-        if not isinstance(self.available_providers, (tuple, list)):
-            raise TypeError("available_providers must be a list or tuple")
+        if not isinstance(self.available_providers, (tuple, list)) or not self.available_providers:
+            raise ValueError("server-derived available_providers is required")
         providers = tuple(dict.fromkeys(str(item).strip() for item in self.available_providers if str(item).strip()))
         if not providers:
-            providers = (self.provider,)
+            raise ValueError("server-derived available_providers must contain at least one provider")
         if self.provider.casefold() not in {item.casefold() for item in providers}:
             raise ValueError("requested provider must be included in the allowed provider list")
         object.__setattr__(self, "available_providers", providers)
