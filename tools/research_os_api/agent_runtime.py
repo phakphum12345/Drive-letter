@@ -277,6 +277,8 @@ class AgentTaskQueue:
         # exception is therefore ambiguous: do not present it as retryable.
         try:
             execution_result = self.executor(task, merged_context)
+            if is_dataclass(execution_result):
+                execution_result = asdict(execution_result)
             if not isinstance(execution_result, dict) or not execution_result:
                 raise TypeError("agent_executor_must_return_non_empty_result")
             if execution_result.get("execution") == "runtime_ready":
