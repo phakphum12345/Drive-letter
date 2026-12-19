@@ -331,6 +331,10 @@ class AgentTaskQueue:
             "event_bus": "active",
             "task_queue": "active",
             "shared_context": "local_persistent",
+            # Keep the legacy field for response compatibility; the new
+            # explicit name prevents catalog readiness being confused with
+            # real provider/executor readiness by newer consumers.
+            "agent_readiness": readiness,
             "agent_catalog_readiness": readiness,
             "execution_readiness": {
                 "ready": self.executor is not None,
