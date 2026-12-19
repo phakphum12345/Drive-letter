@@ -44,7 +44,7 @@ def _request(
     *,
     scopes: frozenset[str] = frozenset({"agent:run"}),
     principal_type: str = "user",
-    available_providers: tuple[str, ...] = ("test-provider",),
+    available_providers: tuple[str, ...] = ("local",),
     requested_agent: str | None = None,
     allow_fallback: bool = False,
 ) -> ProviderControlRequest:
@@ -52,7 +52,7 @@ def _request(
         request_id=request_id,
         principal_id="user-1",
         objective="answer",
-        provider="test-provider",
+        provider="local",
         model="test-model",
         estimated_usage=Usage(requests=1, tokens=10),
         estimated_cost=Decimal("0.10"),
@@ -103,13 +103,13 @@ class ProviderResourceControlTests(unittest.TestCase):
         )
 
         self.assertEqual(result.text, "answer")
-        self.assertEqual(result.provider, "test-provider")
+        self.assertEqual(result.provider, "local")
         self.assertEqual(result.model, "test-model")
         self.assertEqual(result.usage.tokens, 8)
         self.assertEqual(result.cost, Decimal("0.08"))
         self.assertEqual(result.currency, "USD")
         self.assertEqual(len(adapter.control_plane.ledger()), 1)
-        self.assertEqual(observed["context"].provider, "test-provider")
+        self.assertEqual(observed["context"].provider, "local")
         self.assertEqual(observed["context"].model, "test-model")
         self.assertEqual(observed["context"].principal_id, "user-1")
         self.assertEqual(observed["context"].route["agent"]["agent_id"], "research")
@@ -164,7 +164,7 @@ class ProviderResourceControlTests(unittest.TestCase):
         self.assertEqual(captured["scopes"], frozenset({"agent:run", "agent:analyze"}))
         self.assertEqual(captured["principal_type"], "service")
         self.assertEqual(captured["idempotency_key"], "idempotency-provider-4")
-        self.assertEqual(captured["available_providers"], ("test-provider",))
+        self.assertEqual(captured["available_providers"], ("local",))
         self.assertEqual(captured["requested_agent"], "research")
         self.assertFalse(captured["allow_fallback"])
 
@@ -197,7 +197,7 @@ class ProviderResourceControlTests(unittest.TestCase):
         adapter = _adapter()
         request = _request(
             "provider-fallback-denied",
-            available_providers=("test-provider", "other-provider"),
+            available_providers=("local", "other-provider"),
             allow_fallback=False,
         )
         original_route = adapter.control_plane.router.route
@@ -230,7 +230,7 @@ class ProviderResourceControlTests(unittest.TestCase):
         adapter = _adapter()
         request = _request(
             "provider-fallback-allowed",
-            available_providers=("test-provider", "other-provider"),
+            available_providers=("local", "other-provider"),
             allow_fallback=True,
         )
         original_route = adapter.control_plane.router.route
@@ -288,7 +288,7 @@ class ProviderResourceControlTests(unittest.TestCase):
                 request_id="provider-allowlist-missing",
                 principal_id="user-1",
                 objective="answer",
-                provider="test-provider",
+                provider="local",
                 model="test-model",
                 estimated_usage=Usage(requests=1, tokens=1),
                 estimated_cost=Decimal("0"),
@@ -307,14 +307,14 @@ class ProviderResourceControlTests(unittest.TestCase):
                 request_id="provider-9",
                 principal_id="user-1",
                 objective="answer",
-                provider="test-provider",
+                provider="local",
                 model="test-model",
                 estimated_usage=Usage(requests=1, tokens=1),
                 estimated_cost=Decimal("0"),
                 currency="USD",
                 scopes=frozenset({"agent:run"}),
                 idempotency_key="",
-                available_providers=("test-provider",),
+                available_providers=("local",),
             )
 
 
