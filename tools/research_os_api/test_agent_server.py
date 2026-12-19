@@ -17,7 +17,7 @@ from auth_session import issue_session
 
 
 def _test_executor(task, context):
-    return {"execution": "test_executor", "context": context}
+    return {"execution": "test_executor", "context": context, "provider": "test-provider", "model": "test-model", "text": task.objective, "usage": {"requests": 1, "tokens": 1}, "cost": "0", "currency": "USD", "evidence": {"event_id": "test-event", "test_only": True}}
 
 
 class AgentServerTests(unittest.TestCase):
