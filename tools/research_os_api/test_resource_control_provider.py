@@ -225,6 +225,35 @@ class ProviderResourceControlTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "included in the allowed provider list"):
             _request("provider-6", available_providers=("other-provider",))
 
+    def test_missing_router_provider_selection_fails_closed(self) -> None:
+        adapter = _adapter()
+        request = _request("provider-route-unselected")
+        original_route = adapter.control_plane.router.route
+
+        def omit_provider_selection(*args, **kwargs):
+            governed = original_route(*args, **kwargs)
+            route = {**governed.route, "provider": None}
+            return GovernedRoute(governed.admission, route)
+
+        calls = []
+        with patch.object(adapter.control_plane.router, "route", side_effect=omit_provider_selection):
+            with self.assertRaisesRegex(PermissionError, "did not select a ready provider"):
+                adapter.execute(
+                    request,
+                    provider_execute=lambda context: calls.append(context),
+                    measure=lambda raw, context: MeasuredExecution(
+                        {"text": "answer"},
+                        Usage(requests=1, tokens=1),
+                        Decimal("0"),
+                        "USD",
+                    ),
+                )
+
+        self.assertEqual(calls, [])
+        self.assertEqual(adapter.control_plane.ledger(), ())
+        reservation = next(iter(adapter.control_plane.admission._reservations.values()))
+        self.assertEqual(reservation.status, AdmissionStatus.RELEASED)
+
     def test_provider_fallback_is_denied_without_explicit_consent(self) -> None:
         adapter = _adapter()
         request = _request(
