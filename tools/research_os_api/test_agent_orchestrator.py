@@ -82,6 +82,34 @@ class AgentOrchestratorTests(unittest.TestCase):
         )
         return AgentOrchestrator(runtime=runtime)
 
+    def test_server_owner_scope_overrides_untrusted_step_context(self) -> None:
+        orchestrator = self._orchestrator()
+        run = orchestrator.create_run(
+            "Owner-bound execution",
+            [{
+                "step_id": "inspect",
+                "objective": "summarize repository metadata",
+                "requested_agent": "research",
+                "context": {
+                    "orchestration_principal_scope": "attacker-controlled-scope",
+                    "orchestration_run_id": "forged-run",
+                    "orchestration_step_id": "forged-step",
+                },
+            }],
+            owner_id="verified-owner-123",
+        )
+        result = orchestrator.execute(run["run_id"], owner_id="verified-owner-123")
+        context = result["steps"][0]["result"]["context"]
+        self.assertEqual(context["orchestration_run_id"], run["run_id"])
+        self.assertEqual(context["orchestration_step_id"], "inspect")
+        self.assertEqual(
+            context["orchestration_principal_scope"],
+            hashlib.sha256(b"verified-owner-123").hexdigest(),
+        )
+        self.assertNotEqual(
+            context["orchestration_principal_scope"],
+            "attacker-controlled-scope",
+        )
     def test_dependency_chain_passes_previous_result_to_next_step(self) -> None:
         orchestrator = self._orchestrator()
         run = orchestrator.create_run(
