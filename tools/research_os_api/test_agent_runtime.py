@@ -8,8 +8,57 @@ from agent_runtime import AgentEventBus, AgentTaskQueue, SharedContextStore
 
 
 def _test_executor(task, context):
-    return {"execution": "test_executor", "context": context, "provider": "test-provider", "model": "test-model", "text": task.objective, "usage": {"requests": 1, "tokens": 1}, "cost": "0", "currency": "USD", "evidence": {"event_id": "test-event", "test_only": True}}
-
+    usage = {
+        "requests": 1,
+        "tokens": 1,
+        "compute_units": 0,
+        "concurrent_jobs": 0,
+        "workers": 0,
+        "storage_bytes": 0,
+        "bandwidth_bytes": 0,
+    }
+    ledger_hash = "a" * 64
+    request_id = "test-request"
+    principal_id = "test-principal"
+    admission_id = "test-admission"
+    return {
+        "execution": "test_executor",
+        "context": context,
+        "provider": "test-provider",
+        "model": "test-model",
+        "text": task.objective,
+        "usage": usage,
+        "cost": "0",
+        "currency": "USD",
+        "ledger_entry": {
+            "sequence": 1,
+            "request_id": request_id,
+            "principal_id": principal_id,
+            "admission_id": admission_id,
+            "provider": "test-provider",
+            "model": "test-model",
+            "usage": usage,
+            "cost": "0",
+            "currency": "USD",
+            "status": "committed",
+            "previous_hash": "0" * 64,
+            "entry_hash": ledger_hash,
+        },
+        "evidence": {
+            "request_id": request_id,
+            "principal_id": principal_id,
+            "admission_id": admission_id,
+            "provider": "test-provider",
+            "model": "test-model",
+            "usage": usage,
+            "cost": "0",
+            "currency": "USD",
+            "ledger_hash": ledger_hash,
+            "sequence": 1,
+            "previous_hash": "0" * 64,
+            "evidence_hash": "b" * 64,
+        },
+    }
 
 class AgentRuntimeTest(unittest.TestCase):
     def _runtime(self, tmp: str, router: AgentRouter | None = None) -> AgentTaskQueue:
