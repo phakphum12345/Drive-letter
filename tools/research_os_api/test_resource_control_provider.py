@@ -170,6 +170,38 @@ class ProviderResourceControlTests(unittest.TestCase):
         self.assertEqual(captured["requested_agent"], "research")
         self.assertFalse(captured["allow_fallback"])
 
+    def test_requested_provider_is_pinned_when_provider_fallback_is_disabled(self) -> None:
+        adapter = _adapter()
+        request = _request(
+            "provider-pin-requested",
+            available_providers=("local", "openai-compatible"),
+            requested_agent="developer",
+            allow_provider_fallback=False,
+        )
+        original_route = adapter.control_plane.route
+        captured = {}
+        observed = {}
+
+        def capture_route(**kwargs):
+            captured.update(kwargs)
+            return original_route(**kwargs)
+
+        with patch.object(adapter.control_plane, "route", side_effect=capture_route):
+            result = adapter.execute(
+                request,
+                provider_execute=lambda context: observed.setdefault("context", context) or {"text": "answer"},
+                measure=lambda raw, context: MeasuredExecution(
+                    {"text": "answer"},
+                    Usage(requests=1, tokens=1),
+                    Decimal("0"),
+                    "USD",
+                ),
+            )
+
+        self.assertEqual(captured["available_providers"], ("local",))
+        self.assertEqual(observed["context"].provider, "local")
+        self.assertEqual(result.provider, "local")
+
     def test_agent_fallback_is_separate_from_provider_fallback(self) -> None:
         adapter = _adapter()
         request = _request(
