@@ -184,6 +184,44 @@ class AgentRuntimeTest(unittest.TestCase):
             )
             self.assertIsNone(task["result"])
 
+    def test_tampered_usage_ledger_hash_cannot_complete_task(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            def tampered_executor(task, context):
+                result = _test_executor(task, context)
+                result["ledger_entry"]["recorded_at"] = "2026-12-20T00:00:01+00:00"
+                return result
+
+            runtime = AgentTaskQueue(
+                context_store=SharedContextStore(tmp),
+                executor=tampered_executor,
+            )
+            task = runtime.submit("reject tampered usage ledger")
+            self.assertEqual(task["status"], "failed")
+            self.assertEqual(
+                task["error"],
+                "agent_executor_result_invalid_ledger_entry",
+            )
+            self.assertIsNone(task["result"])
+
+    def test_tampered_evidence_hash_cannot_complete_task(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            def tampered_executor(task, context):
+                result = _test_executor(task, context)
+                result["evidence"]["recorded_at"] = "2026-12-20T00:00:01+00:00"
+                return result
+
+            runtime = AgentTaskQueue(
+                context_store=SharedContextStore(tmp),
+                executor=tampered_executor,
+            )
+            task = runtime.submit("reject tampered execution evidence")
+            self.assertEqual(task["status"], "failed")
+            self.assertEqual(
+                task["error"],
+                "agent_executor_result_invalid_linked_evidence",
+            )
+            self.assertIsNone(task["result"])
+
     def test_provider_exception_text_is_not_exposed_in_task_or_events(self):
         with tempfile.TemporaryDirectory() as tmp:
             secret = "Bearer test-secret-that-must-not-escape"
