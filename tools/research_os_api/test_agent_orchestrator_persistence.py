@@ -12,6 +12,10 @@ from agent_platform import AgentRouter
 from agent_runtime import AgentTaskQueue, RuntimeTask, SharedContextStore
 
 
+def _test_executor(task, context):
+    return {"execution": "test_executor", "context": context}
+
+
 class ControlledRuntime:
     def __init__(self, failures_before_success: int) -> None:
         self.router = AgentRouter()
@@ -31,7 +35,7 @@ class ControlledRuntime:
 
 class DurableOrchestrationTests(unittest.TestCase):
     def _orchestrator(self, root: Path) -> AgentOrchestrator:
-        runtime = AgentTaskQueue(context_store=SharedContextStore(root))
+        runtime = AgentTaskQueue(context_store=SharedContextStore(root), executor=_test_executor)
         return AgentOrchestrator(
             runtime=runtime,
             storage_path=root / "agents" / "orchestrations.json",
