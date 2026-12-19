@@ -7,12 +7,17 @@ from agent_platform import AgentRegistry, AgentRouter
 from agent_runtime import AgentEventBus, AgentTaskQueue, SharedContextStore
 
 
+def _test_executor(task, context):
+    return {"execution": "test_executor", "context": context}
+
+
 class AgentRuntimeTest(unittest.TestCase):
     def _runtime(self, tmp: str, router: AgentRouter | None = None) -> AgentTaskQueue:
         return AgentTaskQueue(
             router=router,
             event_bus=AgentEventBus(),
             context_store=SharedContextStore(tmp),
+            executor=_test_executor,
         )
 
     def test_read_only_task_routes_and_completes(self):
@@ -21,7 +26,7 @@ class AgentRuntimeTest(unittest.TestCase):
             task = runtime.submit("review github repository workflow")
             self.assertEqual(task["selected_agent"], "github")
             self.assertEqual(task["status"], "completed")
-            self.assertEqual(task["result"]["execution"], "runtime_ready")
+            self.assertEqual(task["result"]["execution"], "test_executor")
             events = runtime.events.list(task_id=task["task_id"])
             self.assertEqual([event["event_type"] for event in events], ["task.queued", "task.started", "task.completed"])
 
