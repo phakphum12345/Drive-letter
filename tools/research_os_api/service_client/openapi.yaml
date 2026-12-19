@@ -171,7 +171,7 @@ paths:
           required: false
           schema:
             type: string
-            enum: [accepted, planned, queued, running, awaiting_confirmation, blocked, completed, failed, cancelled, interrupted, reconciliation_required]
+            enum: [accepted, planned, queued, running, awaiting_confirmation, blocked, completed, failed, cancelled, interrupted, reconciliation_required, unknown]
         - name: limit
           in: query
           required: false
