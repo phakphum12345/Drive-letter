@@ -5,8 +5,9 @@ import os
 import threading
 import time
 import uuid
-from dataclasses import asdict, dataclass, field
+from dataclasses import asdict, dataclass, field, is_dataclass
 from pathlib import Path
+from decimal import Decimal, InvalidOperation
 from typing import Any, Callable
 
 from agent_platform import ROUTER, AgentRouter
@@ -206,6 +207,7 @@ class AgentTaskQueue:
                 raise TypeError("agent_executor_must_return_non_empty_result")
             if execution_result.get("execution") == "runtime_ready":
                 raise ValueError("placeholder_execution_cannot_complete")
+            execution_result = self._validate_governed_result(execution_result)
             task.result = {
                 **execution_result,
                 "agent_id": task.selected_agent,
@@ -232,6 +234,46 @@ class AgentTaskQueue:
             task.updated_at = time.time()
             self._publish(task, "task.failed", error=str(exc))
         return self._task_payload(task)
+
+    @staticmethod
+    def _validate_governed_result(value: dict[str, Any]) -> dict[str, Any]:
+        """Accept only a measured result emitted by the governed execution adapter.
+
+        The adapter is responsible for invoking ResourceControlPlane and
+        returning its provider, usage, cost and evidence outputs. A callback
+        without that measurement envelope is not proof of execution.
+        """
+        required_text = ("provider", "model", "text", "currency")
+        if any(not isinstance(value.get(key), str) or not value[key].strip() for key in required_text):
+            raise ValueError("agent_executor_result_missing_provider_metadata")
+
+        usage = value.get("usage")
+        if is_dataclass(usage):
+            usage = asdict(usage)
+        if not isinstance(usage, dict) or not usage:
+            raise ValueError("agent_executor_result_missing_usage_measurement")
+
+        try:
+            cost = Decimal(str(value.get("cost")))
+        except (InvalidOperation, TypeError, ValueError) as exc:
+            raise ValueError("agent_executor_result_missing_cost_measurement") from exc
+        if not cost.is_finite() or cost < 0:
+            raise ValueError("agent_executor_result_invalid_cost_measurement")
+
+        currency = value["currency"].strip().upper()
+        if len(currency) != 3 or not currency.isalpha():
+            raise ValueError("agent_executor_result_invalid_currency")
+
+        evidence = value.get("evidence")
+        if not isinstance(evidence, dict) or not evidence:
+            raise ValueError("agent_executor_result_missing_evidence")
+
+        return {
+            **value,
+            "usage": usage,
+            "cost": str(cost),
+            "currency": currency,
+        }
 
     def cancel(self, task_id: str) -> dict[str, Any]:
         """Return an explicit cancellation acknowledgement for a task.
