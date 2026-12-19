@@ -4,6 +4,8 @@ import hashlib
 import json
 import tempfile
 import unittest
+from concurrent.futures import ThreadPoolExecutor
+from threading import Event, Lock
 from pathlib import Path
 
 from agent_platform import AgentRouter
@@ -108,6 +110,52 @@ class AgentRuntimeIdempotencyTests(unittest.TestCase):
                 context={"idempotency_key": "ros-dispatch-v1-conflict",
                          "request_fingerprint": "b" * 64},
             )
+
+    def test_concurrent_same_key_submission_executes_only_one_task(self):
+        entered = Event()
+        release = Event()
+        count_lock = Lock()
+        calls = {"count": 0}
+
+        def blocking_executor(task, context):
+            with count_lock:
+                calls["count"] += 1
+            entered.set()
+            if not release.wait(timeout=5):
+                raise TimeoutError("test executor release timed out")
+            return _measured_test_executor(task, context)
+
+        runtime = AgentTaskQueue(
+            router=AgentRouter(),
+            context_store=SharedContextStore(Path(self.temp.name) / "concurrent"),
+            executor=blocking_executor,
+        )
+        context = {
+            "idempotency_key": "ros-dispatch-v1-concurrent",
+            "request_fingerprint": "c" * 64,
+            "orchestration_run_id": "run-concurrent",
+        }
+        with ThreadPoolExecutor(max_workers=2) as pool:
+            first = pool.submit(
+                runtime.submit, "perform concurrent deterministic work", None, context
+            )
+            self.assertTrue(entered.wait(timeout=5))
+            second = pool.submit(
+                runtime.submit, "perform concurrent deterministic work", None, context
+            )
+            duplicate = second.result(timeout=5)
+            release.set()
+            original = first.result(timeout=5)
+
+        self.assertEqual(original["task_id"], duplicate["task_id"])
+        self.assertEqual(original["status"], "completed")
+        self.assertEqual(1, calls["count"])
+        self.assertEqual(1, len(runtime._tasks))
+        queued = [
+            event for event in runtime.events.list()
+            if event["event_type"] == "task.queued"
+        ]
+        self.assertEqual(1, len(queued))
 
     def test_partial_idempotency_identity_is_rejected(self):
         with self.assertRaisesRegex(ValueError, "must be supplied together"):
