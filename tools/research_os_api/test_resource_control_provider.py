@@ -9,6 +9,7 @@ from admission import AdmissionStatus
 from budgets import BudgetLimit
 from execution_contract import MeasuredExecution
 from policy import PolicyEffect, PolicyRule
+from controlled_router import GovernedRoute
 from resource_control_plane import ResourceControlPlane
 from resource_control_provider import ProviderControlRequest, ProviderResourceControlAdapter
 from resource_governance import Entitlement, Limit, QuotaDimension, Usage, Window
@@ -187,6 +188,71 @@ class ProviderResourceControlTests(unittest.TestCase):
     def test_provider_outside_server_allowlist_is_rejected(self) -> None:
         with self.assertRaisesRegex(ValueError, "included in the allowed provider list"):
             _request("provider-6", available_providers=("other-provider",))
+
+    def test_provider_fallback_is_denied_without_explicit_consent(self) -> None:
+        adapter = _adapter()
+        request = _request(
+            "provider-fallback-denied",
+            available_providers=("test-provider", "other-provider"),
+            allow_fallback=False,
+        )
+        original_route = adapter.control_plane.router.route
+
+        def select_other_provider(*args, **kwargs):
+            governed = original_route(*args, **kwargs)
+            route = {**governed.route, "provider": "other-provider", "model": "other-model"}
+            return GovernedRoute(governed.admission, route)
+
+        calls = []
+        with patch.object(adapter.control_plane.router, "route", side_effect=select_other_provider):
+            with self.assertRaisesRegex(PermissionError, "provider fallback was not authorized"):
+                adapter.execute(
+                    request,
+                    provider_execute=lambda context: calls.append(context),
+                    measure=lambda raw, context: MeasuredExecution(
+                        {"text": "answer"},
+                        Usage(requests=1, tokens=1),
+                        Decimal("0"),
+                        "USD",
+                    ),
+                )
+
+        self.assertEqual(calls, [])
+        self.assertEqual(adapter.control_plane.ledger(), ())
+        reservation = next(iter(adapter.control_plane.admission._reservations.values()))
+        self.assertEqual(reservation.status, AdmissionStatus.RELEASED)
+
+    def test_provider_fallback_requires_allowlist_and_explicit_consent(self) -> None:
+        adapter = _adapter()
+        request = _request(
+            "provider-fallback-allowed",
+            available_providers=("test-provider", "other-provider"),
+            allow_fallback=True,
+        )
+        original_route = adapter.control_plane.router.route
+
+        def select_other_provider(*args, **kwargs):
+            governed = original_route(*args, **kwargs)
+            route = {**governed.route, "provider": "other-provider", "model": "other-model"}
+            return GovernedRoute(governed.admission, route)
+
+        observed = {}
+        with patch.object(adapter.control_plane.router, "route", side_effect=select_other_provider):
+            result = adapter.execute(
+                request,
+                provider_execute=lambda context: observed.setdefault("context", context) or {"text": "answer"},
+                measure=lambda raw, context: MeasuredExecution(
+                    {"text": "fallback answer", "provider": context.provider, "model": context.model},
+                    Usage(requests=1, tokens=1),
+                    Decimal("0"),
+                    "USD",
+                ),
+            )
+
+        self.assertEqual(observed["context"].provider, "other-provider")
+        self.assertEqual(result.provider, "other-provider")
+        self.assertEqual(result.model, "other-model")
+        self.assertEqual(result.text, "fallback answer")
 
     def test_provider_result_identity_must_match_admitted_route(self) -> None:
         adapter = _adapter()
