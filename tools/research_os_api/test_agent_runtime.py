@@ -30,6 +30,44 @@ class AgentRuntimeTest(unittest.TestCase):
             events = runtime.events.list(task_id=task["task_id"])
             self.assertEqual([event["event_type"] for event in events], ["task.queued", "task.started", "task.completed"])
 
+    def test_unconfigured_runtime_fails_closed_without_completion_event(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            runtime = AgentTaskQueue(context_store=SharedContextStore(tmp))
+            task = runtime.submit("review repository without configured executor")
+            self.assertEqual(task["status"], "failed")
+            self.assertEqual(task["error"], "provider_execution_unconfigured")
+            self.assertIsNone(task["result"])
+            event_types = [
+                event["event_type"]
+                for event in runtime.events.list(task_id=task["task_id"])
+            ]
+            self.assertEqual(
+                event_types,
+                ["task.queued", "task.started", "task.failed"],
+            )
+            self.assertNotIn("task.completed", event_types)
+            dashboard = runtime.dashboard()
+            self.assertTrue(dashboard["agent_catalog_readiness"]["ready"])
+            self.assertFalse(dashboard["execution_readiness"]["ready"])
+            self.assertEqual(
+                dashboard["execution_readiness"]["status"],
+                "provider_execution_unconfigured",
+            )
+
+    def test_placeholder_executor_result_cannot_complete_task(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            runtime = AgentTaskQueue(
+                context_store=SharedContextStore(tmp),
+                executor=lambda task, context: {"execution": "runtime_ready"},
+            )
+            task = runtime.submit("reject placeholder completion")
+            self.assertEqual(task["status"], "failed")
+            self.assertEqual(
+                task["error"],
+                "placeholder_execution_cannot_complete",
+            )
+            self.assertIsNone(task["result"])
+
     def test_executor_without_measured_evidence_cannot_complete_task(self):
         with tempfile.TemporaryDirectory() as tmp:
             runtime = AgentTaskQueue(
@@ -104,6 +142,9 @@ class AgentRuntimeTest(unittest.TestCase):
             self.assertEqual(dashboard["shared_context"], "local_persistent")
             self.assertTrue(dashboard["agent_readiness"]["ready"])
             self.assertEqual(dashboard["agent_readiness"]["ready_count"], 6)
+            self.assertTrue(dashboard["agent_catalog_readiness"]["ready"])
+            self.assertTrue(dashboard["execution_readiness"]["ready"])
+            self.assertEqual(dashboard["execution_readiness"]["status"], "configured")
 
 
 if __name__ == "__main__":
