@@ -5,6 +5,7 @@ from datetime import datetime, timezone
 from decimal import Decimal
 import tempfile
 import unittest
+from dataclasses import dataclass
 from unittest.mock import patch
 
 from agent_platform import AgentRegistry, AgentRouter
@@ -148,6 +149,10 @@ class AgentRuntimeTest(unittest.TestCase):
 
     def test_executor_result_is_json_safe_before_orchestration_persistence(self):
         with tempfile.TemporaryDirectory() as tmp:
+            @dataclass
+            class ProviderExecutionEnvelope:
+                result: dict
+
             def dataclass_executor(task, context):
                 result = _test_executor(task, context)
                 result["admission_snapshot"] = {
@@ -155,7 +160,7 @@ class AgentRuntimeTest(unittest.TestCase):
                     "created_at": datetime(2026, 12, 20, tzinfo=timezone.utc),
                     "scopes": frozenset({"agent:execute", "agent:read"}),
                 }
-                return result
+                return ProviderExecutionEnvelope(result)
 
             runtime = AgentTaskQueue(
                 context_store=SharedContextStore(tmp),
@@ -163,6 +168,7 @@ class AgentRuntimeTest(unittest.TestCase):
             )
             task = runtime.submit("summarize project metadata")
             self.assertEqual(task["status"], "completed")
+            self.assertIn("admission_snapshot", task["result"])
             serialized = json.dumps(task, sort_keys=True)
             self.assertIn('"reserved_cost": "1.250"', serialized)
             self.assertIn("2026-12-20T00:00:00+00:00", serialized)
