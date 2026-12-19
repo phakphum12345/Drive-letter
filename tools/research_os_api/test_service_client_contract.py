@@ -65,6 +65,8 @@ class ExternalAgentServiceContractTests(unittest.TestCase):
             "policy_version:",
             "request fingerprint",
             "different canonical request fingerprint",
+            '"412":',
+            "Expected policy version does not match",
             "^[0-9a-f]{40}$",
         ):
             self.assertIn(marker, self.text)
