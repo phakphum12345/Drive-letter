@@ -19,6 +19,12 @@ class ExternalAgentServiceContractTests(unittest.TestCase):
         self.assertNotIn("servers:", self.text)
         self.assertIn("DRAFT CONTRACT", (SPEC.parents[3] / "docs" / "RESEARCH_OS_EXTERNAL_AGENT_SERVICE_API.md").read_text(encoding="utf-8"))
 
+    def test_all_openapi_schema_references_resolve(self):
+        schemas = self.text.split("  schemas:\\n", 1)[1]
+        definitions = set(re.findall(r"^    ([A-Za-z][A-Za-z0-9]+):$", schemas, re.MULTILINE))
+        references = set(re.findall(r"\\$ref:\\s*[\"']?#/components/schemas/([A-Za-z][A-Za-z0-9]+)", self.text))
+        self.assertEqual(sorted(references - definitions), [])
+
     def test_initial_surface_contains_only_catalog_and_read_only_analysis(self):
         for route in (
             "/service/v1/agents:",
