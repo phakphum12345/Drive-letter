@@ -534,6 +534,25 @@ components:
         replayed:
           type: boolean
           default: false
+    AnalysisMissionPage:
+      type: object
+      additionalProperties: false
+      required: [contract_version, items, limit]
+      properties:
+        contract_version:
+          const: "1"
+        items:
+          type: array
+          maxItems: 100
+          items:
+            $ref: "#/components/schemas/AnalysisMission"
+        limit:
+          type: integer
+          minimum: 1
+          maximum: 100
+        next_cursor:
+          type: [string, "null"]
+          maxLength: 512
     AnalysisMission:
       type: object
       additionalProperties: false
