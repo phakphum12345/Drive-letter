@@ -95,7 +95,7 @@ class AgentRuntimeTest(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             runtime = AgentTaskQueue(context_store=SharedContextStore(tmp))
             task = runtime.submit("review repository without configured executor")
-            self.assertEqual(task["status"], "reconciliation_required")
+            self.assertEqual(task["status"], "failed")
             self.assertEqual(task["error"], "provider_execution_unconfigured")
             self.assertIsNone(task["result"])
             event_types = [
