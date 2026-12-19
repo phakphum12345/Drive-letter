@@ -60,6 +60,32 @@ class ExternalAgentServiceContractTests(unittest.TestCase):
         for state in ("planned", "interrupted", "awaiting_confirmation", "reconciliation_required", "unknown"):
             self.assertIn(state, mission)
 
+    def test_idempotent_replay_accepts_every_mission_lifecycle_state(self):
+        accepted = self.text.split("    AnalysisMissionAccepted:", 1)[1].split(
+            "    AnalysisMissionPage:", 1
+        )[0]
+        mission = self.text.split("    AnalysisMission:", 1)[1].split(
+            "    AnalysisStep:", 1
+        )[0]
+        for state in (
+            "accepted", "planned", "queued", "running", "awaiting_confirmation",
+            "blocked", "completed", "failed", "cancelled", "interrupted",
+            "reconciliation_required", "unknown",
+        ):
+            self.assertIn(state, accepted)
+            self.assertIn(state, mission)
+
+    def test_findings_evidence_and_timeline_correlation_are_bounded(self):
+        finding = self.text.split("    AnalysisFinding:", 1)[1].split(
+            "    IssueProposal:", 1
+        )[0]
+        timeline = self.text.split("    MissionTimeline:", 1)[1].split(
+            "    ServiceError:", 1
+        )[0]
+        self.assertIn("maxLength: 300", finding)
+        self.assertIn("correlation_id:", timeline)
+        self.assertIn("maxLength: 128", timeline)
+
     def test_readiness_publishes_authoritative_policy_version(self):
         readiness = self.text.split("    AgentReadiness:", 1)[1].split("    CreateAnalysisMissionRequest:", 1)[0]
         self.assertIn("required: [contract_version, state, policy_version, checked_at]", readiness)
