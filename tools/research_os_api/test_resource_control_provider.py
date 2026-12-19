@@ -186,10 +186,14 @@ class ProviderResourceControlTests(unittest.TestCase):
             captured.update(kwargs)
             return original_route(**kwargs)
 
+        def provider_execute(context):
+            observed["context"] = context
+            return {"text": "answer"}
+
         with patch.object(adapter.control_plane, "route", side_effect=capture_route):
             result = adapter.execute(
                 request,
-                provider_execute=lambda context: observed.setdefault("context", context) or {"text": "answer"},
+                provider_execute=provider_execute,
                 measure=lambda raw, context: MeasuredExecution(
                     {"text": "answer"},
                     Usage(requests=1, tokens=1),
