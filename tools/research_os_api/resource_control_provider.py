@@ -154,7 +154,15 @@ class ProviderResourceControlAdapter:
             scopes=request.scopes,
             principal_type=request.principal_type,
             idempotency_key=request.idempotency_key,
-            available_providers=request.available_providers,
+            # When provider fallback is not explicitly authorized, constrain
+            # the canonical router to the requested provider. The selected Agent
+            # may prefer another provider, but that preference must not silently
+            # override the operation's provider choice.
+            available_providers=(
+                request.available_providers
+                if request.allow_provider_fallback
+                else (request.provider,)
+            ),
             requested_agent=request.requested_agent,
             allow_fallback=request.allow_agent_fallback,
         )
