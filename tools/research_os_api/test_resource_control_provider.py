@@ -46,7 +46,8 @@ def _request(
     principal_type: str = "user",
     available_providers: tuple[str, ...] = ("local",),
     requested_agent: str | None = None,
-    allow_fallback: bool = False,
+    allow_provider_fallback: bool = False,
+    allow_agent_fallback: bool = False,
 ) -> ProviderControlRequest:
     return ProviderControlRequest(
         request_id=request_id,
@@ -62,7 +63,8 @@ def _request(
         principal_type=principal_type,
         available_providers=available_providers,
         requested_agent=requested_agent,
-        allow_fallback=allow_fallback,
+        allow_provider_fallback=allow_provider_fallback,
+        allow_agent_fallback=allow_agent_fallback,
     )
 
 
@@ -167,6 +169,7 @@ class ProviderResourceControlTests(unittest.TestCase):
         self.assertEqual(captured["available_providers"], ("local",))
         self.assertEqual(captured["requested_agent"], "research")
         self.assertFalse(captured["allow_fallback"])
+        self.assertFalse(captured["allow_fallback"])
 
     def test_unentitled_scope_is_denied_before_provider_invocation(self) -> None:
         adapter = _adapter()
@@ -198,7 +201,7 @@ class ProviderResourceControlTests(unittest.TestCase):
         request = _request(
             "provider-fallback-denied",
             available_providers=("local", "other-provider"),
-            allow_fallback=False,
+            allow_provider_fallback=False,
         )
         original_route = adapter.control_plane.router.route
 
@@ -231,7 +234,7 @@ class ProviderResourceControlTests(unittest.TestCase):
         request = _request(
             "provider-fallback-allowed",
             available_providers=("local", "other-provider"),
-            allow_fallback=True,
+            allow_provider_fallback=True,
         )
         original_route = adapter.control_plane.router.route
 
