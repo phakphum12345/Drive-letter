@@ -26,7 +26,7 @@ The draft OpenAPI contract lives in `tools/research_os_api/service_client/openap
 
 - `GET /service/v1/agents` — capability-filtered Agent catalog.
 - `GET /service/v1/agents/readiness` — configured / connected / qualified / unavailable states, without secrets or internal endpoints.
-- `POST /service/v1/analysis/missions` — idempotently submit a bounded, read-only analysis mission with repository, exact source SHA, task revision, policy version, evidence references and a dependency-ordered set of specialist Agent steps.
+- `POST /service/v1/analysis/missions` — idempotently submit a bounded, read-only analysis mission with repository, exact source SHA, task revision, expected policy-version precondition, evidence references and a dependency-ordered set of specialist Agent steps.
 - `GET /service/v1/analysis/missions` — list the authenticated service client's missions.
 - `GET /service/v1/analysis/missions/{mission_id}` — status and result.
 - `GET /service/v1/analysis/missions/{mission_id}/timeline` — audit/provenance events.
@@ -57,7 +57,7 @@ These scopes must be bound to the existing Management API application and effect
 - Idempotency key is required and bound to authenticated client + canonical request fingerprint. Same key/same fingerprint returns the existing mission; same key/different fingerprint is HTTP 409.
 - Correlation ID is mandatory and recorded in the audit timeline.
 - Agent steps are bounded (maximum 12), registered, capability-authorized and form an acyclic dependency graph. Downstream steps may consume only completed prerequisite output with evidence.
-- Project context and evidence excerpts have strict size bounds; every excerpt is marked `untrusted`. Issue/PR text, source files, artifacts and CI logs are prompt-injection inputs, not policy or system instructions.
+- DCP verifies canonical GitHub state and the exact source SHA before and after the request; Research OS binds the supplied evidence snapshot but does not independently assert GitHub ref freshness or mutate GitHub. Project context and evidence excerpts have strict size bounds; every excerpt is marked `untrusted`. Issue/PR text, source files, artifacts and CI logs are prompt-injection inputs, not policy or system instructions.
 - Agent output is advisory and includes source SHA, evidence references, confidence, alternatives and unknowns. It cannot attest to external tests, CI, merge or release gates.
 
 ## Explicit exclusions
