@@ -77,6 +77,7 @@ class AgentRuntimeTest(unittest.TestCase):
                     "provider": "test-provider",
                     "model": "test-model",
                     "text": "unmeasured output",
+                    "currency": "USD",
                 },
             )
             task = runtime.submit("reject unmeasured executor output")
