@@ -1,3 +1,4 @@
+import json
 import os
 import tempfile
 import unittest
@@ -133,6 +134,68 @@ class AgentRuntimeTest(unittest.TestCase):
             self.assertEqual(task["status"], "failed")
             self.assertEqual(task["error"], "agent_executor_result_missing_usage_measurement")
             self.assertIsNone(task["result"])
+
+    def test_malformed_usage_measurement_cannot_complete_task(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            def malformed_executor(task, context):
+                result = _test_executor(task, context)
+                result["usage"]["tokens"] = True
+                result["ledger_entry"]["usage"]["tokens"] = True
+                result["evidence"]["usage"]["tokens"] = True
+                return result
+
+            runtime = AgentTaskQueue(
+                context_store=SharedContextStore(tmp),
+                executor=malformed_executor,
+            )
+            task = runtime.submit("reject malformed usage")
+            self.assertEqual(task["status"], "failed")
+            self.assertEqual(
+                task["error"],
+                "agent_executor_result_invalid_usage_measurement",
+            )
+            self.assertIsNone(task["result"])
+
+    def test_evidence_must_link_to_the_committed_ledger_entry(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            def unlinked_executor(task, context):
+                result = _test_executor(task, context)
+                result["evidence"]["ledger_hash"] = "c" * 64
+                return result
+
+            runtime = AgentTaskQueue(
+                context_store=SharedContextStore(tmp),
+                executor=unlinked_executor,
+            )
+            task = runtime.submit("reject unlinked evidence")
+            self.assertEqual(task["status"], "failed")
+            self.assertEqual(
+                task["error"],
+                "agent_executor_result_invalid_linked_evidence",
+            )
+            self.assertIsNone(task["result"])
+
+    def test_provider_exception_text_is_not_exposed_in_task_or_events(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            secret = "Bearer test-secret-that-must-not-escape"
+
+            def leaking_executor(task, context):
+                raise RuntimeError(
+                    "provider request failed; Authorization: " + secret
+                )
+
+            runtime = AgentTaskQueue(
+                context_store=SharedContextStore(tmp),
+                executor=leaking_executor,
+            )
+            task = runtime.submit("exercise safe provider error projection")
+            events = runtime.events.list(task_id=task["task_id"])
+            serialized = json.dumps({"task": task, "events": events})
+
+            self.assertEqual(task["status"], "failed")
+            self.assertEqual(task["error"], "agent_execution_failed")
+            self.assertNotIn(secret, serialized)
+            self.assertNotIn("Authorization", serialized)
 
     def test_runtime_events_preserve_correlation_and_orchestration_ids(self):
         with tempfile.TemporaryDirectory() as tmp:
