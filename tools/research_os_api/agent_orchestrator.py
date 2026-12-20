@@ -638,11 +638,44 @@ class AgentOrchestrator:
                         detail={"task_id": step.task_id},
                     )
                     self._persist()
+                    dispatch_key = None
+                    dispatch_claim = None
+                    if self.durable_store is not None:
+                        dispatch_claim = self._claim_context.claims.get(run.run_id)
+                        if dispatch_claim is None or not run.owner_id:
+                            step.status = "reconciliation_required"
+                            step.error = "confirmation has no active durable dispatch claim"
+                            run.status = "reconciliation_required"
+                            self._persist()
+                            raise ValueError("confirmation requires an active durable dispatch claim")
+                        dispatch_key = self.durable_store.derive_dispatch_idempotency_key(
+                            owner_id=run.owner_id,
+                            run_id=run.run_id,
+                            step_id=step.step_id,
+                            attempt=step.attempt_count,
+                            executor_id="research_os.agent_task_queue",
+                            operation="agent_task.submit",
+                        )
+                        intent = self.durable_store.get_dispatch_intent(
+                            run.owner_id, run.run_id, dispatch_key
+                        )
+                        if intent is None or intent.get("status") != "accepted":
+                            step.status = "reconciliation_required"
+                            step.error = "confirmed task has no accepted durable dispatch intent"
+                            run.status = "reconciliation_required"
+                            self._persist()
+                            raise ValueError("confirmation dispatch intent is not in an accepted state")
                     try:
                         if not step.task_id:
                             raise ValueError("confirmation task identifier is unavailable")
                         task = self.runtime.confirm(step.task_id)
                     except Exception as exc:
+                        if self.durable_store is not None and dispatch_key and dispatch_claim is not None:
+                            self.durable_store.transition_dispatch(
+                                dispatch_claim, dispatch_key,
+                                expected_status="accepted",
+                                status="reconciliation_required",
+                            )
                         step.status = "reconciliation_required"
                         step.error = "confirmation outcome is unknown; reconciliation required"
                         run.status = "reconciliation_required"
@@ -656,10 +689,57 @@ class AgentOrchestrator:
                             "confirmation outcome is ambiguous; operator reconciliation required"
                         ) from exc
 
-                    step.task_id = task["task_id"]
-                    step.status = task["status"]
-                    step.result = task.get("result")
-                    step.error = task.get("error")
+                    task_status = str(task.get("status") or "")
+                    if self.durable_store is not None and dispatch_key and dispatch_claim is not None:
+                        durable_status = {
+                            "completed": "completed",
+                            "failed": "failed",
+                            "reconciliation_required": "reconciliation_required",
+                        }.get(task_status)
+                        if durable_status is None and task_status not in {
+                            "queued", "running", "awaiting_confirmation"
+                        }:
+                            durable_status = "reconciliation_required"
+                        if durable_status is not None:
+                            snapshot = {
+                                "task_id": task.get("task_id"),
+                                "status": task_status,
+                                "result": task.get("result"),
+                                "error": task.get("error"),
+                            }
+                            try:
+                                updated_intent = self.durable_store.transition_dispatch(
+                                    dispatch_claim, dispatch_key,
+                                    expected_status="accepted",
+                                    status=durable_status,
+                                    task_id=task.get("task_id"),
+                                    result=snapshot if durable_status in {"completed", "failed"} else None,
+                                )
+                            except Exception as exc:
+                                updated_intent = None
+                            if updated_intent is None:
+                                step.status = "reconciliation_required"
+                                step.error = "confirmed executor result could not be durably recorded"
+                                run.status = "reconciliation_required"
+                                run.updated_at = time.time()
+                                self._record_event(
+                                    run, "step.reconciliation_required", step_id=step.step_id,
+                                    detail={"reason": "confirmation_result_persistence_failed"},
+                                )
+                                self._persist()
+                                raise ValueError(
+                                    "confirmation result could not be durably recorded; reconciliation required"
+                                )
+                    step.task_id = task.get("task_id") or step.task_id
+                    step.status = task_status if task_status in {
+                        "completed", "failed", "reconciliation_required",
+                        "queued", "running", "awaiting_confirmation",
+                    } else "reconciliation_required"
+                    step.result = task.get("result") if step.status == "completed" else None
+                    step.error = task.get("error") if step.status == "failed" else (
+                        "confirmation outcome is unknown; reconciliation required"
+                        if step.status == "reconciliation_required" else None
+                    )
                     run.updated_at = time.time()
                     self._record_event(
                         run,
@@ -674,6 +754,10 @@ class AgentOrchestrator:
                         },
                     )
                     self._persist()
+                    if step.status in {"reconciliation_required", "queued", "running", "awaiting_confirmation"}:
+                        self._refresh_run_status(run)
+                        self._persist()
+                        return self._payload(run)
                 return self.execute(run_id, confirmed=True, owner_id=owner_id)
 
     def retry(
