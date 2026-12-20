@@ -234,6 +234,55 @@ class DurableDispatchIntentTests(unittest.TestCase):
         self.assertEqual("completed", persisted["result"]["status"])
         self.assertEqual("test-provider", persisted["result"]["result"]["provider"])
 
+    def test_ambiguous_confirmation_moves_accepted_intent_to_reconciliation(self):
+        from agent_orchestrator import AgentOrchestrator
+        from agent_platform import AgentRouter
+
+        class TimeoutRuntime:
+            def __init__(self):
+                self.router = AgentRouter()
+
+            def submit(self, objective, requested_agent=None, context=None, confirmed=False):
+                return {
+                    "task_id": "confirmation-timeout-task",
+                    "status": "awaiting_confirmation",
+                    "result": None,
+                    "error": None,
+                }
+
+            def confirm(self, task_id):
+                raise TimeoutError("synthetic timeout after confirmation dispatch")
+
+        orchestrator = AgentOrchestrator(
+            runtime=TimeoutRuntime(),
+            durable_store=self.durable,
+            storage_path=Path(self.temp.name) / "confirmation-timeout-orchestrations.json",
+        )
+        created = orchestrator.create_run(
+            "confirm an uncertain task",
+            [{"step_id": "step-a", "objective": "perform one operation"}],
+            owner_id="owner-a",
+        )
+        orchestrator.execute(created["run_id"], owner_id="owner-a")
+        key = self.durable.derive_dispatch_idempotency_key(
+            owner_id="owner-a",
+            run_id=created["run_id"],
+            step_id="step-a",
+            attempt=1,
+            executor_id="research_os.agent_task_queue",
+            operation="agent_task.submit",
+        )
+
+        with self.assertRaisesRegex(ValueError, "confirmation outcome is ambiguous"):
+            orchestrator.confirm(created["run_id"], owner_id="owner-a")
+
+        intent = self.durable.get_dispatch_intent("owner-a", created["run_id"], key)
+        self.assertEqual("reconciliation_required", intent["status"])
+        self.assertEqual(
+            "reconciliation_required",
+            orchestrator._require(created["run_id"], owner_id="owner-a").status,
+        )
+
     def test_unmeasured_completed_callback_cannot_complete_a_run(self):
         from agent_orchestrator import AgentOrchestrator
         from agent_platform import AgentRouter
