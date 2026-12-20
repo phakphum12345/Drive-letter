@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+import hashlib
 import os
 import tempfile
 import threading
@@ -16,6 +17,67 @@ from agent_orchestrator import AgentOrchestrator
 from auth_session import issue_session
 
 
+def _test_executor(task, context):
+    usage = {
+        "requests": 1,
+        "tokens": 1,
+        "compute_units": 0,
+        "concurrent_jobs": 0,
+        "workers": 0,
+        "storage_bytes": 0,
+        "bandwidth_bytes": 0,
+    }
+    request_id = "test-request"
+    principal_id = "test-principal"
+    admission_id = "test-admission"
+    recorded_at = "2026-12-20T00:00:00+00:00"
+    ledger_payload = {
+        "sequence": 1,
+        "request_id": request_id,
+        "principal_id": principal_id,
+        "admission_id": admission_id,
+        "provider": "test-provider",
+        "model": "test-model",
+        "usage": usage,
+        "cost": "0",
+        "currency": "USD",
+        "status": "committed",
+        "recorded_at": recorded_at,
+        "previous_hash": "0" * 64,
+    }
+    ledger_hash = hashlib.sha256(
+        json.dumps(ledger_payload, sort_keys=True, separators=(",", ":")).encode()
+    ).hexdigest()
+    evidence_payload = {
+        "request_id": request_id,
+        "principal_id": principal_id,
+        "admission_id": admission_id,
+        "provider": "test-provider",
+        "model": "test-model",
+        "usage": usage,
+        "cost": "0",
+        "currency": "USD",
+        "ledger_hash": ledger_hash,
+        "sequence": 1,
+        "previous_hash": "0" * 64,
+        "recorded_at": recorded_at,
+    }
+    evidence_hash = hashlib.sha256(
+        json.dumps(evidence_payload, sort_keys=True, separators=(",", ":")).encode()
+    ).hexdigest()
+    return {
+        "execution": "test_executor",
+        "context": context,
+        "provider": "test-provider",
+        "model": "test-model",
+        "text": task.objective,
+        "usage": usage,
+        "cost": "0",
+        "currency": "USD",
+        "ledger_entry": {**ledger_payload, "entry_hash": ledger_hash},
+        "evidence": {**evidence_payload, "evidence_hash": evidence_hash},
+    }
+
 class AgentServerTests(unittest.TestCase):
     def setUp(self) -> None:
         self.original = agent_server.ORCHESTRATOR
@@ -27,6 +89,7 @@ class AgentServerTests(unittest.TestCase):
         agent_server.ORCHESTRATOR = AgentOrchestrator(
             runtime=AgentTaskQueue(
                 context_store=SharedContextStore(self.temp_dir.name),
+                executor=_test_executor,
             ),
             storage_path=Path(self.temp_dir.name) / "agents" / "orchestrations.json",
         )

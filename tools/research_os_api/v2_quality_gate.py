@@ -151,7 +151,8 @@ def run_performance() -> dict:
                     session=session,
                 )
                 elapsed = (time.perf_counter() - sample_start) * 1000
-                assert completed["run"]["status"] == "completed", completed
+                assert completed["run"]["status"] == "failed", completed
+                assert completed["run"]["steps"][0]["error"] == "provider_execution_unconfigured", completed
                 orchestration_samples.append(elapsed)
 
             orchestration_p95 = _p95(orchestration_samples)
@@ -167,7 +168,7 @@ def run_performance() -> dict:
             return {
                 "startup_ready_ms": round(startup_ms, 1),
                 "endpoints": endpoint_metrics,
-                "orchestration_execute": {
+                "orchestration_unconfigured": {
                     "avg_ms": statistics.mean(orchestration_samples),
                     "p95_ms": orchestration_p95,
                     "max_ms": max(orchestration_samples),
@@ -294,9 +295,10 @@ def run_resilience() -> dict:
         interrupted = recovered.get(run_id)
         assert interrupted["status"] == "interrupted", interrupted
         assert interrupted["steps"][0]["status"] == "interrupted", interrupted
-        completed = recovered.execute(run_id)
-        assert completed["run_id"] == run_id, completed
-        assert completed["status"] == "completed", completed
+        unconfigured = recovered.execute(run_id)
+        assert unconfigured["run_id"] == run_id, unconfigured
+        assert unconfigured["status"] == "failed", unconfigured
+        assert unconfigured["steps"][0]["error"] == "provider_execution_unconfigured", unconfigured
 
     old_secret = os.environ.get("RESEARCH_OS_TEST_TOKEN")
     os.environ["RESEARCH_OS_TEST_TOKEN"] = "never-print-this-value"
