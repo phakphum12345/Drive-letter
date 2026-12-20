@@ -330,6 +330,70 @@ class AgentRuntimeTest(unittest.TestCase):
             self.assertEqual(task["selected_agent"], "developer")
             self.assertEqual(task["status"], "completed")
 
+    def test_explicit_resource_admission_denial_is_deterministic_failure(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            runtime = AgentTaskQueue(
+                context_store=SharedContextStore(tmp),
+                executor=lambda task, context: {
+                    "request_id": "denied-request",
+                    "admission": {
+                        "decision": "deny",
+                        "reason": "policy_denied",
+                        "reservation_id": None,
+                    },
+                    "route": None,
+                },
+            )
+            task = runtime.submit("summarize project metadata")
+            self.assertEqual(task["status"], "failed")
+            self.assertEqual(task["error"], "resource_admission_denied")
+            self.assertIsNone(task["result"])
+            events = runtime.events.list(task_id=task["task_id"])
+            self.assertEqual(events[-1]["event_type"], "task.failed")
+            self.assertEqual(events[-1]["payload"]["admission_decision"], "deny")
+
+    def test_concurrent_confirmation_dispatches_executor_only_once(self):
+        import threading
+        from concurrent.futures import ThreadPoolExecutor
+
+        with tempfile.TemporaryDirectory() as tmp:
+            entered = threading.Event()
+            release = threading.Event()
+            calls = {"count": 0}
+            calls_lock = threading.Lock()
+
+            def blocking_executor(task, context):
+                with calls_lock:
+                    calls["count"] += 1
+                entered.set()
+                if not release.wait(timeout=5):
+                    raise TimeoutError("test executor release timed out")
+                return _test_executor(task, context)
+
+            runtime = AgentTaskQueue(
+                context_store=SharedContextStore(tmp),
+                executor=blocking_executor,
+            )
+            pending = runtime.submit("analyze shift roster and calendar_sync")
+            self.assertEqual(pending["status"], "awaiting_confirmation")
+
+            with ThreadPoolExecutor(max_workers=2) as pool:
+                first = pool.submit(runtime.confirm, pending["task_id"])
+                self.assertTrue(entered.wait(timeout=5))
+                second = pool.submit(runtime.execute, pending["task_id"])
+                duplicate = second.result(timeout=5)
+                release.set()
+                completed = first.result(timeout=5)
+
+            self.assertEqual(completed["status"], "completed")
+            self.assertEqual(duplicate["status"], "running")
+            self.assertEqual(calls["count"], 1)
+            events = runtime.events.list(task_id=pending["task_id"])
+            self.assertEqual(
+                sum(event["event_type"] == "task.started" for event in events),
+                1,
+            )
+
     def test_write_capable_task_waits_for_confirmation(self):
         with tempfile.TemporaryDirectory() as tmp:
             runtime = self._runtime(tmp)
