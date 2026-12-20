@@ -558,6 +558,26 @@ class AgentOrchestrator:
                 claim = self._claim_context.claims.get(run_id)
                 if claim is None:
                     raise ValueError("executor callback reconciliation requires an active claim")
+                callback = self.durable_store.get_executor_callback(
+                    run.owner_id or "", run_id, callback_id
+                )
+                if callback is None or callback.get("authentication_status") != "verified":
+                    raise ValueError("verified executor callback was not found")
+                validated_result = None
+                if callback.get("status") == "completed":
+                    callback_payload = callback.get("payload")
+                    raw_result = (
+                        callback_payload.get("result")
+                        if isinstance(callback_payload, dict) else None
+                    )
+                    if not isinstance(raw_result, dict):
+                        raise ValueError("executor_callback_result_missing_measured_evidence")
+                    # A signed callback proves the executor identity, not that
+                    # its claimed completion contains canonical measured usage,
+                    # a committed ledger entry and hash-linked evidence.
+                    # Reuse the same validator as AgentTaskQueue before allowing
+                    # this alternate completion path to mutate orchestration.
+                    validated_result = AgentTaskQueue._validate_governed_result(raw_result)
                 reconciled = self.durable_store.apply_executor_callback(
                     claim, callback_id, allow_stale=True
                 )
@@ -568,11 +588,10 @@ class AgentOrchestrator:
                     raise ValueError("executor callback attempt no longer matches the step")
                 step.task_id = reconciled.get("task_id") or step.task_id
                 step.status = reconciled["step_status"]
-                result_payload = reconciled.get("payload") or {}
-                step.result = result_payload.get("result") if isinstance(result_payload, dict) else None
-                step.error = result_payload.get("error") if isinstance(result_payload, dict) else None
-                if step.status == "failed" and not step.error:
-                    step.error = "executor callback reported failure"
+                step.result = validated_result if step.status == "completed" else None
+                # Do not project arbitrary executor exception text into the
+                # owner-visible orchestration result or event stream.
+                step.error = "executor_callback_failed" if step.status == "failed" else None
                 self._record_event(
                     run,
                     "step.executor_callback_reconciled",
