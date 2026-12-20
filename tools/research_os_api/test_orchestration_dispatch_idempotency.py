@@ -180,6 +180,60 @@ class DurableDispatchIntentTests(unittest.TestCase):
         self.assertEqual("completed", intent["status"])
         self.assertEqual("durable-task-1", intent["task_id"])
 
+    def test_confirmation_persists_terminal_result_to_dispatch_intent(self):
+        from agent_orchestrator import AgentOrchestrator
+        from agent_platform import AgentRouter
+
+        class ConfirmingRuntime:
+            def __init__(self):
+                self.router = AgentRouter()
+
+            def submit(self, objective, requested_agent=None, context=None, confirmed=False):
+                return {
+                    "task_id": "confirmation-task",
+                    "status": "awaiting_confirmation",
+                    "result": None,
+                    "error": None,
+                }
+
+            def confirm(self, task_id):
+                return {
+                    "task_id": task_id,
+                    "status": "completed",
+                    "result": _measured_callback_result(),
+                    "error": None,
+                }
+
+        orchestrator = AgentOrchestrator(
+            runtime=ConfirmingRuntime(),
+            durable_store=self.durable,
+            storage_path=Path(self.temp.name) / "confirmation-orchestrations.json",
+        )
+        created = orchestrator.create_run(
+            "confirm a protected task",
+            [{"step_id": "step-a", "objective": "perform one operation"}],
+            owner_id="owner-a",
+        )
+        waiting = orchestrator.execute(created["run_id"], owner_id="owner-a")
+        self.assertEqual("awaiting_confirmation", waiting["status"])
+        key = self.durable.derive_dispatch_idempotency_key(
+            owner_id="owner-a",
+            run_id=created["run_id"],
+            step_id="step-a",
+            attempt=1,
+            executor_id="research_os.agent_task_queue",
+            operation="agent_task.submit",
+        )
+        accepted = self.durable.get_dispatch_intent("owner-a", created["run_id"], key)
+        self.assertEqual("accepted", accepted["status"])
+
+        completed = orchestrator.confirm(created["run_id"], owner_id="owner-a")
+        self.assertEqual("completed", completed["status"])
+        persisted = self.durable.get_dispatch_intent("owner-a", created["run_id"], key)
+        self.assertEqual("completed", persisted["status"])
+        self.assertEqual("completed", persisted["result"]["status"])
+        self.assertEqual("test-provider", persisted["result"]["result"]["provider"])
+
     def test_unmeasured_completed_callback_cannot_complete_a_run(self):
         from agent_orchestrator import AgentOrchestrator
         from agent_platform import AgentRouter
