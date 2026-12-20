@@ -121,6 +121,72 @@ class DurableDispatchIntentTests(unittest.TestCase):
         self.assertEqual("completed", intent["status"])
         self.assertEqual("durable-task-1", intent["task_id"])
 
+    def test_unmeasured_completed_callback_cannot_complete_a_run(self):
+        from agent_orchestrator import AgentOrchestrator
+        from agent_platform import AgentRouter
+
+        class AmbiguousRuntime:
+            def __init__(self):
+                self.router = AgentRouter()
+
+            def submit(self, objective, requested_agent=None, context=None, confirmed=False):
+                return {
+                    "task_id": "ambiguous-task",
+                    "status": "reconciliation_required",
+                    "result": None,
+                    "error": "provider_outcome_unknown",
+                }
+
+        orchestrator = AgentOrchestrator(
+            runtime=AmbiguousRuntime(),
+            durable_store=self.durable,
+            storage_path=Path(self.temp.name) / "callback-orchestrations.json",
+        )
+        created = orchestrator.create_run(
+            "reconcile provider result",
+            [{"step_id": "step-a", "objective": "perform one operation"}],
+            owner_id="owner-a",
+        )
+        pending = orchestrator.execute(created["run_id"], owner_id="owner-a")
+        self.assertEqual("reconciliation_required", pending["status"])
+
+        key = self.durable.derive_dispatch_idempotency_key(
+            owner_id="owner-a",
+            run_id=created["run_id"],
+            step_id="step-a",
+            attempt=1,
+            executor_id="research_os.agent_task_queue",
+            operation="agent_task.submit",
+        )
+        intent = self.durable.get_dispatch_intent("owner-a", created["run_id"], key)
+        self.assertEqual("reconciliation_required", intent["status"])
+        self.durable.record_executor_callback(
+            executor_id=intent["executor_id"],
+            callback_id="unmeasured-completion",
+            owner_id="owner-a",
+            run_id=created["run_id"],
+            step_id="step-a",
+            attempt=1,
+            idempotency_key=key,
+            request_fingerprint=intent["request_fingerprint"],
+            task_id="callback-task",
+            status="completed",
+            payload={"result": {"ok": True}},
+            authenticated=True,
+        )
+
+        with self.assertRaisesRegex(ValueError, "agent_executor_result_missing_provider_metadata"):
+            orchestrator.reconcile_executor_callback(
+                created["run_id"], "unmeasured-completion", owner_id="owner-a"
+            )
+
+        unchanged = self.durable.get_dispatch_intent("owner-a", created["run_id"], key)
+        self.assertEqual("reconciliation_required", unchanged["status"])
+        self.assertEqual(
+            "reconciliation_required",
+            orchestrator._require(created["run_id"], owner_id="owner-a").status,
+        )
+
     def test_schema_v2_and_identical_intent_are_idempotent(self):
         self.assertEqual(2, self.durable.schema_version())
         first = self._prepare()
