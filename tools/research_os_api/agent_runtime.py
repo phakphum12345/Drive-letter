@@ -242,7 +242,11 @@ class AgentTaskQueue:
     def execute(self, task_id: str) -> dict[str, Any]:
         with self._lock:
             task = self._require(task_id)
-            if task.status == "cancelled":
+            # Claim dispatch by transitioning queued/confirmed work to running
+            # while holding the queue lock. A second caller must never invoke
+            # the executor for running or terminal tasks (including ambiguous
+            # reconciliation_required outcomes).
+            if task.status in {"running", "completed", "failed", "reconciliation_required", "cancelled"}:
                 return self._task_payload(task)
             if task.requires_confirmation and not task.confirmed:
                 task.status = "awaiting_confirmation"
@@ -283,6 +287,23 @@ class AgentTaskQueue:
                 raise TypeError("agent_executor_must_return_non_empty_result")
             if execution_result.get("execution") == "runtime_ready":
                 raise ValueError("placeholder_execution_cannot_complete")
+            # ResourceControlPlane returns an explicit AdmissionRecord when
+            # policy/quota/budget denies execution. No provider call occurred,
+            # so this is deterministic and safely retryable after conditions
+            # change; it must not be confused with an ambiguous provider result.
+            admission = execution_result.get("admission")
+            if isinstance(admission, dict) and admission.get("decision") in {"deny", "throttle"}:
+                task.status = "failed"
+                task.error = "resource_admission_denied"
+                task.result = None
+                task.updated_at = time.time()
+                self._publish(
+                    task,
+                    "task.failed",
+                    error=task.error,
+                    admission_decision=admission.get("decision"),
+                )
+                return self._task_payload(task)
             execution_result = self._validate_governed_result(execution_result)
             task.result = {
                 **execution_result,
