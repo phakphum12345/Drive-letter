@@ -1085,6 +1085,40 @@ class DurableOrchestrationStore:
                 "step_status": step_status,
             }
 
+    def get_executor_callback(
+        self, owner_id: str, run_id: str, callback_id: str
+    ) -> dict[str, Any] | None:
+        """Read one immutable callback envelope before any state transition."""
+        with self.store._reader() as db:
+            row = self.store._execute(
+                db,
+                """SELECT executor_id,callback_id,owner_id,run_id,step_id,attempt,idempotency_key,
+                          request_fingerprint,task_id,status,payload_fingerprint,payload,
+                          authentication_status,applicability,received_at_ms
+                   FROM research_os_orchestration_callback_inbox
+                   WHERE owner_id=? AND run_id=? AND callback_id=?""",
+                (owner_id, run_id, callback_id),
+            ).fetchone()
+            if row is None:
+                return None
+            return {
+                "executor_id": row["executor_id"],
+                "callback_id": row["callback_id"],
+                "owner_id": row["owner_id"],
+                "run_id": row["run_id"],
+                "step_id": row["step_id"],
+                "attempt": int(row["attempt"]),
+                "idempotency_key": row["idempotency_key"],
+                "request_fingerprint": row["request_fingerprint"],
+                "task_id": row["task_id"],
+                "status": row["status"],
+                "payload_fingerprint": row["payload_fingerprint"],
+                "payload": json.loads(row["payload"]),
+                "authentication_status": row["authentication_status"],
+                "applicability": row["applicability"],
+                "received_at_ms": int(row["received_at_ms"]),
+            }
+
     def list_executor_callbacks(
         self, owner_id: str, run_id: str, limit: int = 100
     ) -> list[dict[str, Any]]:
