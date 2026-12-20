@@ -1,6 +1,8 @@
 from __future__ import annotations
 
 import concurrent.futures
+import hashlib
+import json
 import multiprocessing
 import os
 import uuid
@@ -12,6 +14,63 @@ from unittest.mock import patch
 
 from cloud_local_store import CloudLocalStore
 from orchestration_durable_store import DurableOrchestrationStore
+
+
+def _measured_callback_result():
+    usage = {
+        "requests": 1,
+        "tokens": 1,
+        "compute_units": 0,
+        "concurrent_jobs": 0,
+        "workers": 0,
+        "storage_bytes": 0,
+        "bandwidth_bytes": 0,
+    }
+    recorded_at = "2026-12-20T00:00:00+00:00"
+    ledger_payload = {
+        "sequence": 1,
+        "request_id": "callback-request",
+        "principal_id": "owner-a",
+        "admission_id": "callback-admission",
+        "provider": "test-provider",
+        "model": "test-model",
+        "usage": usage,
+        "cost": "0",
+        "currency": "USD",
+        "status": "committed",
+        "recorded_at": recorded_at,
+        "previous_hash": "0" * 64,
+    }
+    ledger_hash = hashlib.sha256(
+        json.dumps(ledger_payload, sort_keys=True, separators=(",", ":")).encode()
+    ).hexdigest()
+    evidence_payload = {
+        "request_id": ledger_payload["request_id"],
+        "principal_id": ledger_payload["principal_id"],
+        "admission_id": ledger_payload["admission_id"],
+        "provider": "test-provider",
+        "model": "test-model",
+        "usage": usage,
+        "cost": "0",
+        "currency": "USD",
+        "ledger_hash": ledger_hash,
+        "sequence": 1,
+        "previous_hash": "0" * 64,
+        "recorded_at": recorded_at,
+    }
+    evidence_hash = hashlib.sha256(
+        json.dumps(evidence_payload, sort_keys=True, separators=(",", ":")).encode()
+    ).hexdigest()
+    return {
+        "provider": "test-provider",
+        "model": "test-model",
+        "text": "measured callback result",
+        "usage": usage,
+        "cost": "0",
+        "currency": "USD",
+        "ledger_entry": {**ledger_payload, "entry_hash": ledger_hash},
+        "evidence": {**evidence_payload, "evidence_hash": evidence_hash},
+    }
 
 
 def _prepare_dispatch_in_process(db_path, claim, key, barrier, result_queue):
@@ -185,6 +244,29 @@ class DurableDispatchIntentTests(unittest.TestCase):
         self.assertEqual(
             "reconciliation_required",
             orchestrator._require(created["run_id"], owner_id="owner-a").status,
+        )
+
+        self.durable.record_executor_callback(
+            executor_id=intent["executor_id"],
+            callback_id="measured-completion",
+            owner_id="owner-a",
+            run_id=created["run_id"],
+            step_id="step-a",
+            attempt=1,
+            idempotency_key=key,
+            request_fingerprint=intent["request_fingerprint"],
+            task_id="callback-task",
+            status="completed",
+            payload={"result": _measured_callback_result()},
+            authenticated=True,
+        )
+        completed = orchestrator.reconcile_executor_callback(
+            created["run_id"], "measured-completion", owner_id="owner-a"
+        )
+        self.assertEqual("completed", completed["status"])
+        self.assertEqual(
+            "test-provider",
+            completed["steps"][0]["result"]["provider"],
         )
 
     def test_schema_v2_and_identical_intent_are_idempotent(self):
