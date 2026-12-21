@@ -300,6 +300,10 @@ class AgentServerTests(unittest.TestCase):
             self.assertEqual("pending", requested["grant"]["state"])
             self.assertEqual("agent-test-user", requested["grant"]["owner_id"])
             self.assertEqual("agent-test-user", requested["grant"]["principal_id"])
+            self.assertTrue(requested["grant"]["session_bound"])
+            self.assertNotIn("session_id", requested["grant"])
+            self.assertNotIn("dispatch_idempotency_key", requested["grant"])
+            self.assertNotIn("fencing_token", requested["grant"])
 
             status, approved = self.request(
                 f"/v1/agents/orchestrations/{run_id}/permission-grants/{grant_id}/approve",
