@@ -227,6 +227,21 @@ class AgentResearchOSHandler(ResearchOSHandler):
         if path.startswith(self._prefix + "/"):
             relative = path[len(self._prefix) + 1 :].strip("/")
             parts = relative.split("/") if relative else []
+            if len(parts) == 3 and parts[1] == "permission-grants":
+                principal = self._require_owner()
+                if not principal:
+                    return
+                owner = str(principal.get("user_id") or "").strip()
+                try:
+                    grant = ORCHESTRATOR.get_step_permission_grant(
+                        parts[0], parts[2], owner_id=owner
+                    )
+                    self._send(HTTPStatus.OK, {"grant": grant})
+                except PermissionError as exc:
+                    self._send(HTTPStatus.FORBIDDEN, {"error": "permission_denied", "detail": str(exc)})
+                except ValueError as exc:
+                    self._send(HTTPStatus.NOT_FOUND, {"error": "permission_grant_not_found", "detail": str(exc)})
+                return
             if len(parts) == 2 and parts[1] == "timeline":
                 run_id = parts[0]
                 try:
