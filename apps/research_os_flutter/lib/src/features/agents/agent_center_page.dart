@@ -23,6 +23,7 @@ class _AgentCenterPageState extends State<AgentCenterPage> {
   List<Map<String, dynamic>> _agents = const [];
   List<Map<String, dynamic>> _workspaces = const [];
   List<Map<String, dynamic>> _knowledge = const [];
+  final Map<String, Map<String, dynamic>> _permissionGrants = <String, Map<String, dynamic>>{};
   final Set<String> _busy = <String>{};
   final TextEditingController _knowledgeQuery = TextEditingController();
 
@@ -45,7 +46,33 @@ class _AgentCenterPageState extends State<AgentCenterPage> {
       final payload = await widget.apiClient.getOrchestrations();
       final raw = payload['runs'];
       final runs = raw is List ? raw.whereType<Map>().map(_map).toList() : <Map<String, dynamic>>[];
-      if (mounted) setState(() { _runs = runs; _loading = false; });
+      final grants = <String, Map<String, dynamic>>{};
+      for (final run in runs) {
+        final steps = run['steps'] is List ? run['steps'] as List : const [];
+        for (final rawStep in steps.whereType<Map>()) {
+          final step = _map(rawStep);
+          final grantId = '${step['permission_grant_id'] ?? ''}'.trim();
+          if (grantId.isEmpty) continue;
+          try {
+            final grantPayload = await widget.apiClient.getOrchestrationPermissionGrant(
+              '${run['run_id'] ?? ''}',
+              grantId,
+            );
+            if (grantPayload['grant'] is Map) {
+              grants[grantId] = _map(grantPayload['grant'] as Map);
+            }
+          } on ResearchOSApiException catch (error) {
+            if (error.statusCode != 404) rethrow;
+          }
+        }
+      }
+      if (mounted) setState(() {
+        _runs = runs;
+        _permissionGrants
+          ..clear()
+          ..addAll(grants);
+        _loading = false;
+      });
     } catch (error) {
       if (mounted) setState(() { _loading = false; _error = error.toString(); });
     }
@@ -122,6 +149,133 @@ class _AgentCenterPageState extends State<AgentCenterPage> {
     } finally {
       if (mounted) setState(() => _creating = false);
     }
+  }
+
+  Future<void> _requestStepPermission(
+    String runId,
+    String stepId,
+  ) async {
+    if (!mounted || runId.isEmpty || stepId.isEmpty || _busy.contains(runId)) return;
+    setState(() { _busy.add(runId); _error = null; });
+    try {
+      await widget.apiClient.requestOrchestrationPermissionGrant(runId, stepId);
+      await _loadRuns();
+    } catch (error) {
+      if (mounted) setState(() => _error = _describeActionError(error));
+    } finally {
+      if (mounted) setState(() => _busy.remove(runId));
+    }
+  }
+
+  Future<void> _decideStepPermission(
+    String runId,
+    String grantId,
+    Map<String, dynamic> run,
+    Map<String, dynamic> step, {
+    required bool approve,
+  }) async {
+    final accepted = await showDialog<bool>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        key: const Key('step-permission-preview'),
+        title: Text(approve ? 'Approve step permission?' : 'Deny step permission?'),
+        content: SizedBox(
+          width: 520,
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text('Run: ${run['objective'] ?? 'Untitled workflow'}'),
+              const SizedBox(height: 8),
+              Text('Step: ${step['step_id'] ?? 'step'}'),
+              Text('${step['objective'] ?? 'No objective'}'),
+              const SizedBox(height: 8),
+              Text('Attempt: ${step['attempt_count'] ?? 0} / ${step['max_attempts'] ?? 3}'),
+              const SizedBox(height: 8),
+              const Text(
+                'This decision authorizes only the immutable request for this step and attempt. '
+                'Approval does not execute the step; execution is a separate action.',
+              ),
+            ],
+          ),
+        ),
+        actions: [
+          TextButton(
+            key: const Key('step-permission-decision-cancel'),
+            onPressed: () => Navigator.pop(dialogContext, false),
+            child: const Text('Back'),
+          ),
+          FilledButton(
+            key: const Key('step-permission-decision-submit'),
+            onPressed: () => Navigator.pop(dialogContext, true),
+            child: Text(approve ? 'Approve exact step' : 'Deny exact step'),
+          ),
+        ],
+      ),
+    );
+    if (accepted != true || !mounted || _busy.contains(runId)) return;
+    setState(() { _busy.add(runId); _error = null; });
+    try {
+      await widget.apiClient.decideOrchestrationPermissionGrant(
+        runId,
+        grantId,
+        approve: approve,
+        reason: approve ? 'Owner approved exact step request' : 'Owner denied exact step request',
+      );
+      await _loadRuns();
+    } catch (error) {
+      if (mounted) setState(() => _error = _describeActionError(error));
+    } finally {
+      if (mounted) setState(() => _busy.remove(runId));
+    }
+  }
+
+  Future<void> _revokeStepPermission(String runId, String grantId) async {
+    final accepted = await showDialog<bool>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        title: const Text('Revoke unconsumed permission?'),
+        content: const Text('Only pending or approved grants can be revoked. No executor action will be started.'),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(dialogContext, false), child: const Text('Back')),
+          FilledButton(onPressed: () => Navigator.pop(dialogContext, true), child: const Text('Revoke grant')),
+        ],
+      ),
+    );
+    if (accepted != true || !mounted || _busy.contains(runId)) return;
+    setState(() { _busy.add(runId); _error = null; });
+    try {
+      await widget.apiClient.revokeOrchestrationPermissionGrant(runId, grantId, reason: 'Owner revoked exact step grant');
+      await _loadRuns();
+    } catch (error) {
+      if (mounted) setState(() => _error = _describeActionError(error));
+    } finally {
+      if (mounted) setState(() => _busy.remove(runId));
+    }
+  }
+
+  bool _hasApprovedPermission(Map<String, dynamic> run) {
+    final steps = run['steps'] is List ? run['steps'] as List : const [];
+    return steps.whereType<Map>().any((raw) {
+      final step = _map(raw);
+      final grantId = '${step['permission_grant_id'] ?? ''}';
+      return step['status'] == 'awaiting_permission' &&
+          _permissionGrants[grantId]?['state'] == 'approved';
+    });
+  }
+
+  List<Map<String, dynamic>> _permissionInboxItems() {
+    final items = <Map<String, dynamic>>[];
+    for (final run in _runs) {
+      final steps = run['steps'] is List ? run['steps'] as List : const [];
+      for (final raw in steps.whereType<Map>()) {
+        final step = _map(raw);
+        if (step['status'] == 'awaiting_permission') {
+          items.add(<String, dynamic>{'run': run, 'step': step});
+        }
+      }
+    }
+    return items;
   }
 
   Future<void> _action(String id, String action) async {
