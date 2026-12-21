@@ -198,6 +198,19 @@ paths:
           description: Invalid step or grant request
         "403":
           description: Owner authorization required
+  /v1/agents/orchestrations/{run_id}/permission-grants/{grant_id}:
+    parameters:
+      - $ref: '#/components/parameters/RunId'
+      - $ref: '#/components/parameters/GrantId'
+    get:
+      summary: Read the exact permission grant state for the authenticated owner
+      responses:
+        "200":
+          description: Owner-visible grant metadata with session bindings redacted
+        "403":
+          description: Owner authorization required
+        "404":
+          description: Grant not found
   /v1/agents/orchestrations/{run_id}/permission-grants/{grant_id}/approve:
     parameters:
       - $ref: '#/components/parameters/RunId'
