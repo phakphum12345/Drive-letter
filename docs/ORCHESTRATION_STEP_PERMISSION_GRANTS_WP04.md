@@ -111,3 +111,11 @@ Remaining acceptance: the API route suite, PostgreSQL concurrent consumption/rev
 ### Database-mode boundary
 
 WP-04 enforcement is active when the orchestrator is configured with the WP-02 database-backed control plane. The legacy JSON/local path does not have the durable claim/grant transaction boundary and is not an acceptable execution mode for shared, remote or external side effects. This PR does not silently switch local installs into database mode; enabling it remains an explicit operator configuration decision. The UI must surface the configured backend and fail closed when a requested protected operation has no permission store.
+
+
+## API and session handling
+
+- Owner-only API routes request, inspect, approve, deny and revoke a grant. The read route returns only owner-visible grant metadata.
+- The authenticated session ID is persisted server-side with the step and grant so a later request can revalidate the same session. It is removed from public orchestration and grant payloads; dispatch idempotency keys and fencing tokens are also redacted.
+- Internal durable serialization and public API serialization are separate functions. Do not redact a binding before persisting it.
+- Flutter and web owner journeys are tracked in child issue #173 / stacked PR #174. Approval remains separate from execution.
