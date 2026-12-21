@@ -883,7 +883,7 @@ async function refreshAgentCenter(cursor=null){
         button.addEventListener('click',()=>runAgentPermissionAction(id,stepId,grantId,action));panel.appendChild(button);
       };
       if(owner){
-        if(!grantId||['denied','expired','revoked'].includes(grantState))permissionButton('Request step permission','request');
+        if(!grantId||['denied','expired','revoked','unavailable'].includes(grantState))permissionButton('Request step permission','request');
         if(grantState==='pending'){
           permissionButton('Approve exact step','approve');
           permissionButton('Deny','deny');
