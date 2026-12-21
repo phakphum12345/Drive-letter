@@ -351,7 +351,6 @@ class AgentServerTests(unittest.TestCase):
         from tools.research_os_api.agent_runtime import AgentTaskQueue
         from tools.research_os_api.orchestration_durable_store import DurableOrchestrationStore
         from tools.research_os_api.orchestration_permission_store import OrchestrationPermissionStore
-        from tools.research_os_api.shared_context import SharedContextStore
 
         durable = DurableOrchestrationStore(self.temp_dir.name)
         permissions = OrchestrationPermissionStore(durable.store)
