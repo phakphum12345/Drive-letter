@@ -674,7 +674,11 @@ class DurableOrchestrationStore:
             ).fetchone()
             if (
                 run is None
-                or int(run["record_version"]) != int(claim["record_version"])
+                # The active owner-scoped claim and fencing token are the
+                # concurrency authority for dispatch transitions. The run
+                # record_version may advance through save_run() while this
+                # same claim is held; requiring the caller's earlier snapshot
+                # version here incorrectly rejects a valid terminal transition.
                 or run["claim_owner"] != claim["claimant"]
                 or run["claim_token_hash"] != _token_hash(claim["claim_token"])
                 or int(run["fencing_token"]) != int(claim["fencing_token"])
