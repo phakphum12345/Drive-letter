@@ -62,7 +62,11 @@ class _AgentCenterPageState extends State<AgentCenterPage> {
               grants[grantId] = _map(grantPayload['grant'] as Map);
             }
           } on ResearchOSApiException catch (error) {
-            if (error.statusCode != 404) rethrow;
+            if (error.statusCode == 403) {
+              grants[grantId] = <String, dynamic>{'state': 'owner_only'};
+            } else if (error.statusCode != 404) {
+              rethrow;
+            }
           }
         }
       }
@@ -594,7 +598,7 @@ class _AgentCenterPageState extends State<AgentCenterPage> {
                               spacing: 8,
                               runSpacing: 8,
                               children: [
-                                if (grantId.isEmpty || const {'denied', 'expired', 'revoked'}.contains(state))
+                                if (grantId.isEmpty || const {'denied', 'expired', 'revoked', 'unavailable'}.contains(state))
                                   OutlinedButton(
                                     key: Key('permission-request-$runId-$stepId'),
                                     onPressed: busy ? null : () => _requestStepPermission(runId, stepId),
