@@ -203,7 +203,7 @@ class AgentOrchestrator:
             self.durable_store.create_run(normalized_owner, self._payload(run))
         else:
             self._persist()
-        return self._payload(run)
+        return self._public_payload(run)
 
     @staticmethod
     def _dispatch_idempotency_key(
@@ -477,7 +477,7 @@ class AgentOrchestrator:
                         )
                         self._refresh_run_status(run)
                         self._persist()
-                        return self._payload(run)
+                        return self._public_payload(run)
                     grant = self.permission_store.get_grant(
                         owner_id=run.owner_id, grant_id=step.permission_grant_id
                     )
@@ -501,7 +501,7 @@ class AgentOrchestrator:
                         )
                         self._refresh_run_status(run)
                         self._persist()
-                        return self._payload(run)
+                        return self._public_payload(run)
 
                 attempt_number = step.attempt_count + 1
                 permission_payload = self._permission_request_payload(run, step, attempt_number)
@@ -563,7 +563,7 @@ class AgentOrchestrator:
                                 detail={"attempt": step.attempt_count, "reason": "stored_dispatch_result_missing"},
                             )
                             self._persist()
-                            return self._payload(run)
+                            return self._public_payload(run)
                         dispatch_replayed = True
                     elif intent["status"] == "prepared":
                         if self.require_permission_grants:
@@ -600,7 +600,7 @@ class AgentOrchestrator:
                                 )
                                 self._refresh_run_status(run)
                                 self._persist()
-                                return self._payload(run)
+                                return self._public_payload(run)
                         started = self.durable_store.transition_dispatch(
                             claim, dispatch_key,
                             expected_status="prepared", status="dispatching",
@@ -614,7 +614,7 @@ class AgentOrchestrator:
                                 detail={"attempt": step.attempt_count, "reason": "dispatch_start_conflict"},
                             )
                             self._persist()
-                            return self._payload(run)
+                            return self._public_payload(run)
                         context["idempotency_key"] = dispatch_key
                         context["request_fingerprint"] = intent["request_fingerprint"]
                     else:
@@ -628,7 +628,7 @@ class AgentOrchestrator:
                             detail={"attempt": step.attempt_count, "reason": "dispatch_intent_already_in_flight"},
                         )
                         self._persist()
-                        return self._payload(run)
+                        return self._public_payload(run)
                 try:
                     if not dispatch_replayed:
                         task = self.runtime.submit(
@@ -715,7 +715,7 @@ class AgentOrchestrator:
                             },
                         )
                         self._persist()
-                        return self._payload(run)
+                        return self._public_payload(run)
                     if updated_intent is None:
                         step.status = "reconciliation_required"
                         step.error = "executor result could not be bound to the active dispatch generation"
@@ -725,7 +725,7 @@ class AgentOrchestrator:
                             detail={"attempt": context["attempt"], "reason": "dispatch_result_fence_mismatch"},
                         )
                         self._persist()
-                        return self._payload(run)
+                        return self._public_payload(run)
                     if intent_status == "reconciliation_required":
                         step.status = "reconciliation_required"
                         step.error = "executor returned an unsupported status; reconciliation required"
@@ -735,7 +735,7 @@ class AgentOrchestrator:
                             detail={"attempt": context["attempt"], "reason": "unsupported_executor_status"},
                         )
                         self._persist()
-                        return self._payload(run)
+                        return self._public_payload(run)
 
                 if (
                     step.status != "running"
@@ -759,7 +759,7 @@ class AgentOrchestrator:
                         },
                     )
                     self._persist()
-                    return self._payload(run)
+                    return self._public_payload(run)
 
                 if (
                     step.status != "running"
@@ -774,7 +774,7 @@ class AgentOrchestrator:
                         detail={"task_id": step.task_id, "executor_status": task.get("status")},
                     )
                     self._persist()
-                    return self._payload(run)
+                    return self._public_payload(run)
 
                 executor_result = task.get("result")
                 if executor_result is not None and (
@@ -790,7 +790,7 @@ class AgentOrchestrator:
                         detail={"attempt": step.attempt_count, "reason": "unsafe_executor_result"},
                     )
                     self._persist()
-                    return self._payload(run)
+                    return self._public_payload(run)
                 executor_error = task.get("error")
                 if executor_error is not None and _contains_sensitive_fields(str(executor_error)):
                     step.task_id = task.get("task_id") or step.task_id
@@ -802,7 +802,7 @@ class AgentOrchestrator:
                         detail={"attempt": step.attempt_count, "reason": "unsafe_executor_error"},
                     )
                     self._persist()
-                    return self._payload(run)
+                    return self._public_payload(run)
                 step.task_id = task["task_id"]
                 step.status = task["status"]
                 step.result = executor_result
@@ -837,7 +837,7 @@ class AgentOrchestrator:
                         )
                     self._refresh_run_status(run)
                     self._persist()
-                    return self._payload(run)
+                    return self._public_payload(run)
 
             if not progressed:
                 break
@@ -849,7 +849,7 @@ class AgentOrchestrator:
 
         self._refresh_run_status(run)
         self._persist()
-        return self._payload(run)
+        return self._public_payload(run)
 
     def reconcile_executor_callback(
         self, run_id: str, callback_id: str, *, owner_id: str | None = None
@@ -910,7 +910,7 @@ class AgentOrchestrator:
                 )
                 self._refresh_run_status(run)
                 self._persist()
-                return self._payload(run)
+                return self._public_payload(run)
 
     def confirm(
         self, run_id: str, *, owner_id: str | None = None,
@@ -947,7 +947,7 @@ class AgentOrchestrator:
                             )
                 if not waiting:
                     if run.status == "completed":
-                        return self._payload(run)
+                        return self._public_payload(run)
                     raise ValueError("orchestration has no pending confirmation")
 
                 self._record_event(run, "run.confirmation_received")
@@ -1082,7 +1082,7 @@ class AgentOrchestrator:
                     if step.status in {"reconciliation_required", "queued", "running", "awaiting_confirmation"}:
                         self._refresh_run_status(run)
                         self._persist()
-                        return self._payload(run)
+                        return self._public_payload(run)
                 return self.execute(
                     run_id, confirmed=True, owner_id=owner_id, session_id=session_id
                 )
@@ -1167,7 +1167,7 @@ class AgentOrchestrator:
             with self._claim_run(run_id, owner_id):
                 run = self._require(run_id, owner_id=owner_id)
                 if run.status == "cancelled":
-                    return self._payload(run)
+                    return self._public_payload(run)
                 if run.status in {"completed", "failed"}:
                     raise ValueError(f"cannot cancel terminal orchestration run: {run.status}")
 
@@ -1247,7 +1247,7 @@ class AgentOrchestrator:
                     },
                 )
                 self._persist()
-                return self._payload(run)
+                return self._public_payload(run)
 
     def get(self, run_id: str, *, owner_id: str | None = None) -> dict[str, Any]:
         return self._payload(self._require(run_id, owner_id=owner_id))
@@ -1308,7 +1308,7 @@ class AgentOrchestrator:
             if limit is not None and len(filtered) >= limit:
                 break
 
-        return [self._payload(run) for run in filtered]
+        return [self._public_payload(run) for run in filtered]
 
     def _refresh_run_status(self, run: OrchestrationRun) -> None:
         previous_status = run.status
@@ -1619,7 +1619,13 @@ class AgentOrchestrator:
 
     @staticmethod
     def _payload(run: OrchestrationRun) -> dict[str, Any]:
-        payload = asdict(run)
+        # Internal persistence must retain the session binding so a subsequent
+        # request can revalidate the same authenticated session before dispatch.
+        return asdict(run)
+
+    @staticmethod
+    def _public_payload(run: OrchestrationRun) -> dict[str, Any]:
+        payload = AgentOrchestrator._payload(run)
         # The session binding is server-side authorization state, not an API
         # field. Never serialize it back to a client or timeline consumer.
         for step in payload.get("steps", []):
