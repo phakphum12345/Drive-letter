@@ -283,6 +283,7 @@ class AgentServerTests(unittest.TestCase):
             )
             self.assertEqual(200, status)
             self.assertEqual("awaiting_permission", waiting["run"]["status"])
+            self.assertNotIn("permission_session_id", waiting["run"]["steps"][0])
             self.assertEqual(0, len(orchestrator.runtime._tasks))
 
             status, requested = self.request(
