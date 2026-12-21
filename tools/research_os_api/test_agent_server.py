@@ -306,6 +306,21 @@ class AgentServerTests(unittest.TestCase):
             self.assertNotIn("dispatch_idempotency_key", requested["grant"])
             self.assertNotIn("fencing_token", requested["grant"])
 
+            status, inspected = self.request(
+                f"/v1/agents/orchestrations/{run_id}/permission-grants/{grant_id}",
+            )
+            self.assertEqual(200, status)
+            self.assertEqual("pending", inspected["grant"]["state"])
+            self.assertNotIn("session_id", inspected["grant"])
+
+            original_session = self.session
+            self.session = self.other_session
+            status, cross_owner = self.request(
+                f"/v1/agents/orchestrations/{run_id}/permission-grants/{grant_id}",
+            )
+            self.assertEqual(404, status)
+            self.session = original_session
+
             status, approved = self.request(
                 f"/v1/agents/orchestrations/{run_id}/permission-grants/{grant_id}/approve",
                 method="POST",
