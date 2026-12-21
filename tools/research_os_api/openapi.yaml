@@ -185,6 +185,89 @@ paths:
     post:
       $ref: '#/components/pathItems/CancelOrchestration'
 
+  /v1/agents/orchestrations/{run_id}/steps/{step_id}/permission-grant:
+    parameters:
+      - $ref: '#/components/parameters/RunId'
+      - $ref: '#/components/parameters/StepId'
+    post:
+      summary: Request a short-lived owner-bound grant for the exact next step attempt
+      responses:
+        "201":
+          description: Pending per-step permission grant
+        "400":
+          description: Invalid step or grant request
+        "403":
+          description: Owner authorization required
+  /v1/agents/orchestrations/{run_id}/permission-grants/{grant_id}/approve:
+    parameters:
+      - $ref: '#/components/parameters/RunId'
+      - $ref: '#/components/parameters/GrantId'
+    post:
+      summary: Approve the exact owner-scoped step permission grant
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                reason:
+                  type: string
+                  maxLength: 500
+      responses:
+        "200":
+          description: Approved grant
+        "403":
+          description: Owner authorization required
+        "404":
+          description: Grant not found
+  /v1/agents/orchestrations/{run_id}/permission-grants/{grant_id}/deny:
+    parameters:
+      - $ref: '#/components/parameters/RunId'
+      - $ref: '#/components/parameters/GrantId'
+    post:
+      summary: Deny the exact owner-scoped step permission grant
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                reason:
+                  type: string
+                  maxLength: 500
+      responses:
+        "200":
+          description: Denied grant
+        "403":
+          description: Owner authorization required
+        "404":
+          description: Grant not found
+  /v1/agents/orchestrations/{run_id}/permission-grants/{grant_id}/revoke:
+    parameters:
+      - $ref: '#/components/parameters/RunId'
+      - $ref: '#/components/parameters/GrantId'
+    post:
+      summary: Revoke an unconsumed owner-scoped step permission grant
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                reason:
+                  type: string
+                  maxLength: 500
+      responses:
+        "200":
+          description: Revocation outcome
+        "403":
+          description: Owner authorization required
+        "404":
+          description: Grant not found
+
   /v2/health/readiness:
     get:
       summary: Consolidated V2 readiness for runtime, agents, active provider, and local storage
@@ -474,6 +557,18 @@ components:
       required: true
       schema:
         type: string
+    StepId:
+      name: step_id
+      in: path
+      required: true
+      schema:
+        type: string
+    GrantId:
+      name: grant_id
+      in: path
+      required: true
+      schema:
+        type: string
     WorkspaceId:
       name: workspace_id
       in: path
@@ -661,6 +756,7 @@ components:
             - running
             - blocked
             - awaiting_confirmation
+            - awaiting_permission
             - completed
             - failed
             - cancelled
