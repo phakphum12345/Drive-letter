@@ -2,8 +2,8 @@
 
 - Repository: `phakphum12345/Drive-letter`
 - Base: `main`
-- Base commit: `dee889105292aadc5bd83a08ede08a9d68395f66` (WP-02 merged)
-- Work branch: `security/orchestration-step-permission-grants-wp04`
+- Base commit: `301d2d8cc6bd0f4d4771ca7addd194ea5d823851` (WP-03 merged)
+- Work branch: `security/orchestration-wp04-mainline`
 - Status: **IMPLEMENTATION IN PROGRESS — NOT ACCEPTED**
 - Date: 2026-11-30
 
@@ -18,7 +18,7 @@ Replace heuristic-only executor confirmation with an authoritative, owner-scoped
 3. A grant binds the verified owner/principal, authenticated session, orchestration run, step ID, attempt policy, executor identity, operation/capability, and immutable request fingerprint.
 4. Grants are narrow, short-lived, revocable, and single-use by default. No wildcard executor, operation, run, or step grants.
 5. A grant for step A cannot authorize step B, a modified request, a new attempt, a different owner/session, or a different executor.
-6. Missing, expired, revoked, consumed, malformed, mismatched, or unverifiable grants fail closed before dispatch intent creation or executor invocation.
+6. Missing, expired, revoked, consumed, malformed, mismatched, or unverifiable grants fail closed before the intent can enter `dispatching` or the executor can be invoked. A prepared intent may remain for audit, but it is never an authorization.
 7. Approval decisions are persisted transactionally with an append-only audit record. No in-memory-only approval authority.
 8. Approval and execution are separate: approval records intent only; the executor must still satisfy WP-03 idempotency and WP-02 fencing.
 9. Cancellation, owner/session revocation, or policy revocation invalidates unconsumed grants.
