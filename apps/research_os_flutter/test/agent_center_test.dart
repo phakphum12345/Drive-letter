@@ -14,6 +14,10 @@ class FakeAgentApiClient extends ResearchOSApiClient {
   bool cancelled = false;
   bool retried = false;
   bool knowledgeSearched = false;
+  bool permissionRequested = false;
+  int permissionApproveCalls = 0;
+  int permissionDenyCalls = 0;
+  final Map<String, Map<String, dynamic>> grants = <String, Map<String, dynamic>>{};
   int executeCalls = 0;
   int confirmCalls = 0;
   Object? actionError;
@@ -94,6 +98,62 @@ class FakeAgentApiClient extends ResearchOSApiClient {
       };
 
   @override
+  Future<Map<String, dynamic>> getOrchestrationPermissionGrant(
+    String runId,
+    String grantId,
+  ) async => <String, dynamic>{'grant': grants[grantId]!};
+
+  @override
+  Future<Map<String, dynamic>> requestOrchestrationPermissionGrant(
+    String runId,
+    String stepId,
+  ) async {
+    permissionRequested = true;
+    final grantId = 'grant-$stepId';
+    grants[grantId] = <String, dynamic>{
+      'grant_id': grantId,
+      'state': 'pending',
+      'request_fingerprint': 'a' * 64,
+      'executor_id': 'research_os.agent_task_queue',
+      'operation': 'agent_task.submit',
+      'risk_class': 'side_effect',
+    };
+    final run = runs.firstWhere((item) => item['run_id'] == runId);
+    final steps = run['steps'] as List<dynamic>;
+    final step = steps.whereType<Map<String, dynamic>>().firstWhere((item) => item['step_id'] == stepId);
+    step['permission_grant_id'] = grantId;
+    step['status'] = 'awaiting_permission';
+    return <String, dynamic>{'grant': grants[grantId]};
+  }
+
+  @override
+  Future<Map<String, dynamic>> decideOrchestrationPermissionGrant(
+    String runId,
+    String grantId, {
+    required bool approve,
+    String reason = '',
+  }) async {
+    if (approve) {
+      permissionApproveCalls++;
+      grants[grantId]!['state'] = 'approved';
+    } else {
+      permissionDenyCalls++;
+      grants[grantId]!['state'] = 'denied';
+    }
+    return <String, dynamic>{'grant': grants[grantId]};
+  }
+
+  @override
+  Future<Map<String, dynamic>> revokeOrchestrationPermissionGrant(
+    String runId,
+    String grantId, {
+    String reason = '',
+  }) async {
+    grants[grantId]!['state'] = 'revoked';
+    return <String, dynamic>{'revoked': true};
+  }
+
+  @override
   Future<Map<String, dynamic>> createOrchestration({
     required String objective,
     required List<Map<String, Object?>> steps,
@@ -125,7 +185,14 @@ class FakeAgentApiClient extends ResearchOSApiClient {
     if (actionError != null) throw actionError!;
     executed = true;
     if (executeGate != null) await executeGate!.future;
-    runs.first['status'] = 'awaiting_confirmation';
+    final approved = grants.values.any((grant) => grant['state'] == 'approved');
+    runs.first['status'] = approved ? 'completed' : 'awaiting_confirmation';
+    if (approved) {
+      final steps = runs.first['steps'] as List<dynamic>;
+      for (final step in steps.whereType<Map<String, dynamic>>()) {
+        step['status'] = 'completed';
+      }
+    }
     return <String, dynamic>{'run': runs.first};
   }
 
@@ -226,6 +293,52 @@ void main() {
     await tester.tap(find.byKey(const Key('confirm-preview-submit')));
     await tester.pumpAndSettle();
     expect(api.confirmed, isTrue);
+    expect(find.text('completed'), findsWidgets);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('Agent Center owner approves exact step grant before execution', (tester) async {
+    final api = FakeAgentApiClient();
+    api.runs.add(<String, dynamic>{
+      'run_id': 'run-permission-123',
+      'objective': 'Perform a protected operation',
+      'status': 'awaiting_permission',
+      'steps': <Map<String, dynamic>>[
+        <String, dynamic>{
+          'step_id': 'write-record',
+          'objective': 'Write one approved record',
+          'requested_agent': 'developer',
+          'attempt_count': 0,
+          'max_attempts': 3,
+          'status': 'awaiting_permission',
+        },
+      ],
+    });
+    configureView(tester, height: 1500);
+
+    await tester.pumpWidget(testApp(api));
+    await tester.pumpAndSettle();
+    expect(find.text('Per-step permission inbox'), findsOneWidget);
+    expect(find.byKey(const Key('permission-request-run-permission-123-write-record')), findsOneWidget);
+
+    await tester.tap(find.byKey(const Key('permission-request-run-permission-123-write-record')));
+    await tester.pumpAndSettle();
+    expect(api.permissionRequested, isTrue);
+    expect(find.text('pending'), findsOneWidget);
+    expect(find.byKey(const Key('permission-approve-run-permission-123-write-record')), findsOneWidget);
+
+    await tester.tap(find.byKey(const Key('permission-approve-run-permission-123-write-record')));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const Key('step-permission-preview')), findsOneWidget);
+    expect(find.textContaining('Write one approved record'), findsOneWidget);
+    await tester.tap(find.byKey(const Key('step-permission-decision-submit')));
+    await tester.pumpAndSettle();
+    expect(api.permissionApproveCalls, 1);
+    expect(find.byKey(const Key('execute-approved-run-permission-123')), findsOneWidget);
+
+    await tester.tap(find.byKey(const Key('execute-approved-run-permission-123')));
+    await tester.pumpAndSettle();
+    expect(api.executeCalls, 1);
     expect(find.text('completed'), findsWidgets);
     expect(tester.takeException(), isNull);
   });
