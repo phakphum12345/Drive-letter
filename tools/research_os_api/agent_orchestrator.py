@@ -313,6 +313,21 @@ class AgentOrchestrator:
                 self._persist()
                 return self._public_permission_grant(grant)
 
+    def get_step_permission_grant(
+        self, run_id: str, grant_id: str, *, owner_id: str,
+    ) -> dict[str, Any]:
+        if not self.require_permission_grants or self.permission_store is None:
+            raise ValueError("durable per-step permission grants are unavailable")
+        owner = str(owner_id or "").strip()
+        if not owner:
+            raise PermissionError("permission grant requires the current owner")
+        with self._execution_lock:
+            run = self._require(run_id, owner_id=owner)
+            grant = self.permission_store.get_grant(owner_id=owner, grant_id=grant_id)
+            if grant is None or grant["run_id"] != run.run_id:
+                raise ValueError("permission grant not found")
+            return self._public_permission_grant(grant)
+
     def decide_step_permission_grant(
         self, run_id: str, grant_id: str, *, owner_id: str,
         approver_id: str, approved: bool, reason: str = "",
