@@ -312,7 +312,7 @@ class AgentServerTests(unittest.TestCase):
                 body={"confirmed": False},
             )
             self.assertEqual(200, status)
-            self.assertEqual("completed", completed["run"]["status"])
+            self.assertEqual("completed", completed["run"]["status"], repr(completed["run"]))
             self.assertEqual(1, len(orchestrator.runtime._tasks))
             audit = permissions.list_audit(owner_id="agent-test-user", grant_id=grant_id)
             self.assertEqual(
