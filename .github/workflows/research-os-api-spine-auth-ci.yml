@@ -98,6 +98,7 @@ jobs:
           test_agent_orchestrator_durable
           test_orchestration_dispatch_idempotency
           test_agent_executor_callback_api
+          test_orchestration_permission_store
           -v
 
   package-control-browser:
