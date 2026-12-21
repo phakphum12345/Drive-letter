@@ -255,7 +255,10 @@ class AgentServerTests(unittest.TestCase):
         durable = DurableOrchestrationStore(db)
         permissions = OrchestrationPermissionStore(db)
         orchestrator = AgentOrchestrator(
-            runtime=AgentTaskQueue(context_store=SharedContextStore(self.temp_dir.name)),
+            runtime=AgentTaskQueue(
+                context_store=SharedContextStore(self.temp_dir.name),
+                executor=_test_executor,
+            ),
             durable_store=durable,
             permission_store=permissions,
         )
