@@ -1646,6 +1646,25 @@ def _legacy_json_loading_allowed() -> bool:
     return backend not in {"database"} and not cloud_mode
 
 
-# Avoid even reading legacy JSON when database mode is selected or cloud mode
-# requires an explicit backend. agent_server constructs the authoritative store.
-ORCHESTRATOR = AgentOrchestrator(load_existing=_legacy_json_loading_allowed())
+# Keep module import side-effect free. Local legacy orchestration is created only
+# when the application explicitly selects the JSON backend at startup.
+ORCHESTRATOR: AgentOrchestrator | None = None
+
+
+def get_legacy_orchestrator() -> AgentOrchestrator:
+    """Create the legacy Local-mode runtime lazily, never during module import."""
+    global ORCHESTRATOR
+    if not _legacy_json_loading_allowed():
+        raise RuntimeError("legacy JSON orchestration is disabled in cloud mode")
+    if ORCHESTRATOR is None:
+        ORCHESTRATOR = AgentOrchestrator(load_existing=True)
+    return ORCHESTRATOR
+
+
+def close_legacy_orchestrator() -> None:
+    """Close and clear the lazily created legacy Local-mode runtime."""
+    global ORCHESTRATOR
+    orchestrator = ORCHESTRATOR
+    ORCHESTRATOR = None
+    if orchestrator is not None:
+        orchestrator.close()
