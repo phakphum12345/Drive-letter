@@ -159,12 +159,24 @@ class OrchestrationPermissionStore:
 
     def _audit(self, db, grant_id: str, owner_id: str, event_type: str,
                actor_id: str | None, now: int, detail: dict[str, Any] | None = None) -> None:
+        # Several lifecycle transitions can occur within one database
+        # millisecond. Preserve their transaction order instead of allowing
+        # random UUID ordering to reorder approval/consumption evidence.
+        latest = self.store._execute(
+            db,
+            """SELECT MAX(occurred_at_ms) AS latest
+               FROM research_os_orchestration_permission_audit
+               WHERE owner_id=? AND grant_id=?""",
+            (owner_id, grant_id),
+        ).fetchone()
+        latest_ms = latest["latest"] if latest is not None else None
+        ordered_now = max(int(now), int(latest_ms) + 1 if latest_ms is not None else int(now))
         self.store._execute(
             db,
             """INSERT INTO research_os_orchestration_permission_audit
                (audit_id,grant_id,owner_id,event_type,actor_id,occurred_at_ms,detail)
                VALUES(?,?,?,?,?,?,?)""",
-            (str(uuid.uuid4()), grant_id, owner_id, event_type, actor_id, now,
+            (str(uuid.uuid4()), grant_id, owner_id, event_type, actor_id, ordered_now,
              _canonical(detail or {})),
         )
 
