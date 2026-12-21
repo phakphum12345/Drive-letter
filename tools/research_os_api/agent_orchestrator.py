@@ -233,6 +233,11 @@ class AgentOrchestrator:
         context = {
             **step.context,
             "orchestration_run_id": run.run_id,
+            "orchestration_step_id": step.step_id,
+            # Server-derived from the authenticated owner; never accept a client scope.
+            "orchestration_principal_scope": hashlib.sha256(
+                (run.owner_id or "local").encode("utf-8")
+            ).hexdigest(),
             "dependency_results": inherited,
             "attempt": attempt,
             "max_attempts": step.max_attempts,
@@ -241,7 +246,7 @@ class AgentOrchestrator:
             "objective": step.objective,
             "requested_agent": step.requested_agent,
             "context": context,
-            # The grant is the explicit owner authorization for this exact operation.
+            # The grant authorizes this exact canonical request, not a client flag.
             "confirmed": True,
         }
 
@@ -474,22 +479,10 @@ class AgentOrchestrator:
                     self._persist()
                     continue
 
-                inherited = {
-                    dep.step_id: dep.result for dep in dependencies if dep.result is not None
-                }
-                context = {
-                    **step.context,
-                    "orchestration_run_id": run.run_id,
-                    "orchestration_step_id": step.step_id,
-                    # Server-derived from the authenticated owner on the run;
-                    # never accept an identity scope from delegated step context.
-                    "orchestration_principal_scope": hashlib.sha256(
-                        (run.owner_id or "local").encode("utf-8")
-                    ).hexdigest(),
-                    "dependency_results": inherited,
-                    "attempt": step.attempt_count + 1,
-                    "max_attempts": step.max_attempts,
-                }
+                attempt_number = step.attempt_count + 1
+                permission_payload = self._permission_request_payload(run, step, attempt_number)
+                context = dict(permission_payload["context"])
+                dispatch_confirmed = True if self.require_permission_grants else bool(confirmed)
                 step.attempt_count += 1
                 step.status = "running"
                 step.error = None
@@ -515,10 +508,8 @@ class AgentOrchestrator:
                     executor_id = "research_os.agent_task_queue"
                     operation = "agent_task.submit"
                     request_payload = {
-                        "objective": step.objective,
-                        "requested_agent": step.requested_agent,
-                        "context": context,
-                        "confirmed": bool(confirmed),
+                        **permission_payload,
+                        "confirmed": dispatch_confirmed,
                     }
                     dispatch_key = self.durable_store.derive_dispatch_idempotency_key(
                         owner_id=run.owner_id,
@@ -551,6 +542,41 @@ class AgentOrchestrator:
                             return self._payload(run)
                         dispatch_replayed = True
                     elif intent["status"] == "prepared":
+                        if self.require_permission_grants:
+                            grant = self.permission_store.get_grant(
+                                owner_id=run.owner_id, grant_id=step.permission_grant_id
+                            ) if step.permission_grant_id else None
+                            try:
+                                if grant is None or grant["state"] != "approved":
+                                    raise PermissionError("permission_grant_not_usable")
+                                if not session_id or session_id != step.permission_session_id:
+                                    raise PermissionError("permission_grant_session_mismatch")
+                                consumed = self.permission_store.consume_grant(
+                                    claim=claim,
+                                    grant_id=step.permission_grant_id,
+                                    principal_id=run.owner_id,
+                                    session_id=session_id,
+                                    step_id=step.step_id,
+                                    attempt=step.attempt_count,
+                                    executor_id=executor_id,
+                                    operation=operation,
+                                    request_payload=request_payload,
+                                    dispatch_idempotency_key=dispatch_key,
+                                )
+                                if consumed is None:
+                                    raise PermissionError("permission_grant_not_usable")
+                            except (PermissionError, ValueError):
+                                step.status = "awaiting_permission"
+                                step.permission_grant_id = None
+                                step.permission_session_id = None
+                                step.error = "permission grant is no longer usable; request a new grant"
+                                self._record_event(
+                                    run, "step.permission_grant_rejected", step_id=step.step_id,
+                                    detail={"attempt": step.attempt_count},
+                                )
+                                self._refresh_run_status(run)
+                                self._persist()
+                                return self._payload(run)
                         started = self.durable_store.transition_dispatch(
                             claim, dispatch_key,
                             expected_status="prepared", status="dispatching",
@@ -585,7 +611,7 @@ class AgentOrchestrator:
                             step.objective,
                             requested_agent=step.requested_agent,
                             context=context,
-                            confirmed=confirmed,
+                            confirmed=dispatch_confirmed,
                         )
                 except Exception as exc:
                     if self.durable_store is not None and dispatch_key:
@@ -862,7 +888,10 @@ class AgentOrchestrator:
                 self._persist()
                 return self._payload(run)
 
-    def confirm(self, run_id: str, *, owner_id: str | None = None) -> dict[str, Any]:
+    def confirm(
+        self, run_id: str, *, owner_id: str | None = None,
+        session_id: str | None = None,
+    ) -> dict[str, Any]:
         # Keep validation, confirmation, persistence and any subsequent dispatch
         # in the same lifecycle critical section. Duplicate requests serialize.
         with self._execution_lock:
@@ -1030,7 +1059,9 @@ class AgentOrchestrator:
                         self._refresh_run_status(run)
                         self._persist()
                         return self._payload(run)
-                return self.execute(run_id, confirmed=True, owner_id=owner_id)
+                return self.execute(
+                    run_id, confirmed=True, owner_id=owner_id, session_id=session_id
+                )
 
     def retry(
         self,
