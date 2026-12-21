@@ -1604,7 +1604,12 @@ class AgentOrchestrator:
 
     @staticmethod
     def _payload(run: OrchestrationRun) -> dict[str, Any]:
-        return asdict(run)
+        payload = asdict(run)
+        # The session binding is server-side authorization state, not an API
+        # field. Never serialize it back to a client or timeline consumer.
+        for step in payload.get("steps", []):
+            step.pop("permission_session_id", None)
+        return payload
 
     def close(self) -> None:
         if self.durable_store is not None:
