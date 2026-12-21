@@ -586,7 +586,7 @@ class _AgentCenterPageState extends State<AgentCenterPage> {
                             Text('Agent: ${step['requested_agent'] ?? 'automatic'} • Attempt ${step['attempt_count'] ?? 0} / ${step['max_attempts'] ?? 3}'),
                             Text('Grant: $state • ${grant?['risk_class'] ?? 'risk classification pending'}'),
                             if (grant?['executor_id'] is String && grant?['operation'] is String)
-                              Text('Executor: ${grant!['executor_id']} • Operation: ${grant['operation']}'),
+                              Text('Executor: ${grant!['executor_id']} • Operation: ${grant!['operation']}'),
                             if (grant?['request_fingerprint'] is String)
                               SelectableText('Request fingerprint: ${grant!['request_fingerprint']}'),
                             const SizedBox(height: 8),
