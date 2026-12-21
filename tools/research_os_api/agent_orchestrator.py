@@ -250,6 +250,14 @@ class AgentOrchestrator:
             "confirmed": True,
         }
 
+    @staticmethod
+    def _public_permission_grant(grant: dict[str, Any]) -> dict[str, Any]:
+        """Return owner-facing grant metadata without session or dispatch credentials."""
+        hidden = {"session_id", "dispatch_idempotency_key", "fencing_token"}
+        return {key: value for key, value in grant.items() if key not in hidden} | {
+            "session_bound": bool(grant.get("session_id"))
+        }
+
     def request_step_permission_grant(
         self, run_id: str, step_id: str, *, owner_id: str,
         principal_id: str, session_id: str,
@@ -303,7 +311,7 @@ class AgentOrchestrator:
                 )
                 self._refresh_run_status(run)
                 self._persist()
-                return grant
+                return self._public_permission_grant(grant)
 
     def decide_step_permission_grant(
         self, run_id: str, grant_id: str, *, owner_id: str,
@@ -327,10 +335,11 @@ class AgentOrchestrator:
                 grant = self.permission_store.get_grant(owner_id=owner, grant_id=grant_id)
                 if grant is None or grant["run_id"] != run.run_id:
                     raise ValueError("permission grant not found")
-                return self.permission_store.decide_grant(
+                decided = self.permission_store.decide_grant(
                     owner_id=owner, grant_id=grant_id, approver_id=approver,
                     approved=approved, reason=reason,
                 )
+                return self._public_permission_grant(decided)
 
     def revoke_step_permission_grant(
         self, run_id: str, grant_id: str, *, owner_id: str, actor_id: str,
