@@ -412,6 +412,37 @@ class AgentOrchestrator:
             for step in run.steps:
                 if step.status in _FINAL_STEP_STATES | _WAITING_STEP_STATES:
                     continue
+                dependencies = [self._step(run, dep) for dep in step.depends_on]
+                if any(dep.status in {"failed", "cancelled"} for dep in dependencies):
+                    step.status = "failed"
+                    step.error = "dependency failed or cancelled"
+                    progressed = True
+                    self._record_event(
+                        run,
+                        "step.failed",
+                        step_id=step.step_id,
+                        detail={"error": step.error},
+                    )
+                    self._persist()
+                    continue
+                if not all(dep.status == "completed" for dep in dependencies):
+                    continue
+
+                if step.attempt_count >= step.max_attempts:
+                    step.status = "failed"
+                    step.error = "retry limit exhausted"
+                    self._record_event(
+                        run,
+                        "step.retry_exhausted",
+                        step_id=step.step_id,
+                        detail={
+                            "attempt_count": step.attempt_count,
+                            "max_attempts": step.max_attempts,
+                        },
+                    )
+                    self._persist()
+                    continue
+
                 if self.require_permission_grants:
                     if not step.permission_grant_id:
                         step.status = "awaiting_permission"
@@ -447,37 +478,6 @@ class AgentOrchestrator:
                         self._refresh_run_status(run)
                         self._persist()
                         return self._payload(run)
-
-                dependencies = [self._step(run, dep) for dep in step.depends_on]
-                if any(dep.status in {"failed", "cancelled"} for dep in dependencies):
-                    step.status = "failed"
-                    step.error = "dependency failed or cancelled"
-                    progressed = True
-                    self._record_event(
-                        run,
-                        "step.failed",
-                        step_id=step.step_id,
-                        detail={"error": step.error},
-                    )
-                    self._persist()
-                    continue
-                if not all(dep.status == "completed" for dep in dependencies):
-                    continue
-
-                if step.attempt_count >= step.max_attempts:
-                    step.status = "failed"
-                    step.error = "retry limit exhausted"
-                    self._record_event(
-                        run,
-                        "step.retry_exhausted",
-                        step_id=step.step_id,
-                        detail={
-                            "attempt_count": step.attempt_count,
-                            "max_attempts": step.max_attempts,
-                        },
-                    )
-                    self._persist()
-                    continue
 
                 attempt_number = step.attempt_count + 1
                 permission_payload = self._permission_request_payload(run, step, attempt_number)
