@@ -254,7 +254,7 @@ class AgentResearchOSHandler(ResearchOSHandler):
                     return
                 owner = str(principal.get("user_id") or "").strip()
                 try:
-                    grant = ORCHESTRATOR.get_step_permission_grant(
+                    grant = configure_orchestrator().get_step_permission_grant(
                         parts[0], parts[2], owner_id=owner
                     )
                     self._send(HTTPStatus.OK, {"grant": grant})
@@ -470,7 +470,7 @@ class AgentResearchOSHandler(ResearchOSHandler):
                 owner = str(principal.get("user_id") or "").strip()
                 session = str(principal.get("session_id") or "").strip()
                 try:
-                    grant = ORCHESTRATOR.request_step_permission_grant(
+                    grant = configure_orchestrator().request_step_permission_grant(
                         parts[0], parts[2], owner_id=owner,
                         principal_id=owner, session_id=session,
                     )
@@ -487,14 +487,14 @@ class AgentResearchOSHandler(ResearchOSHandler):
                 owner = str(principal.get("user_id") or "").strip()
                 try:
                     if parts[3] == "revoke":
-                        revoked = ORCHESTRATOR.revoke_step_permission_grant(
+                        revoked = configure_orchestrator().revoke_step_permission_grant(
                             parts[0], parts[2], owner_id=owner, actor_id=owner,
                             reason=str((self._read_json() or {}).get("reason") or ""),
                         )
                         self._send(HTTPStatus.OK, {"revoked": revoked})
                     else:
                         body = self._read_json()
-                        grant = ORCHESTRATOR.decide_step_permission_grant(
+                        grant = configure_orchestrator().decide_step_permission_grant(
                             parts[0], parts[2], owner_id=owner, approver_id=owner,
                             approved=parts[3] == "approve",
                             reason=str(body.get("reason") or ""),
@@ -522,17 +522,17 @@ class AgentResearchOSHandler(ResearchOSHandler):
                         return
                 body = self._read_json()
                 if action == "execute":
-                    run = ORCHESTRATOR.execute(
+                    run = configure_orchestrator().execute(
                         run_id, confirmed=bool(body.get("confirmed", False)),
                         owner_id=owner_id, session_id=session_id_value,
                     )
                 elif action == "confirm":
-                    run = ORCHESTRATOR.confirm(
+                    run = configure_orchestrator().confirm(
                         run_id, owner_id=owner_id, session_id=session_id_value
                     )
                 elif action == "retry":
                     step_id = body.get("step_id")
-                    run = ORCHESTRATOR.retry(
+                    run = configure_orchestrator().retry(
                         run_id, step_id=str(step_id).strip() if step_id else None,
                         owner_id=owner_id, session_id=session_id_value,
                     )
@@ -540,11 +540,11 @@ class AgentResearchOSHandler(ResearchOSHandler):
                     callback_id = str(body.get("callback_id") or "").strip()
                     if not callback_id:
                         raise ValueError("callback_id is required")
-                    run = ORCHESTRATOR.reconcile_executor_callback(
+                    run = configure_orchestrator().reconcile_executor_callback(
                         run_id, callback_id, owner_id=owner_id
                     )
                 else:
-                    run = ORCHESTRATOR.cancel(run_id, owner_id=owner_id)
+                    run = configure_orchestrator().cancel(run_id, owner_id=owner_id)
                 self._send(HTTPStatus.OK, {"run": run})
             except PermissionError as exc:
                 self._send(HTTPStatus.FORBIDDEN, {"error": "permission_denied", "detail": str(exc)})
