@@ -684,7 +684,15 @@ class DurableOrchestrationStore:
                 or int(run["fencing_token"]) != int(claim["fencing_token"])
                 or run["lease_expires_at_ms"] is None
                 or int(run["lease_expires_at_ms"]) <= now
-                or int(row["fencing_token"]) != int(claim["fencing_token"])
+                # An accepted intent can outlive the claim that dispatched it
+                # while awaiting explicit confirmation. Rebind it only under
+                # the currently active run claim; a future fence is always stale,
+                # and non-accepted intents must remain on their original fence.
+                or int(row["fencing_token"]) > int(claim["fencing_token"])
+                or (
+                    int(row["fencing_token"]) != int(claim["fencing_token"])
+                    and expected_status != "accepted"
+                )
                 or row["status"] != expected_status
             ):
                 return None
@@ -692,10 +700,13 @@ class DurableOrchestrationStore:
                 db,
                 """UPDATE research_os_orchestration_dispatch_intents
                    SET status=?,task_id=COALESCE(?,task_id),result_fingerprint=?,
-                       result_payload=?,updated_at_ms=?
-                   WHERE owner_id=? AND run_id=? AND idempotency_key=? AND status=?""",
-                (status, task_id, result_fingerprint, encoded_result, now,
-                 claim["owner_id"], claim["run_id"], idempotency_key, expected_status),
+                       result_payload=?,fencing_token=?,updated_at_ms=?
+                   WHERE owner_id=? AND run_id=? AND idempotency_key=? AND status=?
+                     AND fencing_token=?""",
+                (status, task_id, result_fingerprint, encoded_result,
+                 int(claim["fencing_token"]), now,
+                 claim["owner_id"], claim["run_id"], idempotency_key, expected_status,
+                 int(row["fencing_token"])),
             )
             self._audit_claim(
                 db, claim["owner_id"], claim["run_id"], "dispatch." + status,
