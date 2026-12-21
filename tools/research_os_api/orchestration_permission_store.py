@@ -397,7 +397,9 @@ class OrchestrationPermissionStore:
             ).fetchone()
             if (
                 current is None
-                or int(current["record_version"]) != int(claim["record_version"])
+                # The active owner-scoped claim token and fencing generation are
+                # the concurrency authority. record_version may advance through
+                # save_run() while this same claim remains active.
                 or current["claim_owner"] != claim["claimant"]
                 or current["claim_token_hash"] != hashlib.sha256(
                     str(claim["claim_token"]).encode("utf-8")
