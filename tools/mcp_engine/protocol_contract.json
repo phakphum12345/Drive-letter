@@ -56,7 +56,7 @@
     "caller_paths_must_be_relative": true,
     "symlink_components_rejected": true,
     "posix_descriptor_relative_open": true,
-    "output_secrets_redacted": true
+    "credentials_never_returned": true
   },
   "unsupported": [
     "http-streamable",
