@@ -1,4 +1,5 @@
 """Contract tests for the DCP-owned MCP engine core."""
+import io
 import os
 import tempfile
 import unittest
@@ -135,6 +136,16 @@ class NativeEngineTests(unittest.TestCase):
         result = diff_files(self.src, "blob.bin", self.dst, "blob.bin")
         self.assertEqual(result["diff_type"], "binary")
         self.assertIsNone(result["diff"])
+
+    def test_stream_hash_enforces_limit_after_file_is_open(self):
+        import tools.mcp_engine.engine as engine
+        original_limit = engine.MAX_FILE_BYTES
+        try:
+            engine.MAX_FILE_BYTES = 4
+            with self.assertRaises(EngineError):
+                engine._sha256_stream(io.BytesIO(b"12345"))
+        finally:
+            engine.MAX_FILE_BYTES = original_limit
 
     def test_oversized_files_are_rejected(self):
         import tools.mcp_engine.engine as engine
