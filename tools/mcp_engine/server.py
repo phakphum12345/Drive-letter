@@ -22,6 +22,7 @@ SERVER_INFO = {"name": "dcp-native-mcp", "version": "0.2.0"}
 SERVER_INFO_META_KEY = "io.modelcontextprotocol/serverInfo"
 PROTOCOL_VERSION_META_KEY = "io.modelcontextprotocol/protocolVersion"
 MAX_LINE_BYTES = 1024 * 1024
+MAX_RESPONSE_BYTES = 1024 * 1024
 
 
 def _response(
@@ -225,7 +226,13 @@ def serve(root: str) -> int:
             continue
         response = _dispatch(message, str(resolved))
         if response is not None:
-            print(json.dumps(response, ensure_ascii=False, separators=(",", ":")), flush=True)
+            encoded = json.dumps(response, ensure_ascii=False, separators=(",", ":"))
+            if len(encoded.encode("utf-8")) > MAX_RESPONSE_BYTES:
+                encoded = json.dumps(
+                    _error(response.get("id"), -32000, "Response exceeds the 1 MiB output limit."),
+                    separators=(",", ":"),
+                )
+            print(encoded, flush=True)
     return 0
 
 

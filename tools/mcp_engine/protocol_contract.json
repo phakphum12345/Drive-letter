@@ -1,0 +1,73 @@
+{
+  "schema": "urn:dcp:native-mcp:protocol-contract:1",
+  "status": "prototype-release-certification-pending",
+  "transport": "stdio",
+  "remote_http_listener": false,
+  "remote_oauth": false,
+  "protocol": {
+    "modern_version": "2026-07-28",
+    "modern_discovery_method": "server/discover",
+    "legacy_compatibility_version": "2025-11-25",
+    "legacy_handshake_method": "initialize",
+    "sdk": {
+      "package": "mcp",
+      "version": "2.4.0",
+      "requirements_file": "tools/mcp_engine/test-requirements.txt"
+    }
+  },
+  "capabilities": {
+    "tools": true,
+    "resources": false,
+    "prompts": false,
+    "sampling": false,
+    "elicitation": false,
+    "cancellation": "not-implemented",
+    "write_tools": false,
+    "shell_or_process": false
+  },
+  "limits": {
+    "input_line_bytes": 1048576,
+    "response_bytes": 1048576,
+    "file_bytes": 2097152,
+    "crowdin_response_bytes": 1048576,
+    "crowdin_timeout_seconds": 10,
+    "crowdin_default_page_limit": 25
+  },
+  "tools": [
+    {
+      "name": "inspect_file",
+      "operation": "READ_ONLY"
+    },
+    {
+      "name": "diff_files",
+      "operation": "READ_ONLY"
+    },
+    {
+      "name": "crowdin_list_projects",
+      "operation": "READ_ONLY"
+    },
+    {
+      "name": "crowdin_list_project_files",
+      "operation": "READ_ONLY"
+    }
+  ],
+  "security": {
+    "configured_root_is_server_owned": true,
+    "caller_paths_must_be_relative": true,
+    "symlink_components_rejected": true,
+    "posix_descriptor_relative_open": true,
+    "credentials_never_returned": true
+  },
+  "unsupported": [
+    "http-streamable",
+    "oauth",
+    "remote-authorization",
+    "write-operations",
+    "resources",
+    "prompts",
+    "sampling",
+    "production-cancellation",
+    "cross-host-conformance",
+    "release-certification"
+  ]
+}

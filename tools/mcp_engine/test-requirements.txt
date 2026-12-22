@@ -1,0 +1,2 @@
+# Exact SDK version exercised by the OfficialMcpClientInteropTests.
+mcp==2.4.0

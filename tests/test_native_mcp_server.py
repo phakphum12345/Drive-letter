@@ -7,6 +7,8 @@ import tempfile
 import unittest
 from pathlib import Path
 
+from tools.mcp_engine.server import LEGACY_PROTOCOL_VERSION, PROTOCOL_VERSION, _tool_specs
+
 
 class McpStdioServerTests(unittest.TestCase):
     def setUp(self):
@@ -27,6 +29,34 @@ class McpStdioServerTests(unittest.TestCase):
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertEqual(result.stderr, "")
         return [json.loads(line) for line in result.stdout.splitlines() if line.strip()]
+
+    def test_machine_readable_protocol_contract_matches_server_and_pinned_sdk(self):
+        root = Path(__file__).resolve().parents[1]
+        contract = json.loads(
+            (root / "tools" / "mcp_engine" / "protocol_contract.json").read_text(encoding="utf-8")
+        )
+        requirements = (
+            root / "tools" / "mcp_engine" / "test-requirements.txt"
+        ).read_text(encoding="utf-8").splitlines()
+        self.assertEqual(contract["transport"], "stdio")
+        self.assertFalse(contract["remote_http_listener"])
+        self.assertEqual(contract["protocol"]["modern_version"], PROTOCOL_VERSION)
+        self.assertEqual(
+            contract["protocol"]["legacy_compatibility_version"],
+            LEGACY_PROTOCOL_VERSION,
+        )
+        self.assertEqual(contract["protocol"]["sdk"], {
+            "package": "mcp",
+            "version": "2.4.0",
+            "requirements_file": "tools/mcp_engine/test-requirements.txt",
+        })
+        self.assertIn("mcp==2.4.0", requirements)
+        self.assertFalse(contract["capabilities"]["write_tools"])
+        self.assertEqual(
+            {tool["name"] for tool in contract["tools"]},
+            {tool["name"] for tool in _tool_specs()},
+        )
+        self.assertTrue(all(tool["operation"] == "READ_ONLY" for tool in contract["tools"]))
 
     def test_legacy_initialize_and_tools_list_expose_only_read_only_tools(self):
         replies = self.request([
@@ -129,6 +159,28 @@ class McpStdioServerTests(unittest.TestCase):
         self.assertEqual(replies[0]["error"]["code"], -32700)
         self.assertEqual(replies[1]["id"], 9)
         self.assertEqual(replies[1]["result"], {})
+
+    def test_oversized_tool_result_is_bounded_and_server_recovers(self):
+        (self.root / "large-left.txt").write_text("a" * 600_000 + "\n", encoding="utf-8")
+        (self.root / "large-right.txt").write_text("b" * 600_000 + "\n", encoding="utf-8")
+        replies = self.request([
+            {
+                "jsonrpc": "2.0", "id": 10, "method": "tools/call",
+                "params": {
+                    "_meta": {"io.modelcontextprotocol/protocolVersion": "2026-07-28"},
+                    "name": "diff_files",
+                    "arguments": {"left_path": "large-left.txt", "right_path": "large-right.txt"},
+                },
+            },
+            {
+                "jsonrpc": "2.0", "id": 11, "method": "tools/list",
+                "params": {"_meta": {"io.modelcontextprotocol/protocolVersion": "2026-07-28"}},
+            },
+        ])
+        self.assertEqual(replies[0]["error"]["code"], -32000)
+        self.assertIn("1 MiB output limit", replies[0]["error"]["message"])
+        self.assertEqual(replies[1]["id"], 11)
+        self.assertIn("inspect_file", {tool["name"] for tool in replies[1]["result"]["tools"]})
 
     def test_no_write_side_effects(self):
         before = sorted(p.name for p in self.root.iterdir())

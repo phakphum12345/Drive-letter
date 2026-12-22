@@ -7,15 +7,26 @@ from __future__ import annotations
 
 import argparse
 import difflib
+import errno
 import hashlib
 import json
 import os
-import shutil
+import stat
 import sys
+from contextlib import contextmanager
 from pathlib import Path
 from typing import Any
 
 MAX_FILE_BYTES = 2 * 1024 * 1024
+# Capture filesystem capabilities once at import time. Tests and wrappers may
+# instrument os.open, but that must not silently change the selected security
+# strategy after the platform capability check has been established.
+_SUPPORTS_OPENAT = (
+    os.name == "posix"
+    and bool(getattr(os, "O_NOFOLLOW", 0))
+    and hasattr(os, "O_DIRECTORY")
+    and os.open in getattr(os, "supports_dir_fd", set())
+)
 
 
 class EngineError(ValueError):
@@ -30,53 +41,163 @@ def sha256_file(path: Path) -> str:
     return digest.hexdigest()
 
 
-def _rooted_file(root: str | Path, relative_path: str) -> tuple[Path, Path]:
+@contextmanager
+def _rooted_file(root: str | Path, relative_path: str):
+    """Open one regular file beneath a trusted root without following symlinks.
+
+    POSIX hosts use openat-style directory descriptors so path components are
+    resolved relative to already-open directories. Other hosts use a
+    no-follow final open plus before/after component identity checks. All
+    consumers read from the returned descriptor, never by reopening its path.
+    """
     base = Path(root).expanduser().resolve(strict=True)
     if not base.is_dir():
         raise EngineError("Root must be an existing directory.")
-    candidate_input = Path(relative_path)
-    if candidate_input.is_absolute():
-        raise EngineError("Use a relative path inside the configured root.")
-    candidate = (base / candidate_input).resolve(strict=True)
+    relative = Path(relative_path)
+    if relative.is_absolute() or not relative.parts or any(part in ("", ".", "..") for part in relative.parts):
+        raise EngineError("Use a clean relative path inside the configured root.")
+    parts = relative.parts
+    candidate = base.joinpath(*parts)
+    nofollow = getattr(os, "O_NOFOLLOW", 0)
+    nonblock = getattr(os, "O_NONBLOCK", 0)
+    binary = getattr(os, "O_BINARY", 0)
+    descriptor = None
+
+    if _SUPPORTS_OPENAT:
+        root_fd = os.open(base, os.O_RDONLY | os.O_DIRECTORY)
+        current_dir_fd = root_fd
+        try:
+            try:
+                for part in parts[:-1]:
+                    next_dir_fd = os.open(
+                        part,
+                        os.O_RDONLY | os.O_DIRECTORY | nofollow,
+                        dir_fd=current_dir_fd,
+                    )
+                    if current_dir_fd != root_fd:
+                        os.close(current_dir_fd)
+                    current_dir_fd = next_dir_fd
+                descriptor = os.open(
+                    parts[-1],
+                    os.O_RDONLY | nofollow | nonblock,
+                    dir_fd=current_dir_fd,
+                )
+            except OSError as exc:
+                if exc.errno in (errno.ELOOP, errno.ENOTDIR):
+                    raise EngineError(
+                        "Path contains a symbolic link or non-directory component."
+                    ) from None
+                raise
+        finally:
+            if current_dir_fd != root_fd:
+                os.close(current_dir_fd)
+            os.close(root_fd)
+    else:
+        # Portable fallback: reject every symlink component, then verify the
+        # opened file identity against the path after open. File content is
+        # still read only through the verified descriptor.
+        current = base
+        for index, part in enumerate(parts):
+            current = current / part
+            item_stat = current.lstat()
+            if stat.S_ISLNK(item_stat.st_mode):
+                raise EngineError("Symbolic links are not allowed under the configured root.")
+            if index < len(parts) - 1 and not stat.S_ISDIR(item_stat.st_mode):
+                raise EngineError("Every parent path component must be a directory.")
+        descriptor = os.open(candidate, os.O_RDONLY | nofollow | nonblock | binary)
+        opened_stat = os.fstat(descriptor)
+        after_stat = candidate.lstat()
+        current = base
+        for index, part in enumerate(parts):
+            current = current / part
+            item_stat = current.lstat()
+            if stat.S_ISLNK(item_stat.st_mode):
+                os.close(descriptor)
+                descriptor = None
+                raise EngineError("Symbolic links are not allowed under the configured root.")
+        if (
+            stat.S_ISLNK(after_stat.st_mode)
+            or (opened_stat.st_dev, opened_stat.st_ino) != (after_stat.st_dev, after_stat.st_ino)
+        ):
+            os.close(descriptor)
+            descriptor = None
+            raise EngineError("Path changed while it was being opened; refusing access.")
+
     try:
-        candidate.relative_to(base)
-    except ValueError as exc:
-        raise EngineError("Path escapes the configured root.") from exc
-    if not candidate.is_file():
-        raise EngineError("Path must identify an existing regular file.")
-    if candidate.stat().st_size > MAX_FILE_BYTES:
-        raise EngineError(f"File exceeds the {MAX_FILE_BYTES}-byte inspection limit.")
-    return base, candidate
+        opened_stat = os.fstat(descriptor)
+        if not stat.S_ISREG(opened_stat.st_mode):
+            raise EngineError("Path must identify an existing regular file.")
+        if opened_stat.st_size > MAX_FILE_BYTES:
+            raise EngineError(f"File exceeds the {MAX_FILE_BYTES}-byte inspection limit.")
+        stream = os.fdopen(descriptor, "rb")
+        descriptor = None
+        with stream:
+            yield base, candidate, stream, opened_stat
+    finally:
+        if descriptor is not None:
+            os.close(descriptor)
+
+
+def _sha256_stream(stream) -> str:
+    digest = hashlib.sha256()
+    total = 0
+    while True:
+        chunk = stream.read(min(64 * 1024, MAX_FILE_BYTES + 1 - total))
+        if not chunk:
+            break
+        total += len(chunk)
+        if total > MAX_FILE_BYTES:
+            raise EngineError(f"File exceeds the {MAX_FILE_BYTES}-byte inspection limit.")
+        digest.update(chunk)
+    return digest.hexdigest()
+
+
+def _copy_bounded(source, destination) -> None:
+    """Copy at most MAX_FILE_BYTES even if the source grows after fstat."""
+    total = 0
+    while True:
+        chunk = source.read(min(64 * 1024, MAX_FILE_BYTES + 1 - total))
+        if not chunk:
+            break
+        total += len(chunk)
+        if total > MAX_FILE_BYTES:
+            raise EngineError(f"File exceeds the {MAX_FILE_BYTES}-byte inspection limit.")
+        destination.write(chunk)
 
 
 def inspect_file(root: str | Path, relative_path: str) -> dict[str, Any]:
-    base, path = _rooted_file(root, relative_path)
-    return {
-        "status": "PASS",
-        "root": str(base),
-        "path": path.relative_to(base).as_posix(),
-        "size_bytes": path.stat().st_size,
-        "sha256": sha256_file(path),
-        "encoding": "utf-8" if _is_utf8(path) else "binary-or-non-utf8",
-        "operation": "READ_ONLY",
-    }
-
-
-def _is_utf8(path: Path) -> bool:
-    try:
-        path.read_text(encoding="utf-8")
-        return True
-    except UnicodeDecodeError:
-        return False
+    with _rooted_file(root, relative_path) as (base, path, stream, opened_stat):
+        data = stream.read(MAX_FILE_BYTES + 1)
+        if len(data) > MAX_FILE_BYTES:
+            raise EngineError(f"File exceeds the {MAX_FILE_BYTES}-byte inspection limit.")
+        try:
+            data.decode("utf-8")
+            encoding = "utf-8"
+        except UnicodeDecodeError:
+            encoding = "binary-or-non-utf8"
+        return {
+            "status": "PASS",
+            "root": str(base),
+            "path": path.relative_to(base).as_posix(),
+            "size_bytes": opened_stat.st_size,
+            "sha256": hashlib.sha256(data).hexdigest(),
+            "encoding": encoding,
+            "operation": "READ_ONLY",
+        }
 
 
 def diff_files(
     left_root: str | Path, left_path: str,
     right_root: str | Path, right_path: str,
 ) -> dict[str, Any]:
-    left_base, left = _rooted_file(left_root, left_path)
-    right_base, right = _rooted_file(right_root, right_path)
-    left_hash, right_hash = sha256_file(left), sha256_file(right)
+    with _rooted_file(left_root, left_path) as (left_base, left, left_stream, _):
+        left_bytes = left_stream.read(MAX_FILE_BYTES + 1)
+    with _rooted_file(right_root, right_path) as (right_base, right, right_stream, _):
+        right_bytes = right_stream.read(MAX_FILE_BYTES + 1)
+    if len(left_bytes) > MAX_FILE_BYTES or len(right_bytes) > MAX_FILE_BYTES:
+        raise EngineError(f"File exceeds the {MAX_FILE_BYTES}-byte inspection limit.")
+    left_hash = hashlib.sha256(left_bytes).hexdigest()
+    right_hash = hashlib.sha256(right_bytes).hexdigest()
     result: dict[str, Any] = {
         "status": "PASS",
         "left": {"root": str(left_base), "path": left.relative_to(left_base).as_posix(), "sha256": left_hash},
@@ -85,8 +206,8 @@ def diff_files(
         "operation": "READ_ONLY",
     }
     try:
-        left_lines = left.read_text(encoding="utf-8").splitlines(keepends=True)
-        right_lines = right.read_text(encoding="utf-8").splitlines(keepends=True)
+        left_lines = left_bytes.decode("utf-8").splitlines(keepends=True)
+        right_lines = right_bytes.decode("utf-8").splitlines(keepends=True)
     except UnicodeDecodeError:
         result["diff_type"] = "binary"
         result["diff"] = None
@@ -102,7 +223,8 @@ def diff_files(
 
 def copy_preview(source_root: str | Path, source_path: str,
                  destination_root: str | Path, destination_path: str) -> dict[str, Any]:
-    source_base, source = _rooted_file(source_root, source_path)
+    with _rooted_file(source_root, source_path) as (source_base, source, source_stream, _):
+        source_hash = _sha256_stream(source_stream)
     destination_base = Path(destination_root).expanduser().resolve(strict=True)
     if not destination_base.is_dir():
         raise EngineError("Destination root must be an existing directory.")
@@ -120,7 +242,7 @@ def copy_preview(source_root: str | Path, source_path: str,
         "status": "PASS",
         "operation": "COPY_PREVIEW_ONLY",
         "source": str(source),
-        "source_sha256": sha256_file(source),
+        "source_sha256": source_hash,
         "destination": str(target),
         "destination_exists": False,
         "writes_performed": False,
@@ -138,15 +260,14 @@ def copy_apply(source_root: str | Path, source_path: str,
         raise EngineError("Destination appeared after preview; refusing to overwrite.")
     target.parent.mkdir(parents=True, exist_ok=True)
     # Exclusive creation protects against accidental replacement of an existing file.
-    source = Path(preview["source"])
     created_by_operation = False
     try:
-        with source.open("rb") as src:
+        with _rooted_file(source_root, source_path) as (_, _, src, _):
             # If exclusive creation fails, this operation owns no destination
             # and must not remove a file created by another process.
             with target.open("xb") as dst:
                 created_by_operation = True
-                shutil.copyfileobj(src, dst, length=64 * 1024)
+                _copy_bounded(src, dst)
     except Exception:
         if created_by_operation:
             try:
