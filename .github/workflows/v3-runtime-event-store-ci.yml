@@ -44,7 +44,15 @@ jobs:
       - name: Compile runtime event components
         run: python -m py_compile v3/research_os_v3/queue.py v3/research_os_v3/durable_events.py v3/research_os_v3/workflow_projection.py v3/scripts/drain_outbox.py v3/scripts/export_runtime_metrics.py
 
-      - name: Run event store tests
+      - name: Install pytest for queue contract tests
+        run: python -m pip install 'pytest>=8.4,<9'
+
+      - name: Run event store and lease-fencing unittest suites
         env:
           PYTHONPATH: v3
-        run: python -m unittest v3.tests.test_queue_outbox v3.tests.test_durable_events v3.tests.test_workflow_projection v3.tests.test_runtime_metrics v3.research_os_v3.test_queue_lease v3.research_os_v3.test_queue_lease_fencing v3.research_os_v3.test_queue_concurrency -v
+        run: python -m unittest v3.tests.test_queue_outbox v3.tests.test_durable_events v3.tests.test_workflow_projection v3.tests.test_runtime_metrics v3.research_os_v3.test_queue_lease_fencing -v
+
+      - name: Run pytest-style queue lease and concurrency suites
+        env:
+          PYTHONPATH: .
+        run: python -m pytest v3/research_os_v3/test_queue_lease.py v3/research_os_v3/test_queue_concurrency.py -q
