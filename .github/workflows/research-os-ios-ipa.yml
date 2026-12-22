@@ -29,8 +29,10 @@ permissions:
   contents: read
 
 concurrency:
-  group: research-os-ios-ipa-${{ github.ref }}
-  # Keep exact-SHA post-merge artifacts alive; a newer main push must not cancel verification.
+  group: research-os-ios-ipa-${{ github.run_id }}
+  # Give each exact workflow run its own group. GitHub otherwise replaces an older
+  # pending run when a newer run arrives in the same ref group, even with
+  # cancel-in-progress disabled; that would discard exact-SHA artifact evidence.
   cancel-in-progress: false
 
 jobs:
