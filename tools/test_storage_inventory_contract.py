@@ -45,7 +45,7 @@ class StorageInventoryContractTests(unittest.TestCase):
             "share the existing `CloudLocalStore` connection",
             self.inventory,
         )
-        self.assertIn("not a separate database", self.inventory)
+        self.assertIn("Not a separate database or backup format", self.inventory)
 
     def test_identity_acl_and_oauth_handoff_files_are_disclosed(self):
         identity = source("tools/research_os_api/google_identity.py")
@@ -88,7 +88,7 @@ class StorageInventoryContractTests(unittest.TestCase):
             "dlq.sqlite3",
             "evidence.sqlite",
             "checkpoint.sqlite",
-            "no hosted root",
+            "no hosted durable-root mapping was found",
             "does not establish an owner/tenant partition",
         ):
             self.assertIn(item, self.inventory)
