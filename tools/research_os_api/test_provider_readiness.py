@@ -3,7 +3,6 @@ import json
 import os
 import unittest
 from unittest.mock import patch
-from unittest.mock import patch
 
 import provider_readiness
 from providers import build_provider
@@ -116,8 +115,26 @@ class ProviderReadinessTests(unittest.TestCase):
         report = json.loads(output.getvalue())
         self.assertEqual(2, exit_code)
         self.assertEqual("unsupported_active_provider", report["error"])
-        self.assertFalse(report["ready"])
+        self.assertFalse(report["active_provider_ready"])
+        self.assertIsNone(report["active_provider_connected"])
+        self.assertEqual("not_checked", report["active_provider_health"])
         self.assertNotIn("api_key", report)
+
+    def test_configuration_readiness_does_not_claim_live_connection(self):
+        env = {
+            "RESEARCH_OS_PROVIDER": "local",
+            "OLLAMA_BASE_URL": "http://127.0.0.1:11434/v1",
+            "OLLAMA_MODEL": "llama3.2:3b",
+        }
+        output = io.StringIO()
+        with patch.dict(os.environ, env, clear=True):
+            with patch("sys.stdout", output):
+                exit_code = provider_readiness.main()
+        report = json.loads(output.getvalue())
+        self.assertEqual(0, exit_code)
+        self.assertTrue(report["active_provider_ready"])
+        self.assertIsNone(report["active_provider_connected"])
+        self.assertEqual("not_checked", report["active_provider_health"])
 
     def test_gemini_accepts_render_secret_alias_without_exposing_secret(self):
         env = {
