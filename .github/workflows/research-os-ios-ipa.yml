@@ -160,13 +160,13 @@ jobs:
               "api_base_default": os.environ["API_BASE_URL"],
               "signing": "not-signed",
           }
-          (root / "deployment-manifest.json").write_text(json.dumps(manifest, indent=2) + "\\n", encoding="utf-8")
+          (root / "deployment-manifest.json").write_text(json.dumps(manifest, indent=2) + "\n", encoding="utf-8")
           entries = []
           for path in sorted(root.iterdir()):
               if path.is_file() and path.name != "SHA256SUMS.txt":
                   import hashlib
                   entries.append(f"{hashlib.sha256(path.read_bytes()).hexdigest()}  {path.name}")
-          (root / "SHA256SUMS.txt").write_text("\\n".join(entries) + "\\n", encoding="utf-8")
+          (root / "SHA256SUMS.txt").write_text("\n".join(entries) + "\n", encoding="utf-8")
           PY
 
       - name: Upload unsigned IPA
