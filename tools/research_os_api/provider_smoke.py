@@ -31,6 +31,9 @@ def _safe_error_message(exc: Exception) -> str:
     # Redact bearer tokens or API-key-like values that may appear in provider bodies.
     message = re.sub(r"(?i)(bearer\s+)[A-Za-z0-9._-]+", r"\1***", message)
     message = re.sub(r"\bsk-[A-Za-z0-9_-]{8,}\b", "sk-***", message)
+    # Gemini API keys are commonly embedded in endpoint query strings.
+    message = re.sub(r"(?i)([?&](?:key|api_key|access_token|token)=)[^&\s]+", r"\1***", message)
+    message = re.sub(r"(?i)(x-goog-api-key\s*[:=]\s*)[^,;\s]+", r"\1***", message)
     return message[:500]
 
 
