@@ -73,7 +73,8 @@ Returns at most 25 file summaries for one positive numeric project ID. The adapt
 - Tool names and argument keys are allowlisted; unknown tools and extra arguments are rejected.
 - The adapter does not expose `copy_preview`, `copy_apply`, shell commands, process execution, or repository write operations. The Crowdin tools make only fixed HTTPS GET requests to Crowdin API v2; they require `CROWDIN_PERSONAL_ACCESS_TOKEN` in the server process environment and never return the token. Missing/invalid credentials fail closed.
 - The server does not bind a TCP/HTTP port and does not implement remote authentication. STDIO access is local process access, so the launching client and host account must be trusted.
-- The engine's file-size limit remains 2 MiB. The adapter also has a per-message size limit.
+- Rooted file reads reject symlink components. POSIX opens are relative to already-open directory descriptors with `O_NOFOLLOW`; the portable fallback compares the open file identity against the path before returning the descriptor. File contents are read only through that descriptor, not by reopening the resolved path.
+- The engine's file-size limit remains 2 MiB. The adapter limits both incoming JSON-RPC lines and serialized outgoing responses to 1 MiB. Oversized output returns an error and the stdio loop continues.
 - MCP tool descriptions and file contents are untrusted data, not policy instructions.
 
 ## Verification
@@ -85,7 +86,7 @@ python -m compileall -q tools/mcp_engine
 python -m unittest discover -s tests -p "test_native_mcp_*.py" -v
 ```
 
-CI Lite installs the official SDK v2 line (`mcp>=2,<3`) to run the interoperability test. The SDK version resolved by a given CI run should be recorded from that run's logs before making a reproducibility claim. The adapter's own protocol tests still cover strict arguments, unknown-tool rejection, traversal denial, malformed JSON, oversized messages, and no-write behavior.
+The official MCP Python SDK is pinned to `mcp==2.4.0` in `tools/mcp_engine/test-requirements.txt`. This version was observed in successful exact-SHA CI logs before pinning; CI now prints the installed distribution version and the machine-readable `tools/mcp_engine/protocol_contract.json` records the protocol, SDK and tool capability contract. The adapter's own protocol tests still cover strict arguments, unknown-tool rejection, traversal denial, malformed JSON, oversized messages, and no-write behavior.
 
 ## Not yet implemented
 
