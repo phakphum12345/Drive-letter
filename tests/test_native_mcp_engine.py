@@ -18,8 +18,8 @@ class NativeEngineTests(unittest.TestCase):
         self.dst = self.base / "dst"
         self.src.mkdir()
         self.dst.mkdir()
-        (self.src / "hello.txt").write_text("alpha\\nbeta\\n", encoding="utf-8")
-        (self.dst / "hello.txt").write_text("alpha\\ngamma\\n", encoding="utf-8")
+        (self.src / "hello.txt").write_text("alpha\nbeta\n", encoding="utf-8")
+        (self.dst / "hello.txt").write_text("alpha\ngamma\n", encoding="utf-8")
 
     def tearDown(self):
         self.tmp.cleanup()
@@ -87,7 +87,7 @@ class NativeEngineTests(unittest.TestCase):
 
         self.assertTrue(swapped)
         self.assertEqual(outside.read_text(encoding="utf-8"), "must not be read")
-        self.assertEqual(source.read_text(encoding="utf-8"), "alpha\\nbeta\\n")
+        self.assertEqual(source.read_text(encoding="utf-8"), "alpha\nbeta\n")
 
     def test_copy_preview_never_writes(self):
         result = copy_preview(self.src, "hello.txt", self.dst, "copy.txt")
@@ -99,7 +99,7 @@ class NativeEngineTests(unittest.TestCase):
         self.assertEqual(result["status"], "PASS")
         self.assertTrue(result["writes_performed"])
         self.assertEqual(result["source_sha256"], result["destination_sha256"])
-        self.assertEqual((self.dst / "copy.txt").read_text(encoding="utf-8"), "alpha\\nbeta\\n")
+        self.assertEqual((self.dst / "copy.txt").read_text(encoding="utf-8"), "alpha\nbeta\n")
 
     def test_existing_destination_is_never_overwritten(self):
         before = (self.dst / "hello.txt").read_bytes()
@@ -130,8 +130,8 @@ class NativeEngineTests(unittest.TestCase):
             copy_preview(self.src, "hello.txt", self.dst, "../escape.txt")
 
     def test_binary_diff_returns_metadata_not_garbled_text(self):
-        (self.src / "blob.bin").write_bytes(b"\\x00\\xff")
-        (self.dst / "blob.bin").write_bytes(b"\\x00\\xfe")
+        (self.src / "blob.bin").write_bytes(b"\x00\xff")
+        (self.dst / "blob.bin").write_bytes(b"\x00\xfe")
         result = diff_files(self.src, "blob.bin", self.dst, "blob.bin")
         self.assertEqual(result["diff_type"], "binary")
         self.assertIsNone(result["diff"])
