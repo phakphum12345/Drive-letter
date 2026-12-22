@@ -11,7 +11,6 @@ import errno
 import hashlib
 import json
 import os
-import shutil
 import stat
 import sys
 from contextlib import contextmanager
@@ -138,9 +137,29 @@ def _rooted_file(root: str | Path, relative_path: str):
 
 def _sha256_stream(stream) -> str:
     digest = hashlib.sha256()
-    for chunk in iter(lambda: stream.read(64 * 1024), b""):
+    total = 0
+    while True:
+        chunk = stream.read(min(64 * 1024, MAX_FILE_BYTES + 1 - total))
+        if not chunk:
+            break
+        total += len(chunk)
+        if total > MAX_FILE_BYTES:
+            raise EngineError(f"File exceeds the {MAX_FILE_BYTES}-byte inspection limit.")
         digest.update(chunk)
     return digest.hexdigest()
+
+
+def _copy_bounded(source, destination) -> None:
+    """Copy at most MAX_FILE_BYTES even if the source grows after fstat."""
+    total = 0
+    while True:
+        chunk = source.read(min(64 * 1024, MAX_FILE_BYTES + 1 - total))
+        if not chunk:
+            break
+        total += len(chunk)
+        if total > MAX_FILE_BYTES:
+            raise EngineError(f"File exceeds the {MAX_FILE_BYTES}-byte inspection limit.")
+        destination.write(chunk)
 
 
 def inspect_file(root: str | Path, relative_path: str) -> dict[str, Any]:
@@ -245,7 +264,7 @@ def copy_apply(source_root: str | Path, source_path: str,
             # and must not remove a file created by another process.
             with target.open("xb") as dst:
                 created_by_operation = True
-                shutil.copyfileobj(src, dst, length=64 * 1024)
+                _copy_bounded(src, dst)
     except Exception:
         if created_by_operation:
             try:
