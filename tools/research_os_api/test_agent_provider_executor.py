@@ -41,6 +41,7 @@ def _executor(*, request_limit: int = 10, provider_failure: Exception | None = N
     observed = {"calls": 0, "principal_id": None, "prompt": None}
 
     def resolve_request(task, trusted_principal_id):
+        observed["resolver_context"] = dict(task.context)
         return ProviderControlRequest(
             request_id=task.task_id,
             principal_id=trusted_principal_id,
@@ -122,6 +123,17 @@ class GovernedAgentProviderExecutorTests(unittest.TestCase):
             self.assertEqual(task["result"]["agent_id"], "research")
             self.assertEqual(observed["calls"], 1)
             self.assertEqual(observed["principal_id"], "owner-1")
+            self.assertEqual(observed["resolver_context"], {})
+            self.assertEqual(task["result"]["input_digest"], __import__("hashlib").sha256(
+                "Analyze this task: summarize the repository architecture".encode("utf-8")
+            ).hexdigest())
+            self.assertEqual(task["result"]["result_hash"], __import__("hashlib").sha256(
+                "governed test inference".encode("utf-8")
+            ).hexdigest())
+            self.assertEqual(
+                task["result"]["evidence_ref"],
+                task["result"]["evidence"]["evidence_hash"],
+            )
             self.assertEqual(
                 len(plane.ledger()),
                 1,
