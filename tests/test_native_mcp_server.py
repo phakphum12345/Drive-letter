@@ -161,8 +161,8 @@ class McpStdioServerTests(unittest.TestCase):
         self.assertEqual(replies[1]["result"], {})
 
     def test_oversized_tool_result_is_bounded_and_server_recovers(self):
-        (self.root / "large-left.txt").write_text("a" * 600_000 + "\\n", encoding="utf-8")
-        (self.root / "large-right.txt").write_text("b" * 600_000 + "\\n", encoding="utf-8")
+        (self.root / "large-left.txt").write_text("a" * 600_000 + "\n", encoding="utf-8")
+        (self.root / "large-right.txt").write_text("b" * 600_000 + "\n", encoding="utf-8")
         replies = self.request([
             {
                 "jsonrpc": "2.0", "id": 10, "method": "tools/call",
