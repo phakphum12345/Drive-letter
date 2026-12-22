@@ -63,11 +63,12 @@ These are raw/build-support artifacts. `research-os-windows-artifact.yml` produc
 
 These are validation/evidence stages unless proven otherwise by dependency inspection.
 
-### Platform-specific
-- `owner-special-ios-ipa.yml`
-- `research-os-ios-ipa.yml`
+### iOS build and validation
+- `research-os-ios-ipa.yml` — the sole canonical iOS IPA builder. It creates one unsigned, SHA-bound Research OS IPA for the exact source commit, plus a deployment manifest and checksum inventory.
+- `owner-special-ios-ipa.yml` — repository-layout/reconciliation guard only; it does not build or package an IPA.
+- `artifacts-build.yml` — website and Windows build-support artifacts only; it must not expose a second iOS packaging job.
 
-Platform-specific outputs remain separate and must not duplicate the Windows/Owner Final artifact.
+Unsigned IPA output is not install-ready: distribution requires the separate Apple signing/provisioning process. Do not trigger another IPA build for the same SHA when the canonical artifact already exists and is valid.
 
 ### Candidate / trigger / smoke
 - `candidate.yml`
