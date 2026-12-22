@@ -89,7 +89,7 @@ class StorageInventoryContractTests(unittest.TestCase):
             "evidence.sqlite",
             "checkpoint.sqlite",
             "no hosted root",
-            "does not establish an owner partition",
+            "does not establish an owner/tenant partition",
         ):
             self.assertIn(item, self.inventory)
 
