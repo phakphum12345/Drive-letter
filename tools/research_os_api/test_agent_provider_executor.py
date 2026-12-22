@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from decimal import Decimal
+import hashlib
 import json
 import tempfile
 import unittest
@@ -124,7 +125,7 @@ class GovernedAgentProviderExecutorTests(unittest.TestCase):
             self.assertEqual(observed["calls"], 1)
             self.assertEqual(observed["principal_id"], "owner-1")
             self.assertEqual(observed["resolver_context"], {})
-            self.assertEqual(task["result"]["input_digest"], __import__("hashlib").sha256(
+            self.assertEqual(task["result"]["input_digest"], hashlib.sha256(
                 "Analyze this task: summarize the repository architecture".encode("utf-8")
             ).hexdigest())
             self.assertEqual(task["result"]["result_hash"], __import__("hashlib").sha256(
