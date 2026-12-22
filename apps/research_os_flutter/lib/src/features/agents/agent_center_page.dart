@@ -23,6 +23,7 @@ class _AgentCenterPageState extends State<AgentCenterPage> {
   List<Map<String, dynamic>> _agents = const [];
   List<Map<String, dynamic>> _workspaces = const [];
   List<Map<String, dynamic>> _knowledge = const [];
+  final Map<String, Map<String, dynamic>> _permissionGrants = <String, Map<String, dynamic>>{};
   final Set<String> _busy = <String>{};
   final TextEditingController _knowledgeQuery = TextEditingController();
 
@@ -45,7 +46,39 @@ class _AgentCenterPageState extends State<AgentCenterPage> {
       final payload = await widget.apiClient.getOrchestrations();
       final raw = payload['runs'];
       final runs = raw is List ? raw.whereType<Map>().map(_map).toList() : <Map<String, dynamic>>[];
-      if (mounted) setState(() { _runs = runs; _loading = false; });
+      final grants = <String, Map<String, dynamic>>{};
+      for (final run in runs) {
+        final steps = run['steps'] is List ? run['steps'] as List : const [];
+        for (final rawStep in steps.whereType<Map>()) {
+          final step = _map(rawStep);
+          final grantId = '${step['permission_grant_id'] ?? ''}'.trim();
+          if (grantId.isEmpty) continue;
+          try {
+            final grantPayload = await widget.apiClient.getOrchestrationPermissionGrant(
+              '${run['run_id'] ?? ''}',
+              grantId,
+            );
+            if (grantPayload['grant'] is Map) {
+              grants[grantId] = _map(grantPayload['grant'] as Map);
+            }
+          } on ResearchOSApiException catch (error) {
+            if (error.statusCode == 403) {
+              grants[grantId] = <String, dynamic>{'state': 'owner_only'};
+            } else if (error.statusCode != 404) {
+              rethrow;
+            }
+          }
+        }
+      }
+      if (mounted) {
+        setState(() {
+          _runs = runs;
+          _permissionGrants
+            ..clear()
+            ..addAll(grants);
+          _loading = false;
+        });
+      }
     } catch (error) {
       if (mounted) setState(() { _loading = false; _error = error.toString(); });
     }
@@ -122,6 +155,133 @@ class _AgentCenterPageState extends State<AgentCenterPage> {
     } finally {
       if (mounted) setState(() => _creating = false);
     }
+  }
+
+  Future<void> _requestStepPermission(
+    String runId,
+    String stepId,
+  ) async {
+    if (!mounted || runId.isEmpty || stepId.isEmpty || _busy.contains(runId)) return;
+    setState(() { _busy.add(runId); _error = null; });
+    try {
+      await widget.apiClient.requestOrchestrationPermissionGrant(runId, stepId);
+      await _loadRuns();
+    } catch (error) {
+      if (mounted) setState(() => _error = _describeActionError(error));
+    } finally {
+      if (mounted) setState(() => _busy.remove(runId));
+    }
+  }
+
+  Future<void> _decideStepPermission(
+    String runId,
+    String grantId,
+    Map<String, dynamic> run,
+    Map<String, dynamic> step, {
+    required bool approve,
+  }) async {
+    final accepted = await showDialog<bool>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        key: const Key('step-permission-preview'),
+        title: Text(approve ? 'Approve step permission?' : 'Deny step permission?'),
+        content: SizedBox(
+          width: 520,
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text('Run: ${run['objective'] ?? 'Untitled workflow'}'),
+              const SizedBox(height: 8),
+              Text('Step: ${step['step_id'] ?? 'step'}'),
+              Text('${step['objective'] ?? 'No objective'}'),
+              const SizedBox(height: 8),
+              Text('Attempt: ${step['attempt_count'] ?? 0} / ${step['max_attempts'] ?? 3}'),
+              const SizedBox(height: 8),
+              const Text(
+                'This decision authorizes only the immutable request for this step and attempt. '
+                'Approval does not execute the step; execution is a separate action.',
+              ),
+            ],
+          ),
+        ),
+        actions: [
+          TextButton(
+            key: const Key('step-permission-decision-cancel'),
+            onPressed: () => Navigator.pop(dialogContext, false),
+            child: const Text('Back'),
+          ),
+          FilledButton(
+            key: const Key('step-permission-decision-submit'),
+            onPressed: () => Navigator.pop(dialogContext, true),
+            child: Text(approve ? 'Approve exact step' : 'Deny exact step'),
+          ),
+        ],
+      ),
+    );
+    if (accepted != true || !mounted || _busy.contains(runId)) return;
+    setState(() { _busy.add(runId); _error = null; });
+    try {
+      await widget.apiClient.decideOrchestrationPermissionGrant(
+        runId,
+        grantId,
+        approve: approve,
+        reason: approve ? 'Owner approved exact step request' : 'Owner denied exact step request',
+      );
+      await _loadRuns();
+    } catch (error) {
+      if (mounted) setState(() => _error = _describeActionError(error));
+    } finally {
+      if (mounted) setState(() => _busy.remove(runId));
+    }
+  }
+
+  Future<void> _revokeStepPermission(String runId, String grantId) async {
+    final accepted = await showDialog<bool>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        title: const Text('Revoke unconsumed permission?'),
+        content: const Text('Only pending or approved grants can be revoked. No executor action will be started.'),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(dialogContext, false), child: const Text('Back')),
+          FilledButton(onPressed: () => Navigator.pop(dialogContext, true), child: const Text('Revoke grant')),
+        ],
+      ),
+    );
+    if (accepted != true || !mounted || _busy.contains(runId)) return;
+    setState(() { _busy.add(runId); _error = null; });
+    try {
+      await widget.apiClient.revokeOrchestrationPermissionGrant(runId, grantId, reason: 'Owner revoked exact step grant');
+      await _loadRuns();
+    } catch (error) {
+      if (mounted) setState(() => _error = _describeActionError(error));
+    } finally {
+      if (mounted) setState(() => _busy.remove(runId));
+    }
+  }
+
+  bool _hasApprovedPermission(Map<String, dynamic> run) {
+    final steps = run['steps'] is List ? run['steps'] as List : const [];
+    return steps.whereType<Map>().any((raw) {
+      final step = _map(raw);
+      final grantId = '${step['permission_grant_id'] ?? ''}';
+      return step['status'] == 'awaiting_permission' &&
+          _permissionGrants[grantId]?['state'] == 'approved';
+    });
+  }
+
+  List<Map<String, dynamic>> _permissionInboxItems() {
+    final items = <Map<String, dynamic>>[];
+    for (final run in _runs) {
+      final steps = run['steps'] is List ? run['steps'] as List : const [];
+      for (final raw in steps.whereType<Map>()) {
+        final step = _map(raw);
+        if (step['status'] == 'awaiting_permission') {
+          items.add(<String, dynamic>{'run': run, 'step': step});
+        }
+      }
+    }
+    return items;
   }
 
   Future<void> _action(String id, String action) async {
@@ -269,6 +429,7 @@ class _AgentCenterPageState extends State<AgentCenterPage> {
   @override
   Widget build(BuildContext context) {
     final approvals = _runs.where((run) => run['status'] == 'awaiting_confirmation').toList();
+    final permissionItems = _permissionInboxItems();
     final compact = MediaQuery.sizeOf(context).width < 600;
     return ListView(
       padding: EdgeInsets.fromLTRB(compact ? 12 : 24, compact ? 12 : 22, compact ? 12 : 24, compact ? 16 : 32),
@@ -401,6 +562,90 @@ class _AgentCenterPageState extends State<AgentCenterPage> {
         ),
         const SizedBox(height: 18),
         EnterpriseSection(
+          title: 'Per-step permission inbox',
+          subtitle: 'Owner approval is bound to one immutable step and attempt; approval never executes the step.',
+          child: permissionItems.isEmpty
+              ? const ListTile(
+                  leading: Icon(Icons.verified_user_outlined),
+                  title: Text('No per-step permission requests waiting'),
+                )
+              : Column(
+                  children: permissionItems.map((item) {
+                    final run = item['run'] as Map<String, dynamic>;
+                    final step = item['step'] as Map<String, dynamic>;
+                    final runId = '${run['run_id'] ?? ''}';
+                    final stepId = '${step['step_id'] ?? ''}';
+                    final grantId = '${step['permission_grant_id'] ?? ''}';
+                    final grant = grantId.isEmpty ? null : _permissionGrants[grantId];
+                    final state = grant?['state']?.toString() ?? (grantId.isEmpty ? 'not_requested' : 'unavailable');
+                    final busy = _busy.contains(runId);
+                    return Card(
+                      key: Key('step-permission-$runId-$stepId'),
+                      child: Padding(
+                        padding: const EdgeInsets.all(12),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text('${run['objective'] ?? 'Workflow'}', style: const TextStyle(fontWeight: FontWeight.bold)),
+                            const SizedBox(height: 4),
+                            Text('$stepId • ${step['objective'] ?? 'No objective'}'),
+                            Text('Agent: ${step['requested_agent'] ?? 'automatic'} • Attempt ${step['attempt_count'] ?? 0} / ${step['max_attempts'] ?? 3}'),
+                            Text('Grant: $state • ${grant?['risk_class'] ?? 'risk classification pending'}'),
+                            if (grant != null && grant['executor_id'] is String && grant['operation'] is String)
+                              Text('Executor: ${grant['executor_id']} • Operation: ${grant['operation']}'),
+                            if (grant != null && grant['request_fingerprint'] is String)
+                              SelectableText('Request fingerprint: ${grant['request_fingerprint']}'),
+                            const SizedBox(height: 8),
+                            Wrap(
+                              spacing: 8,
+                              runSpacing: 8,
+                              children: [
+                                if (grantId.isEmpty || const {'denied', 'expired', 'revoked', 'unavailable'}.contains(state))
+                                  OutlinedButton(
+                                    key: Key('permission-request-$runId-$stepId'),
+                                    onPressed: busy ? null : () => _requestStepPermission(runId, stepId),
+                                    child: const Text('Request permission'),
+                                  ),
+                                if (state == 'pending') ...[
+                                  FilledButton(
+                                    key: Key('permission-approve-$runId-$stepId'),
+                                    onPressed: busy ? null : () => _decideStepPermission(runId, grantId, run, step, approve: true),
+                                    child: const Text('Approve exact step'),
+                                  ),
+                                  OutlinedButton(
+                                    key: Key('permission-deny-$runId-$stepId'),
+                                    onPressed: busy ? null : () => _decideStepPermission(runId, grantId, run, step, approve: false),
+                                    child: const Text('Deny'),
+                                  ),
+                                  TextButton(
+                                    key: Key('permission-revoke-$runId-$stepId'),
+                                    onPressed: busy ? null : () => _revokeStepPermission(runId, grantId),
+                                    child: const Text('Revoke'),
+                                  ),
+                                ],
+                                if (state == 'approved') ...[
+                                  const Chip(label: Text('Approved • execution separate')),
+                                  TextButton(
+                                    key: Key('permission-revoke-$runId-$stepId'),
+                                    onPressed: busy ? null : () => _revokeStepPermission(runId, grantId),
+                                    child: const Text('Revoke'),
+                                  ),
+                                ],
+                                if (state == 'consumed')
+                                  const Chip(label: Text('Consumed once • no replay')),
+                                if (state == 'unavailable')
+                                  const Text('Grant state unavailable. Refresh or check backend configuration.'),
+                              ],
+                            ),
+                          ],
+                        ),
+                      ),
+                    );
+                  }).toList(),
+                ),
+        ),
+        const SizedBox(height: 18),
+        EnterpriseSection(
           title: 'Multi-Agent orchestration',
           subtitle: 'Visual dependency graph, status และ run controls',
           child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
@@ -510,6 +755,13 @@ class _AgentCenterPageState extends State<AgentCenterPage> {
               icon: const Icon(Icons.timeline),
               label: const Text('Timeline'),
             ),
+            if (status == 'awaiting_permission' && _hasApprovedPermission(run))
+              OutlinedButton.icon(
+                key: Key('execute-approved-$id'),
+                onPressed: busy ? null : () => _action(id, 'execute'),
+                icon: const Icon(Icons.play_arrow),
+                label: const Text('Execute approved step'),
+              ),
             if (status == 'planned')
               Semantics(
                 button: true,
@@ -534,7 +786,7 @@ class _AgentCenterPageState extends State<AgentCenterPage> {
                 onPressed: busy ? null : () => _action(id, 'retry'),
                 child: const Text('Retry'),
               ),
-            if (const {'planned', 'interrupted', 'blocked', 'awaiting_confirmation'}.contains(status))
+            if (const {'planned', 'interrupted', 'blocked', 'awaiting_confirmation', 'awaiting_permission'}.contains(status))
               TextButton(
                 key: Key('cancel-$id'),
                 onPressed: busy ? null : () => _action(id, 'cancel'),
