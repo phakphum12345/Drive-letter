@@ -15,6 +15,9 @@ on:
     paths:
       - "tools/mcp_engine/**"
       - "tests/test_native_mcp_engine.py"
+      - "tests/test_native_mcp_server.py"
+      - "tools/mcp_engine/protocol_contract.json"
+      - "tools/mcp_engine/test-requirements.txt"
       - ".github/workflows/native-mcp-engine-tests.yml"
 
 permissions:
