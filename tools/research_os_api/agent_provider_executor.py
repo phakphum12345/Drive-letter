@@ -14,12 +14,10 @@ from typing import Any, Callable
 try:
     from .agent_runtime import AgentExecutionDenied, RuntimeTask
     from .execution_contract import ExecutionContext, MeasuredExecution
-    from .resource_control_plane import ExecutionResult
     from .resource_control_provider import ProviderControlRequest, ProviderResourceControlAdapter
 except ImportError:  # Support the legacy flat-module execution surface.
     from agent_runtime import AgentExecutionDenied, RuntimeTask
     from execution_contract import ExecutionContext, MeasuredExecution
-    from resource_control_plane import ExecutionResult
     from resource_control_provider import ProviderControlRequest, ProviderResourceControlAdapter
 
 
@@ -78,7 +76,7 @@ class GovernedAgentProviderExecutor:
         context: dict[str, Any],
         *,
         trusted_principal_id: str | None,
-    ) -> ExecutionResult:
+    ) -> dict[str, Any]:
         principal_id = str(trusted_principal_id or "").strip()
         if not principal_id:
             raise AgentExecutionDenied("trusted_execution_principal_required")
