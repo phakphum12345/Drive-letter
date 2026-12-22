@@ -506,14 +506,6 @@ class VerifyPrChecksTests(unittest.TestCase):
         )
         self.assertEqual(result["bucket"], "pending")
 
-    @patch.object(VERIFY_PR_CHECKS, "request_json", return_value=({
-        "run_id": 456,
-        "head_sha": "abc123",
-        "name": "build",
-        "status": "completed",
-        "conclusion": "success",
-    }, {}))
-    @patch.object(VERIFY_PR_CHECKS, "paginate")
     @patch.object(VERIFY_PR_CHECKS, "request_json")
     @patch.object(VERIFY_PR_CHECKS, "paginate_array", return_value=[
         {"filename": "owner_special/research_os_friend/providers.py"},
@@ -583,6 +575,14 @@ class VerifyPrChecksTests(unittest.TestCase):
         self.assertIn("Apple scope detector passed", result[0]["reason_code"])
         self.assertEqual(request.call_count, 4)
 
+    @patch.object(VERIFY_PR_CHECKS, "request_json", return_value=({
+        "run_id": 456,
+        "head_sha": "abc123",
+        "name": "build",
+        "status": "completed",
+        "conclusion": "success",
+    }, {}))
+    @patch.object(VERIFY_PR_CHECKS, "paginate")
     def test_fetch_external_checks_integrates_exact_job_reconciliation(self, paginate, _request):
         check_run = {
             "name": "build",
