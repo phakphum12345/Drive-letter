@@ -18,6 +18,15 @@ from pathlib import Path
 from typing import Any
 
 MAX_FILE_BYTES = 2 * 1024 * 1024
+# Capture filesystem capabilities once at import time. Tests and wrappers may
+# instrument os.open, but that must not silently change the selected security
+# strategy after the platform capability check has been established.
+_SUPPORTS_OPENAT = (
+    os.name == "posix"
+    and bool(getattr(os, "O_NOFOLLOW", 0))
+    and hasattr(os, "O_DIRECTORY")
+    and os.open in getattr(os, "supports_dir_fd", set())
+)
 
 
 class EngineError(ValueError):
@@ -54,13 +63,7 @@ def _rooted_file(root: str | Path, relative_path: str):
     binary = getattr(os, "O_BINARY", 0)
     descriptor = None
 
-    supports_openat = (
-        os.name == "posix"
-        and bool(nofollow)
-        and hasattr(os, "O_DIRECTORY")
-        and os.open in getattr(os, "supports_dir_fd", set())
-    )
-    if supports_openat:
+    if _SUPPORTS_OPENAT:
         root_fd = os.open(base, os.O_RDONLY | os.O_DIRECTORY)
         current_dir_fd = root_fd
         try:
