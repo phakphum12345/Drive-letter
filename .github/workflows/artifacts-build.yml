@@ -20,11 +20,6 @@ on:
         required: false
         default: true
         type: boolean
-      build_ios:
-        description: Build unsigned iOS IPA (temporarily disabled by default)
-        required: false
-        default: false
-        type: boolean
       build_website:
         description: Build website bundle
         required: false
@@ -253,58 +248,3 @@ jobs:
           if-no-files-found: error
           retention-days: 30
 
-  ios:
-    if: ${{ inputs.build_ios == true }}
-    runs-on: macos-latest
-    timeout-minutes: 45
-    env:
-      TARGET_SHA: ${{ inputs.target_sha || github.sha }}
-      DEPLOYMENT_MODE: ${{ inputs.deployment_mode || 'local' }}
-      API_BASE_URL: ${{ inputs.deployment_mode == 'render' && 'https://research-os-api-phakphoum-v0wf.onrender.com' || 'http://127.0.0.1:8787' }}
-    steps:
-      - name: Checkout exact revision
-        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
-        with:
-          ref: ${{ env.TARGET_SHA }}
-      - name: Set up Flutter
-        uses: ./.github/actions/flutter-setup # vendored composite; nested actions pinned
-        with:
-          flutter-version: "3.50.1"
-          channel: stable
-          cache: true
-      - name: Build unsigned iOS app
-        working-directory: apps/research_os_flutter
-        run: |
-          flutter create --platforms=ios --project-name=research_os_flutter .
-          flutter pub get
-          flutter test test/widget_test.dart
-          flutter build ios --release --no-codesign --dart-define=RESEARCH_OS_API_BASE_URL="$API_BASE_URL"
-          test -d build/ios/iphoneos/Runner.app
-      - name: Package unsigned IPA
-        working-directory: apps/research_os_flutter
-        run: |
-          rm -rf Payload artifacts-ios
-          mkdir -p Payload artifacts-ios
-          cp -R build/ios/iphoneos/Runner.app Payload/Runner.app
-          /usr/bin/zip -qry "artifacts-ios/research-os-unsigned-${TARGET_SHA}.ipa" Payload
-          python - <<'PY'
-          import json, os
-          from pathlib import Path
-          manifest = {
-              "artifact": "research-os-ios-unsigned",
-              "target_sha": os.environ["TARGET_SHA"],
-              "deployment_mode": os.environ["DEPLOYMENT_MODE"],
-              "api_base_default": os.environ["API_BASE_URL"],
-          }
-          Path("artifacts-ios/deployment-manifest.json").write_text(
-              json.dumps(manifest, indent=2), encoding="utf-8"
-          )
-          PY
-          shasum -a 256 artifacts-ios/research-os-unsigned-${TARGET_SHA}.ipa artifacts-ios/deployment-manifest.json > artifacts-ios/SHA256SUMS.txt
-      - name: Upload unsigned IPA
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
-        with:
-          name: research-os-ios-unsigned-${{ env.TARGET_SHA }}
-          path: apps/research_os_flutter/artifacts-ios/**
-          if-no-files-found: error
-          retention-days: 30
