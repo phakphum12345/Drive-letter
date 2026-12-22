@@ -116,6 +116,7 @@ jobs:
           python -m unittest tools.test_external_validation -v
           python -m unittest tools.test_validate_generate_orchestrator -v
           python -m unittest tools.test_recon_concurrency -v
+          python -m unittest tools.test_ios_ipa_workflow_concurrency -v
 
       - name: Record Flutter validation scope
         shell: bash
