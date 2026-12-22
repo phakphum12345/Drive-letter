@@ -136,36 +136,55 @@ class DurableTaskQueue:
         lease_seconds = self.default_lease_seconds if lease_seconds is None else lease_seconds
         if lease_seconds < 1:
             raise ValueError("lease_seconds must be at least 1")
-        now = datetime.now(timezone.utc)
-        now_iso = now.isoformat()
-        new_until = (now + timedelta(seconds=lease_seconds)).isoformat()
         with self._connect() as db:
+            # Serialize lease validation and renewal with reclaim/claim writers.
+            # The expiry predicate is repeated in the UPDATE as the final fence.
+            db.execute("BEGIN IMMEDIATE")
+            now = datetime.now(timezone.utc)
+            now_iso = now.isoformat()
+            new_until = (now + timedelta(seconds=lease_seconds)).isoformat()
             row = db.execute(
-                "SELECT task_id,research_id,payload,attempts,lease_until FROM research_queue "
-                "WHERE task_id=? AND status='running' AND lease_id=?",
-                (task_id, lease_id),
+                "SELECT task_id,research_id,payload,attempts FROM research_queue "
+                "WHERE task_id=? AND status='running' AND lease_id=? AND lease_until>?",
+                (task_id, lease_id, now_iso),
             ).fetchone()
-            if row is None or row[4] is None or row[4] <= now_iso:
+            if row is None:
                 raise LeaseOwnershipError("task is not owned by the supplied active lease")
-            db.execute(
-                "UPDATE research_queue SET lease_until=?, updated_at=? WHERE task_id=? AND lease_id=?",
-                (new_until, now_iso, task_id, lease_id),
+            cursor = db.execute(
+                "UPDATE research_queue SET lease_until=?, updated_at=? "
+                "WHERE task_id=? AND status='running' AND lease_id=? AND lease_until>?",
+                (new_until, now_iso, task_id, lease_id, now_iso),
             )
+            if cursor.rowcount != 1:
+                raise LeaseOwnershipError("task ownership changed before lease renewal")
         return QueueTask(row[0], row[1], json.loads(row[2]), row[3], lease_id, new_until)
 
     def ack(self, task_id: str, lease_id: str) -> None:
         self._set_status(task_id, "completed", lease_id)
 
     def retry(self, task_id: str, lease_id: str, *, delay_seconds: int = 0) -> None:
-        now = datetime.now(timezone.utc)
-        self._assert_lease(task_id, lease_id, now)
-        available_at = (now + timedelta(seconds=max(0, delay_seconds))).isoformat()
         with self._connect() as db:
-            db.execute(
-                "UPDATE research_queue SET status='queued', attempts=attempts+1, available_at=?, updated_at=?, lease_id=NULL, lease_until=NULL, worker_id=NULL WHERE task_id=? AND lease_id=?",
-                (available_at, now.isoformat(), task_id, lease_id),
+            # BEGIN IMMEDIATE prevents lease reclaim/claim from interleaving
+            # between the ownership check and the state/outbox transition.
+            db.execute("BEGIN IMMEDIATE")
+            now = datetime.now(timezone.utc)
+            now_iso = now.isoformat()
+            available_at = (now + timedelta(seconds=max(0, delay_seconds))).isoformat()
+            cursor = db.execute(
+                "UPDATE research_queue SET status='queued', attempts=attempts+1, "
+                "available_at=?, updated_at=?, lease_id=NULL, lease_until=NULL, worker_id=NULL "
+                "WHERE task_id=? AND status='running' AND lease_id=? AND lease_until>?",
+                (available_at, now_iso, task_id, lease_id, now_iso),
             )
-            self._append_outbox(db, "task.retry_scheduled", task_id, now.isoformat(), {"delay_seconds": max(0, delay_seconds)})
+            if cursor.rowcount != 1:
+                raise LeaseOwnershipError("task is not owned by the supplied active lease")
+            self._append_outbox(
+                db,
+                "task.retry_scheduled",
+                task_id,
+                now_iso,
+                {"delay_seconds": max(0, delay_seconds)},
+            )
 
     def fail(self, task_id: str, lease_id: str) -> None:
         self._set_status(task_id, "failed", lease_id)
@@ -189,17 +208,20 @@ class DurableTaskQueue:
             raise LeaseOwnershipError("task is not owned by the supplied active lease")
 
     def _set_status(self, task_id: str, status: str, lease_id: str) -> None:
-        now = datetime.now(timezone.utc)
-        self._assert_lease(task_id, lease_id, now)
         with self._connect() as db:
+            # The status transition and its outbox event are one fenced
+            # transaction; stale/expired leases cannot commit after a reclaim.
+            db.execute("BEGIN IMMEDIATE")
+            now_iso = datetime.now(timezone.utc).isoformat()
             cursor = db.execute(
-                "UPDATE research_queue SET status=?, updated_at=?, lease_id=NULL, lease_until=NULL, worker_id=NULL WHERE task_id=? AND lease_id=?",
-                (status, now.isoformat(), task_id, lease_id),
+                "UPDATE research_queue SET status=?, updated_at=?, lease_id=NULL, lease_until=NULL, worker_id=NULL "
+                "WHERE task_id=? AND status='running' AND lease_id=? AND lease_until>?",
+                (status, now_iso, task_id, lease_id, now_iso),
             )
             if cursor.rowcount != 1:
-                raise LeaseOwnershipError("task ownership changed before status update")
+                raise LeaseOwnershipError("task is not owned by the supplied active lease")
             event_type = "task.succeeded" if status == "completed" else "task.failed"
-            self._append_outbox(db, event_type, task_id, now.isoformat(), {})
+            self._append_outbox(db, event_type, task_id, now_iso, {})
 
     def outbox_events(self, *, include_published: bool = False) -> list[QueueOutboxEvent]:
         query = "SELECT event_id,event_type,task_id,occurred_at,payload FROM queue_outbox"
