@@ -1,4 +1,5 @@
 """Contract tests for the DCP-owned MCP engine core."""
+import os
 import tempfile
 import unittest
 from pathlib import Path
@@ -17,8 +18,8 @@ class NativeEngineTests(unittest.TestCase):
         self.dst = self.base / "dst"
         self.src.mkdir()
         self.dst.mkdir()
-        (self.src / "hello.txt").write_text("alpha\nbeta\n", encoding="utf-8")
-        (self.dst / "hello.txt").write_text("alpha\ngamma\n", encoding="utf-8")
+        (self.src / "hello.txt").write_text("alpha\\nbeta\\n", encoding="utf-8")
+        (self.dst / "hello.txt").write_text("alpha\\ngamma\\n", encoding="utf-8")
 
     def tearDown(self):
         self.tmp.cleanup()
@@ -44,6 +45,50 @@ class NativeEngineTests(unittest.TestCase):
         with self.assertRaises(EngineError):
             inspect_file(self.src, str(self.src / "hello.txt"))
 
+    @unittest.skipUnless(hasattr(os, "O_NOFOLLOW"), "symlink tests require no-follow filesystem support")
+    def test_inspect_rejects_file_symlinks_even_when_target_is_inside_root(self):
+        link = self.src / "linked.txt"
+        link.symlink_to(self.src / "hello.txt")
+        with self.assertRaises(EngineError):
+            inspect_file(self.src, "linked.txt")
+
+    @unittest.skipUnless(hasattr(os, "O_NOFOLLOW"), "symlink tests require no-follow filesystem support")
+    def test_inspect_rejects_symlinked_parent_directories(self):
+        link = self.src / "linked-directory"
+        link.symlink_to(self.dst, target_is_directory=True)
+        with self.assertRaises(EngineError):
+            inspect_file(self.src, "linked-directory/hello.txt")
+
+    @unittest.skipUnless(os.name == "posix" and hasattr(os, "O_NOFOLLOW"), "race test requires POSIX openat semantics")
+    def test_openat_rejects_symlink_swapped_at_open_time(self):
+        outside = self.base / "outside.txt"
+        outside.write_text("must not be read", encoding="utf-8")
+        source = self.src / "hello.txt"
+        parked = self.src / "hello.parked"
+        original_open = os.open
+        swapped = False
+
+        def swap_before_final_open(path, flags, *args, **kwargs):
+            nonlocal swapped
+            if path == "hello.txt" and kwargs.get("dir_fd") is not None and not swapped:
+                swapped = True
+                source.rename(parked)
+                source.symlink_to(outside)
+                try:
+                    return original_open(path, flags, *args, **kwargs)
+                finally:
+                    source.unlink()
+                    parked.rename(source)
+            return original_open(path, flags, *args, **kwargs)
+
+        with patch("tools.mcp_engine.engine.os.open", side_effect=swap_before_final_open):
+            with self.assertRaises(EngineError):
+                inspect_file(self.src, "hello.txt")
+
+        self.assertTrue(swapped)
+        self.assertEqual(outside.read_text(encoding="utf-8"), "must not be read")
+        self.assertEqual(source.read_text(encoding="utf-8"), "alpha\\nbeta\\n")
+
     def test_copy_preview_never_writes(self):
         result = copy_preview(self.src, "hello.txt", self.dst, "copy.txt")
         self.assertFalse(result["writes_performed"])
@@ -54,7 +99,7 @@ class NativeEngineTests(unittest.TestCase):
         self.assertEqual(result["status"], "PASS")
         self.assertTrue(result["writes_performed"])
         self.assertEqual(result["source_sha256"], result["destination_sha256"])
-        self.assertEqual((self.dst / "copy.txt").read_text(encoding="utf-8"), "alpha\nbeta\n")
+        self.assertEqual((self.dst / "copy.txt").read_text(encoding="utf-8"), "alpha\\nbeta\\n")
 
     def test_existing_destination_is_never_overwritten(self):
         before = (self.dst / "hello.txt").read_bytes()
@@ -85,8 +130,8 @@ class NativeEngineTests(unittest.TestCase):
             copy_preview(self.src, "hello.txt", self.dst, "../escape.txt")
 
     def test_binary_diff_returns_metadata_not_garbled_text(self):
-        (self.src / "blob.bin").write_bytes(b"\x00\xff")
-        (self.dst / "blob.bin").write_bytes(b"\x00\xfe")
+        (self.src / "blob.bin").write_bytes(b"\\x00\\xff")
+        (self.dst / "blob.bin").write_bytes(b"\\x00\\xfe")
         result = diff_files(self.src, "blob.bin", self.dst, "blob.bin")
         self.assertEqual(result["diff_type"], "binary")
         self.assertIsNone(result["diff"])
