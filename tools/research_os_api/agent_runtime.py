@@ -135,7 +135,7 @@ class AgentTaskQueue:
         router: AgentRouter | None = None,
         event_bus: AgentEventBus | None = None,
         context_store: SharedContextStore | None = None,
-        executor: Callable[[RuntimeTask, dict[str, Any]], dict[str, Any]] | None = None,
+        executor: Any | None = None,
     ) -> None:
         self.router = router or ROUTER
         self.events = event_bus or AgentEventBus()
@@ -743,6 +743,8 @@ class AgentTaskQueue:
             else:
                 acknowledged = False
                 reason = "execution_already_started_or_terminal"
+            if acknowledged:
+                self._trusted_execution_principals.pop(task_id, None)
             payload = self._task_payload(task)
         self._publish(
             task,
