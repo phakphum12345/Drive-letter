@@ -205,6 +205,7 @@ class AgentServerTests(unittest.TestCase):
                         created["run_id"],
                         orchestrator.get(created["run_id"], owner_id="configured-owner")["run_id"],
                     )
+                    self.assertIsNotNone(orchestrator.permission_store)
                     self.assertTrue((Path(directory) / "cloud_local.sqlite3").exists())
                 finally:
                     orchestrator.close()
@@ -244,6 +245,181 @@ class AgentServerTests(unittest.TestCase):
         self.assertEqual(status, 403)
         self.assertEqual(denied["error"], "owner_authorization_required")
         self.session = original
+
+    def test_database_orchestration_requires_owner_approved_per_step_grant(self) -> None:
+        from cloud_local_store import CloudLocalStore
+        from orchestration_durable_store import DurableOrchestrationStore
+        from orchestration_permission_store import OrchestrationPermissionStore
+
+        db = CloudLocalStore(sqlite_path=Path(self.temp_dir.name) / "permission-api.sqlite3")
+        durable = DurableOrchestrationStore(db)
+        permissions = OrchestrationPermissionStore(db)
+        orchestrator = AgentOrchestrator(
+            runtime=AgentTaskQueue(
+                context_store=SharedContextStore(self.temp_dir.name),
+                executor=_test_executor,
+            ),
+            durable_store=durable,
+            permission_store=permissions,
+        )
+        previous = agent_server.ORCHESTRATOR
+        agent_server.ORCHESTRATOR = orchestrator
+        try:
+            status, created = self.request(
+                "/v1/agents/orchestrations",
+                method="POST",
+                body={
+                    "objective": "owner approved action",
+                    "steps": [{"step_id": "write", "objective": "write one record"}],
+                },
+            )
+            self.assertEqual(201, status)
+            run_id = created["run"]["run_id"]
+
+            status, waiting = self.request(
+                f"/v1/agents/orchestrations/{run_id}/execute",
+                method="POST",
+                body={"confirmed": True},
+            )
+            self.assertEqual(200, status)
+            self.assertEqual("awaiting_permission", waiting["run"]["status"])
+            self.assertNotIn("permission_session_id", waiting["run"]["steps"][0])
+            self.assertEqual(0, len(orchestrator.runtime._tasks))
+
+            status, requested = self.request(
+                f"/v1/agents/orchestrations/{run_id}/steps/write/permission-grant",
+                method="POST",
+                body={
+                    "owner_id": "forged-owner",
+                    "session_id": "forged-session",
+                    "risk_class": "read_only",
+                    "principal_id": "forged-principal",
+                },
+            )
+            self.assertEqual(201, status)
+            grant_id = requested["grant"]["grant_id"]
+            self.assertEqual("pending", requested["grant"]["state"])
+            self.assertEqual("agent-test-user", requested["grant"]["owner_id"])
+            self.assertEqual("agent-test-user", requested["grant"]["principal_id"])
+            self.assertTrue(requested["grant"]["session_bound"])
+            self.assertNotIn("session_id", requested["grant"])
+            self.assertNotIn("dispatch_idempotency_key", requested["grant"])
+            self.assertNotIn("fencing_token", requested["grant"])
+
+            status, inspected = self.request(
+                f"/v1/agents/orchestrations/{run_id}/permission-grants/{grant_id}",
+            )
+            self.assertEqual(200, status)
+            self.assertEqual("pending", inspected["grant"]["state"])
+            self.assertNotIn("session_id", inspected["grant"])
+
+            original_session = self.session
+            self.session = self.other_session
+            status, cross_owner = self.request(
+                f"/v1/agents/orchestrations/{run_id}/permission-grants/{grant_id}",
+            )
+            self.assertEqual(404, status)
+            self.session = original_session
+
+            status, approved = self.request(
+                f"/v1/agents/orchestrations/{run_id}/permission-grants/{grant_id}/approve",
+                method="POST",
+                body={"reason": "explicit owner approval"},
+            )
+            self.assertEqual(200, status)
+            self.assertEqual("approved", approved["grant"]["state"])
+
+            status, completed = self.request(
+                f"/v1/agents/orchestrations/{run_id}/execute",
+                method="POST",
+                body={"confirmed": False},
+            )
+            self.assertEqual(200, status)
+            self.assertEqual("completed", completed["run"]["status"], repr(completed["run"]))
+            self.assertEqual(1, len(orchestrator.runtime._tasks))
+            audit = permissions.list_audit(owner_id="agent-test-user", grant_id=grant_id)
+            self.assertEqual(
+                ["grant.requested", "grant.approved", "grant.consumed"],
+                [item["event_type"] for item in audit],
+            )
+        finally:
+            agent_server.ORCHESTRATOR = previous
+            orchestrator.close()
+
+    def test_changed_owner_session_revokes_grant_before_executor_dispatch(self) -> None:
+        from tools.research_os_api.agent_orchestrator import AgentOrchestrator
+        from tools.research_os_api.agent_runtime import AgentTaskQueue
+        from tools.research_os_api.orchestration_durable_store import DurableOrchestrationStore
+        from tools.research_os_api.orchestration_permission_store import OrchestrationPermissionStore
+        from tools.research_os_api.cloud_local_store import CloudLocalStore
+
+        db = CloudLocalStore(sqlite_path=Path(self.temp_dir.name) / "changed-session.sqlite3")
+        durable = DurableOrchestrationStore(db)
+        permissions = OrchestrationPermissionStore(durable.store)
+        orchestrator = AgentOrchestrator(
+            runtime=AgentTaskQueue(
+                context_store=SharedContextStore(self.temp_dir.name),
+                executor=_test_executor,
+            ),
+            durable_store=durable,
+            permission_store=permissions,
+        )
+        previous = agent_server.ORCHESTRATOR
+        agent_server.ORCHESTRATOR = orchestrator
+        try:
+            status, created = self.request(
+                "/v1/agents/orchestrations",
+                method="POST",
+                body={
+                    "objective": "session-bound operation",
+                    "steps": [{"step_id": "write", "objective": "write one record"}],
+                },
+            )
+            self.assertEqual(201, status)
+            run_id = created["run"]["run_id"]
+            status, waiting = self.request(
+                f"/v1/agents/orchestrations/{run_id}/execute",
+                method="POST",
+                body={},
+            )
+            self.assertEqual(200, status)
+            self.assertEqual("awaiting_permission", waiting["run"]["status"])
+            status, requested = self.request(
+                f"/v1/agents/orchestrations/{run_id}/steps/write/permission-grant",
+                method="POST",
+                body={},
+            )
+            self.assertEqual(201, status)
+            grant_id = requested["grant"]["grant_id"]
+            status, approved = self.request(
+                f"/v1/agents/orchestrations/{run_id}/permission-grants/{grant_id}/approve",
+                method="POST",
+                body={},
+            )
+            self.assertEqual(200, status)
+            self.assertEqual("approved", approved["grant"]["state"])
+
+            changed_session = issue_session({
+                "sub": "agent-test-user",
+                "email": "agent-test@example.test",
+                "role": "owner",
+            })
+            status, blocked = self.request(
+                f"/v1/agents/orchestrations/{run_id}/execute",
+                method="POST",
+                body={},
+                session=changed_session,
+            )
+            self.assertEqual(200, status)
+            self.assertEqual("awaiting_permission", blocked["run"]["status"])
+            self.assertIn("different session", blocked["run"]["steps"][0]["error"])
+            self.assertEqual("revoked", permissions.get_grant(
+                owner_id="agent-test-user", grant_id=grant_id
+            )["state"])
+            self.assertEqual(0, len(orchestrator.runtime._tasks))
+        finally:
+            agent_server.ORCHESTRATOR = previous
+            orchestrator.close()
 
     def test_create_get_list_and_execute(self) -> None:
         status, created = self.request(

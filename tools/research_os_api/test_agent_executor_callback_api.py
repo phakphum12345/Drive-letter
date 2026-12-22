@@ -46,7 +46,7 @@ class AgentExecutorCallbackApiTests(unittest.TestCase):
             self.claim, self.key, expected_status="prepared", status="dispatching",
         )
         self.fingerprint = intent["request_fingerprint"]
-        agent_server.ORCHESTRATOR = AgentOrchestrator(durable_store=self.store)
+        agent_server.ORCHESTRATOR = AgentOrchestrator(durable_store=self.store, require_permission_grants=False)
         self.server = ThreadingHTTPServer(("127.0.0.1", 0), agent_server.AgentResearchOSHandler)
         self.thread = threading.Thread(target=self.server.serve_forever, daemon=True)
         self.thread.start()

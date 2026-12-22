@@ -158,7 +158,7 @@ class DurableDispatchIntentTests(unittest.TestCase):
         from agent_orchestrator import AgentOrchestrator
 
         runtime = CountingRuntime()
-        orchestrator = AgentOrchestrator(runtime=runtime, durable_store=self.durable)
+        orchestrator = AgentOrchestrator(runtime=runtime, durable_store=self.durable, require_permission_grants=False)
         created = orchestrator.create_run(
             "dispatch once",
             [{"step_id": "step-a", "objective": "perform one operation"}],
@@ -207,6 +207,7 @@ class DurableDispatchIntentTests(unittest.TestCase):
         orchestrator = AgentOrchestrator(
             runtime=ConfirmingRuntime(),
             durable_store=self.durable,
+            require_permission_grants=False,
             storage_path=Path(self.temp.name) / "confirmation-orchestrations.json",
         )
         created = orchestrator.create_run(
@@ -256,6 +257,7 @@ class DurableDispatchIntentTests(unittest.TestCase):
         orchestrator = AgentOrchestrator(
             runtime=TimeoutRuntime(),
             durable_store=self.durable,
+            require_permission_grants=False,
             storage_path=Path(self.temp.name) / "confirmation-timeout-orchestrations.json",
         )
         created = orchestrator.create_run(
@@ -302,6 +304,7 @@ class DurableDispatchIntentTests(unittest.TestCase):
         orchestrator = AgentOrchestrator(
             runtime=AmbiguousRuntime(),
             durable_store=self.durable,
+            require_permission_grants=False,
             storage_path=Path(self.temp.name) / "callback-orchestrations.json",
         )
         created = orchestrator.create_run(

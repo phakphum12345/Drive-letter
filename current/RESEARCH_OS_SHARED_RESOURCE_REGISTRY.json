@@ -1,6 +1,6 @@
 {
   "schema": "research-os.shared-resource-registry.v1",
-  "source_revision": "a3069a81c3fec6638afe340082730325538b62e0",
+  "source_revision": "301d2d8cc6bd0f4d4771ca7addd194ea5d823851",
   "status": "proposed_inventory_not_runtime_acceptance",
   "decision_status": "proposed_pending_architecture_review",
   "principles": [
@@ -66,7 +66,7 @@
         "owner_special/research_os_friend/policy.py",
         "owner_special/research_os_friend/capabilities.py"
       ],
-      "maturity": "partial_wp04_pr141_draft",
+      "maturity": "partial_wp04_pr172_draft_ui_pr174_stacked",
       "shared_across": [
         "API",
         "Control Center",
@@ -83,20 +83,20 @@
         "independent feature-specific permission stores"
       ],
       "gaps": [
-        "PR #141 exact-head CI and PostgreSQL concurrency/revocation",
-        "pending-grant Flutter UI and independent authorization review"
+        "PR #172 exact-head CI and PostgreSQL concurrency/revocation",
+        "stacked Flutter/web owner UI PR #174 exact-head validation"
       ]
     },
     {
       "id": "durable_orchestration",
       "name": "Run lifecycle, claims, fencing, dispatch intents and callback inbox",
-      "authority": "Existing AgentOrchestrator and DurableOrchestrationStore; WP-01/WP-02 merged, WP-03 PR #140 and WP-04 PR #141 remain under review.",
+      "authority": "Existing AgentOrchestrator and DurableOrchestrationStore; WP-01/WP-02/WP-03 merged (WP-03 PR #171, merge 301d2d8); WP-04 is refreshed in PR #172.",
       "source_of_truth_paths": [
         "tools/research_os_api/agent_orchestrator.py",
         "tools/research_os_api/orchestration_durable_store.py",
         "tools/research_os_api/"
       ],
-      "maturity": "partial_wp03_pr140_draft_wp04_pr141_draft",
+      "maturity": "partial_wp03_merged_wp04_pr172_draft",
       "shared_across": [
         "API",
         "Cloud worker",
@@ -113,8 +113,8 @@
         "blind replay after ambiguous executor outcome"
       ],
       "gaps": [
-        "WP-03 callback/dispatch lifecycle exact-head CI",
-        "WP-04 grants and adversarial PostgreSQL tests",
+        "WP-04 exact-head API, owner-isolation and PostgreSQL concurrency gates",
+        "stacked Flutter/web permission UI PR #174",
         "deployed worker and lease recovery"
       ]
     },
