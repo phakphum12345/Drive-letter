@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import argparse
 import difflib
+import errno
 import hashlib
 import json
 import os
@@ -64,20 +65,27 @@ def _rooted_file(root: str | Path, relative_path: str):
         root_fd = os.open(base, os.O_RDONLY | os.O_DIRECTORY)
         current_dir_fd = root_fd
         try:
-            for part in parts[:-1]:
-                next_dir_fd = os.open(
-                    part,
-                    os.O_RDONLY | os.O_DIRECTORY | nofollow,
+            try:
+                for part in parts[:-1]:
+                    next_dir_fd = os.open(
+                        part,
+                        os.O_RDONLY | os.O_DIRECTORY | nofollow,
+                        dir_fd=current_dir_fd,
+                    )
+                    if current_dir_fd != root_fd:
+                        os.close(current_dir_fd)
+                    current_dir_fd = next_dir_fd
+                descriptor = os.open(
+                    parts[-1],
+                    os.O_RDONLY | nofollow | nonblock,
                     dir_fd=current_dir_fd,
                 )
-                if current_dir_fd != root_fd:
-                    os.close(current_dir_fd)
-                current_dir_fd = next_dir_fd
-            descriptor = os.open(
-                parts[-1],
-                os.O_RDONLY | nofollow | nonblock,
-                dir_fd=current_dir_fd,
-            )
+            except OSError as exc:
+                if exc.errno in (errno.ELOOP, errno.ENOTDIR):
+                    raise EngineError(
+                        "Path contains a symbolic link or non-directory component."
+                    ) from None
+                raise
         finally:
             if current_dir_fd != root_fd:
                 os.close(current_dir_fd)
