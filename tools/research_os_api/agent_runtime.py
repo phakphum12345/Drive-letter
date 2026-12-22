@@ -14,7 +14,7 @@ from datetime import date, datetime
 from enum import Enum
 from pathlib import Path
 from decimal import Decimal, InvalidOperation
-from typing import Any, Callable
+from typing import Any
 
 from agent_platform import ROUTER, AgentRouter
 from v2_completion_crew import register_completion_crew
