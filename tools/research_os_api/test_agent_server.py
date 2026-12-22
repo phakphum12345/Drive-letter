@@ -351,8 +351,10 @@ class AgentServerTests(unittest.TestCase):
         from tools.research_os_api.agent_runtime import AgentTaskQueue
         from tools.research_os_api.orchestration_durable_store import DurableOrchestrationStore
         from tools.research_os_api.orchestration_permission_store import OrchestrationPermissionStore
+        from tools.research_os_api.cloud_local_store import CloudLocalStore
 
-        durable = DurableOrchestrationStore(self.temp_dir.name)
+        db = CloudLocalStore(sqlite_path=Path(self.temp_dir.name) / "changed-session.sqlite3")
+        durable = DurableOrchestrationStore(db)
         permissions = OrchestrationPermissionStore(durable.store)
         orchestrator = AgentOrchestrator(
             runtime=AgentTaskQueue(
