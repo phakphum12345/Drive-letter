@@ -79,24 +79,22 @@ def inspect_all() -> dict[str, object]:
 
 def main() -> int:
     report = inspect_all()
-    print(json.dumps(report, ensure_ascii=False, indent=2))
     active = str(report["active"]).strip().lower()
     active_status = next(
         (item for item in report["providers"] if item["provider"] == active),
         None,
     )
+    # Configuration readiness is not a live health check. Keep that distinction
+    # explicit so configured credentials/endpoints are never reported as a
+    # successful provider connection or inference.
+    report["active_provider_connected"] = None
+    report["active_provider_health"] = "not_checked"
+    report["active_provider_ready"] = bool(active_status and active_status["ready"])
     if active_status is None:
-        print(json.dumps({
-            "active": active,
-            "ready": False,
-            "configured": False,
-            "connected": False,
-            "error": "unsupported_active_provider",
-            "safe": True,
-        }, ensure_ascii=False, indent=2))
+        report["error"] = "unsupported_active_provider"
+        print(json.dumps(report, ensure_ascii=False, indent=2))
         return 2
-    # Readiness is configuration-only. A successful live connection/inference
-    # is reported separately by provider_smoke.py.
+    print(json.dumps(report, ensure_ascii=False, indent=2))
     return 0 if active_status["ready"] else 1
 
 
