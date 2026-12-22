@@ -324,7 +324,7 @@ void main() {
     await tester.tap(find.byKey(const Key('permission-request-run-permission-123-write-record')));
     await tester.pumpAndSettle();
     expect(api.permissionRequested, isTrue);
-    expect(find.text('pending'), findsOneWidget);
+    expect(find.textContaining('Grant: pending'), findsOneWidget);
     expect(find.byKey(const Key('permission-approve-run-permission-123-write-record')), findsOneWidget);
 
     await tester.tap(find.byKey(const Key('permission-approve-run-permission-123-write-record')));
