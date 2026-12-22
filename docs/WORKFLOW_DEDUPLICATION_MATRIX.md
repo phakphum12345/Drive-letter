@@ -19,7 +19,7 @@ This matrix classifies workflows by release responsibility. A workflow is not re
 | Research OS API/application checks | `research-os-gate.yml`, `research-os-completion-validation.yml`, `research-os-chat-shell-check.yml`, `research-os-full-chat-ai-check.yml` | API, completion, chat shell and AI behavior | push/PR/manual | consolidate overlapping API/chat checks after coverage comparison |
 | Evidence and quality | `research-os-evidence-lineage.yml`, `research-os-performance-gate.yml`, `file-audit-v6x6.yml` | lineage, performance and repository audit | push/workflow-run/manual | retain distinct evidence domains |
 | Windows artifacts | `research-os-windows-artifact.yml`, `research-os-v3-windows-download.yml`, `research-os-windows-source-bundle.yml`, `research-os-build-ready-source.yml` | binary, download, source bundle and build-ready archives | push/manual | retain artifact-specific outputs; avoid duplicate build steps where possible |
-| iOS artifacts | `research-os-ios-ipa.yml`, `owner-special-ios-ipa.yml` | Research OS and Owner Special iOS packages | push/PR/manual | retain; separate products |
+| iOS artifacts | `research-os-ios-ipa.yml` | One canonical SHA-bound unsigned Research OS IPA per source SHA; `owner-special-ios-ipa.yml` is a repository-layout/reconciliation guard only and does not package an IPA. `artifacts-build.yml` does not build iOS. | push/PR; exact SHA | retain the single canonical builder; guard workflow validates layout only |
 | Owner Special | `owner-special-friend.yml`, `generated-owner-evidence.yml` | Friend desktop/service and evidence | push/PR/manual | retain specialized product boundary |
 | Branding/assets | `research-os-branding-gate.yml`, `gui-asset-validation.yml` | branding and GUI asset checks | push/PR/manual | compare shared asset checks before consolidation |
 | GUI/UX validation | `gui-ux-validation.yml` | Flutter dependencies, analyze and complete widget test suite without installer build | PR to `main`/manual | retain as pre-release UI gate |
@@ -30,14 +30,14 @@ This matrix classifies workflows by release responsibility. A workflow is not re
 
 1. Build one shared Python/API test action reused by `research-os-final-gate.yml`, `candidate.yml`, and V3 gates.
 2. Compare `research-os-gate.yml`, completion validation, chat shell and full chat/AI paths; retain only checks that protect distinct contracts.
-3. Compare artifact packaging steps while preserving separate binary/source/iOS outputs.
+3. Keep exactly one canonical iOS IPA packaging path (`research-os-ios-ipa.yml`); other workflows may validate iOS layout/contracts but must not package a duplicate IPA.
 4. Make the final gate consume or link specialized evidence rather than rerunning identical checks.
 
 ## Do not retire yet
 
 - `candidate.yml`: it proves immutable candidate identity and Windows installer/runtime behavior.
 - `v3.4` and `v3.5` workflows: their DLQ, worker, recovery and performance contracts are distinct.
-- Owner Special and iOS workflows: they validate different products/platforms.
+- `owner-special-ios-ipa.yml` is a guard-only workflow, not a second iOS product builder; `research-os-ios-ipa.yml` is the sole IPA builder.
 - `file-audit-v6x6.yml` and integrity workflows: governance/security coverage is not interchangeable with functional tests.
 
 ## Release decision
