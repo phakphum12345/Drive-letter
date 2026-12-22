@@ -128,7 +128,7 @@ class GovernedAgentProviderExecutorTests(unittest.TestCase):
             self.assertEqual(task["result"]["input_digest"], hashlib.sha256(
                 "Analyze this task: summarize the repository architecture".encode("utf-8")
             ).hexdigest())
-            self.assertEqual(task["result"]["result_hash"], __import__("hashlib").sha256(
+            self.assertEqual(task["result"]["result_hash"], hashlib.sha256(
                 "governed test inference".encode("utf-8")
             ).hexdigest())
             self.assertEqual(
