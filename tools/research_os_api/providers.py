@@ -283,9 +283,9 @@ def build_provider(name: str | None = None) -> AIProvider:
     if selected in {"openai", "openai-compatible"}:
         endpoint = _env_or_default(
             "RESEARCH_OS_OPENAI_ENDPOINT",
-            "https://api.openai.com/v1/chat/completions",
+            "http://localhost:11434/v1/chat/completions",
         )
-        model = _env_or_default("RESEARCH_OS_OPENAI_MODEL", "default")
+        model = _env_or_default("RESEARCH_OS_OPENAI_MODEL", "local-model")
         return OpenAICompatibleProvider(
             endpoint=endpoint,
             api_key=os.getenv("RESEARCH_OS_OPENAI_API_KEY"),
