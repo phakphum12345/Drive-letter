@@ -30,7 +30,8 @@ permissions:
 
 concurrency:
   group: research-os-ios-ipa-${{ github.ref }}
-  cancel-in-progress: true
+  # Keep exact-SHA post-merge artifacts alive; a newer main push must not cancel verification.
+  cancel-in-progress: false
 
 jobs:
   build-ios-unsigned-ipa:
