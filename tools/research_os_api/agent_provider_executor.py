@@ -8,6 +8,7 @@ configuration fails closed. It does not create a second router or ledger.
 from __future__ import annotations
 
 import hashlib
+from dataclasses import asdict, replace
 from typing import Any, Callable
 
 try:
@@ -82,7 +83,15 @@ class GovernedAgentProviderExecutor:
         if not principal_id:
             raise AgentExecutionDenied("trusted_execution_principal_required")
 
-        request = self._request_resolver(task, principal_id)
+        # Do not expose user-controlled task context to the policy/request
+        # resolver. It receives only stable task identity and the trusted owner.
+        try:
+            request_task = replace(task, context={})
+            request = self._request_resolver(request_task, principal_id)
+        except AgentExecutionDenied:
+            raise
+        except Exception as exc:
+            raise AgentExecutionDenied("provider_request_resolver_invalid") from exc
         if not isinstance(request, ProviderControlRequest):
             raise AgentExecutionDenied("provider_request_resolver_invalid")
         if (
@@ -96,7 +105,10 @@ class GovernedAgentProviderExecutor:
         if not request.idempotency_key:
             raise AgentExecutionDenied("provider_request_resolver_invalid")
 
-        prompt = self._prompt_builder(task, dict(context))
+        try:
+            prompt = self._prompt_builder(task, dict(context))
+        except Exception as exc:
+            raise AgentExecutionDenied("provider_prompt_invalid") from exc
         if not isinstance(prompt, str) or not prompt.strip():
             raise AgentExecutionDenied("provider_prompt_invalid")
         if len(prompt) > self._max_prompt_chars:
@@ -156,8 +168,17 @@ class GovernedAgentProviderExecutor:
                 currency=measured.currency,
             )
 
-        return self._adapter.execute(
+        governed = self._adapter.execute(
             request,
             provider_execute=call_provider,
             measure=measure_provider,
         )
+        payload = asdict(governed)
+        payload["input_digest"] = input_digest
+        if isinstance(governed.text, str):
+            payload["result_hash"] = hashlib.sha256(
+                governed.text.encode("utf-8")
+            ).hexdigest()
+        if isinstance(governed.evidence, dict):
+            payload["evidence_ref"] = governed.evidence.get("evidence_hash")
+        return payload
