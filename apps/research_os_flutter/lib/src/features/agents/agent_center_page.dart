@@ -595,7 +595,6 @@ class _AgentCenterPageState extends State<AgentCenterPage> {
                               Text('Executor: ${grant['executor_id']} • Operation: ${grant['operation']}'),
                             if (grant != null && grant['request_fingerprint'] is String)
                               SelectableText('Request fingerprint: ${grant['request_fingerprint']}'),
-                              SelectableText('Request fingerprint: ${grant['request_fingerprint']}'),
                             const SizedBox(height: 8),
                             Wrap(
                               spacing: 8,
