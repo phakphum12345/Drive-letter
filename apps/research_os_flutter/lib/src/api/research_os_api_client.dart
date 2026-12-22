@@ -255,6 +255,45 @@ class ResearchOSApiClient {
         const <String, Object?>{},
       );
 
+  Future<Map<String, dynamic>> getOrchestrationPermissionGrant(
+    String runId,
+    String grantId,
+  ) =>
+      _getJson(
+        '/v1/agents/orchestrations/${Uri.encodeComponent(runId)}/permission-grants/${Uri.encodeComponent(grantId)}',
+      );
+
+  Future<Map<String, dynamic>> requestOrchestrationPermissionGrant(
+    String runId,
+    String stepId,
+  ) =>
+      _postJson(
+        '/v1/agents/orchestrations/${Uri.encodeComponent(runId)}/steps/${Uri.encodeComponent(stepId)}/permission-grant',
+        const <String, Object?>{},
+      );
+
+  Future<Map<String, dynamic>> decideOrchestrationPermissionGrant(
+    String runId,
+    String grantId, {
+    required bool approve,
+    String reason = '',
+  }) =>
+      _postJson(
+        '/v1/agents/orchestrations/${Uri.encodeComponent(runId)}/permission-grants/${Uri.encodeComponent(grantId)}/${approve ? 'approve' : 'deny'}',
+        <String, Object?>{'reason': reason},
+      );
+
+  Future<Map<String, dynamic>> revokeOrchestrationPermissionGrant(
+    String runId,
+    String grantId, {
+    String reason = '',
+  }) =>
+      _postJson(
+        '/v1/agents/orchestrations/${Uri.encodeComponent(runId)}/permission-grants/${Uri.encodeComponent(grantId)}/revoke',
+        <String, Object?>{'reason': reason},
+      );
+
+
   Future<Map<String, dynamic>> getGitHubAccounts() =>
       _getJson('/v1/github/accounts');
 
