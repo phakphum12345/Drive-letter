@@ -20,6 +20,10 @@ from agent_platform import ROUTER, AgentRouter
 from v2_completion_crew import register_completion_crew
 
 
+class AgentExecutionDenied(PermissionError):
+    """A trusted execution precondition failed before provider dispatch."""
+
+
 @dataclass
 class AgentEvent:
     event_id: str
@@ -140,15 +144,43 @@ class AgentTaskQueue:
         # must inject the canonical governed adapter; absent one, fail closed.
         self.executor = executor
         self._tasks: dict[str, RuntimeTask] = {}
+        # Trusted principals are kept out of RuntimeTask/context/API payloads.
+        # The server orchestration layer supplies them separately from request data.
+        self._trusted_execution_principals: dict[str, str] = {}
         # Process-local fast-path dedupe; durable cross-process protection lives in the orchestration store.
         self._idempotency_index: dict[tuple[str, str], tuple[str, str, str]] = {}
         self._lock = threading.RLock()
 
-    def submit(self, objective: str, requested_agent: str | None = None, context: dict[str, Any] | None = None, confirmed: bool = False) -> dict[str, Any]:
+    def submit(
+        self,
+        objective: str,
+        requested_agent: str | None = None,
+        context: dict[str, Any] | None = None,
+        confirmed: bool = False,
+        *,
+        trusted_principal_id: str | None = None,
+    ) -> dict[str, Any]:
+        """Submit work; trusted_principal_id is an internal server-only input.
+
+        It is deliberately not copied into RuntimeTask, task context, events,
+        or API payloads. Interactive HTTP request bodies cannot set this value.
+        """
         objective = objective.strip()
         if not objective:
             raise ValueError("objective is required")
         task_context = dict(context or {})
+        trusted_principal = self._text(trusted_principal_id)
+        if trusted_principal_id is not None and not trusted_principal:
+            raise ValueError("trusted_principal_id cannot be blank")
+        if trusted_principal:
+            expected_scope = hashlib.sha256(trusted_principal.encode("utf-8")).hexdigest()
+            supplied_scope = self._text(task_context.get("orchestration_principal_scope"))
+            if supplied_scope and not hmac.compare_digest(supplied_scope, expected_scope):
+                raise AgentExecutionDenied("trusted_principal_scope_mismatch")
+            principal_scope = expected_scope
+        else:
+            # Never trust a caller-provided principal scope as execution identity.
+            principal_scope = "local"
         idempotency_key = self._text(task_context.get("idempotency_key"))
         request_fingerprint = self._text(task_context.get("request_fingerprint"))
         if bool(idempotency_key) != bool(request_fingerprint):
@@ -164,7 +196,6 @@ class AgentTaskQueue:
         # Independently fingerprint the objective, requested capability,
         # confirmation state, and all effective context (excluding the two
         # idempotency envelope fields).
-        principal_scope = self._text(task_context.get("orchestration_principal_scope")) or "local"
         effective_context = {
             key: value for key, value in task_context.items()
             if key not in {"idempotency_key", "request_fingerprint"}
@@ -218,6 +249,8 @@ class AgentTaskQueue:
                         raise RuntimeError("executor idempotency record is incomplete")
                     return self._task_payload(prior)
             self._tasks[task.task_id] = task
+            if trusted_principal:
+                self._trusted_execution_principals[task.task_id] = trusted_principal
             if idempotency_scope is not None:
                 self._idempotency_index[idempotency_scope] = (
                     request_fingerprint, submission_fingerprint, task.task_id
@@ -257,6 +290,7 @@ class AgentTaskQueue:
                 task.updated_at = time.time()
                 waiting = False
             payload = self._task_payload(task)
+            trusted_principal = self._trusted_execution_principals.get(task_id)
         if waiting:
             self._publish(task, "task.awaiting_confirmation")
             return payload
@@ -273,6 +307,7 @@ class AgentTaskQueue:
             task.error = safe_error
             task.updated_at = time.time()
             self._publish(task, "task.failed", error=safe_error)
+            self._clear_trusted_execution_principal(task_id)
             return self._task_payload(task)
 
         # From this point onward the provider/resource executor may have
@@ -280,9 +315,18 @@ class AgentTaskQueue:
         # timeout, malformed response, evidence failure or local persistence
         # exception is therefore ambiguous: do not present it as retryable.
         try:
-            execution_result = self.executor(task, merged_context)
+            executor_method = getattr(self.executor, "execute", None)
+            if callable(executor_method):
+                execution_result = executor_method(
+                    task,
+                    merged_context,
+                    trusted_principal_id=trusted_principal,
+                )
+            else:
+                execution_result = self.executor(task, merged_context)
             if is_dataclass(execution_result):
                 execution_result = asdict(execution_result)
+            execution_result = self._json_primitive(execution_result)
             if not isinstance(execution_result, dict) or not execution_result:
                 raise TypeError("agent_executor_must_return_non_empty_result")
             if execution_result.get("execution") == "runtime_ready":
@@ -303,6 +347,7 @@ class AgentTaskQueue:
                     error=task.error,
                     admission_decision=admission.get("decision"),
                 )
+                self._clear_trusted_execution_principal(task_id)
                 return self._task_payload(task)
             execution_result = self._validate_governed_result(execution_result)
             task.result = {
@@ -326,6 +371,14 @@ class AgentTaskQueue:
             task.error = None
             task.updated_at = time.time()
             self._publish(task, "task.completed")
+            self._clear_trusted_execution_principal(task_id)
+        except AgentExecutionDenied as exc:
+            safe_error = self._safe_execution_error(exc)
+            task.status = "failed"
+            task.error = safe_error
+            task.updated_at = time.time()
+            self._publish(task, "task.failed", error=safe_error)
+            self._clear_trusted_execution_principal(task_id)
         except Exception as exc:
             safe_error = self._safe_execution_error(exc)
             task.status = "reconciliation_required"
@@ -337,7 +390,12 @@ class AgentTaskQueue:
                 error=safe_error,
                 automatic_retry=False,
             )
+            self._clear_trusted_execution_principal(task_id)
         return self._task_payload(task)
+
+    def _clear_trusted_execution_principal(self, task_id: str) -> None:
+        with self._lock:
+            self._trusted_execution_principals.pop(task_id, None)
 
     @staticmethod
     def _json_primitive(value: Any) -> Any:
@@ -405,6 +463,18 @@ class AgentTaskQueue:
         Provider and transport exceptions may embed prompts, headers, credentials,
         or remote request fragments. Those values are not safe task/event fields.
         """
+        if isinstance(exc, AgentExecutionDenied):
+            candidate = exc.args[0] if exc.args else None
+            return candidate if isinstance(candidate, str) and candidate in {
+                "trusted_execution_principal_required",
+                "trusted_principal_scope_mismatch",
+                "provider_request_resolver_invalid",
+                "provider_request_identity_mismatch",
+                "provider_request_agent_mismatch",
+                "provider_request_idempotency_mismatch",
+                "provider_prompt_unconfigured",
+                "provider_prompt_invalid",
+            } else "execution_denied"
         if isinstance(exc, TimeoutError):
             return "provider_execution_timeout"
         if isinstance(exc, PermissionError):
