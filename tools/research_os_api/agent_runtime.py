@@ -1,13 +1,20 @@
 from __future__ import annotations
 
+import hashlib
+import hmac
 import json
+import math
 import os
+import re
 import threading
 import time
 import uuid
-from dataclasses import asdict, dataclass, field
+from dataclasses import asdict, dataclass, field, is_dataclass
+from datetime import date, datetime
+from enum import Enum
 from pathlib import Path
-from typing import Any
+from decimal import Decimal, InvalidOperation
+from typing import Any, Callable
 
 from agent_platform import ROUTER, AgentRouter
 from v2_completion_crew import register_completion_crew
@@ -119,21 +126,69 @@ class SharedContextStore:
 
 
 class AgentTaskQueue:
-    def __init__(self, router: AgentRouter | None = None, event_bus: AgentEventBus | None = None, context_store: SharedContextStore | None = None) -> None:
+    def __init__(
+        self,
+        router: AgentRouter | None = None,
+        event_bus: AgentEventBus | None = None,
+        context_store: SharedContextStore | None = None,
+        executor: Callable[[RuntimeTask, dict[str, Any]], dict[str, Any]] | None = None,
+    ) -> None:
         self.router = router or ROUTER
         self.events = event_bus or AgentEventBus()
         self.context_store = context_store or SharedContextStore()
+        # A router/registry selection is not an executor. Production execution
+        # must inject the canonical governed adapter; absent one, fail closed.
+        self.executor = executor
         self._tasks: dict[str, RuntimeTask] = {}
+        # Process-local fast-path dedupe; durable cross-process protection lives in the orchestration store.
+        self._idempotency_index: dict[tuple[str, str], tuple[str, str, str]] = {}
         self._lock = threading.RLock()
 
     def submit(self, objective: str, requested_agent: str | None = None, context: dict[str, Any] | None = None, confirmed: bool = False) -> dict[str, Any]:
         objective = objective.strip()
         if not objective:
             raise ValueError("objective is required")
+        task_context = dict(context or {})
+        idempotency_key = self._text(task_context.get("idempotency_key"))
+        request_fingerprint = self._text(task_context.get("request_fingerprint"))
+        if bool(idempotency_key) != bool(request_fingerprint):
+            raise ValueError("idempotency key and request fingerprint must be supplied together")
+        if idempotency_key and (
+            len(idempotency_key) > 255
+            or len(request_fingerprint) != 64
+            or any(char not in "0123456789abcdef" for char in request_fingerprint.lower())
+        ):
+            raise ValueError("invalid executor idempotency identity")
+        # The supplied request fingerprint is an upstream durable-dispatch
+        # identity, not proof that the actual submission body is unchanged.
+        # Independently fingerprint the objective, requested capability,
+        # confirmation state, and all effective context (excluding the two
+        # idempotency envelope fields).
+        principal_scope = self._text(task_context.get("orchestration_principal_scope")) or "local"
+        effective_context = {
+            key: value for key, value in task_context.items()
+            if key not in {"idempotency_key", "request_fingerprint"}
+        }
+        submission_fingerprint = self._submission_fingerprint(
+            objective, requested_agent, effective_context, confirmed
+        )
+        idempotency_scope = (principal_scope, idempotency_key) if idempotency_key else None
+        if idempotency_scope is not None:
+            with self._lock:
+                existing = self._idempotency_index.get(idempotency_scope)
+                if existing is not None:
+                    if (
+                        existing[0] != request_fingerprint
+                        or existing[1] != submission_fingerprint
+                    ):
+                        raise ValueError("executor idempotency key reused with different request")
+                    prior = self._tasks.get(existing[2])
+                    if prior is None:
+                        raise RuntimeError("executor idempotency record is incomplete")
+                    return self._task_payload(prior)
         route = self.router.route(objective, requested_agent=requested_agent)
         agent = route["agent"]
         task_id = str(uuid.uuid4())
-        task_context = dict(context or {})
         run_id = self._text(task_context.get("orchestration_run_id"))
         correlation = self._text(task_context.get("correlation_id")) or run_id or task_id
         task = RuntimeTask(
@@ -150,7 +205,23 @@ class AgentTaskQueue:
             run_id=run_id,
         )
         with self._lock:
+            if idempotency_scope is not None:
+                existing = self._idempotency_index.get(idempotency_scope)
+                if existing is not None:
+                    if (
+                        existing[0] != request_fingerprint
+                        or existing[1] != submission_fingerprint
+                    ):
+                        raise ValueError("executor idempotency key reused with different request")
+                    prior = self._tasks.get(existing[2])
+                    if prior is None:
+                        raise RuntimeError("executor idempotency record is incomplete")
+                    return self._task_payload(prior)
             self._tasks[task.task_id] = task
+            if idempotency_scope is not None:
+                self._idempotency_index[idempotency_scope] = (
+                    request_fingerprint, submission_fingerprint, task.task_id
+                )
         self._publish(task, "task.queued", objective=objective)
         return self.execute(task.task_id)
 
@@ -171,7 +242,11 @@ class AgentTaskQueue:
     def execute(self, task_id: str) -> dict[str, Any]:
         with self._lock:
             task = self._require(task_id)
-            if task.status == "cancelled":
+            # Claim dispatch by transitioning queued/confirmed work to running
+            # while holding the queue lock. A second caller must never invoke
+            # the executor for running or terminal tasks (including ambiguous
+            # reconciliation_required outcomes).
+            if task.status in {"running", "completed", "failed", "reconciliation_required", "cancelled"}:
                 return self._task_payload(task)
             if task.requires_confirmation and not task.confirmed:
                 task.status = "awaiting_confirmation"
@@ -190,17 +265,54 @@ class AgentTaskQueue:
         try:
             shared = self.context_store.get(f"shared:{task.selected_agent}")
             merged_context = {**shared, **task.context}
+            if self.executor is None:
+                raise RuntimeError("provider_execution_unconfigured")
+        except Exception as exc:
+            safe_error = self._safe_execution_error(exc)
+            task.status = "failed"
+            task.error = safe_error
+            task.updated_at = time.time()
+            self._publish(task, "task.failed", error=safe_error)
+            return self._task_payload(task)
+
+        # From this point onward the provider/resource executor may have
+        # accepted a billable or otherwise externally visible operation. A
+        # timeout, malformed response, evidence failure or local persistence
+        # exception is therefore ambiguous: do not present it as retryable.
+        try:
+            execution_result = self.executor(task, merged_context)
+            if is_dataclass(execution_result):
+                execution_result = asdict(execution_result)
+            if not isinstance(execution_result, dict) or not execution_result:
+                raise TypeError("agent_executor_must_return_non_empty_result")
+            if execution_result.get("execution") == "runtime_ready":
+                raise ValueError("placeholder_execution_cannot_complete")
+            # ResourceControlPlane returns an explicit AdmissionRecord when
+            # policy/quota/budget denies execution. No provider call occurred,
+            # so this is deterministic and safely retryable after conditions
+            # change; it must not be confused with an ambiguous provider result.
+            admission = execution_result.get("admission")
+            if isinstance(admission, dict) and admission.get("decision") in {"deny", "throttle"}:
+                task.status = "failed"
+                task.error = "resource_admission_denied"
+                task.result = None
+                task.updated_at = time.time()
+                self._publish(
+                    task,
+                    "task.failed",
+                    error=task.error,
+                    admission_decision=admission.get("decision"),
+                )
+                return self._task_payload(task)
+            execution_result = self._validate_governed_result(execution_result)
             task.result = {
+                **execution_result,
                 "agent_id": task.selected_agent,
                 "objective": task.objective,
-                "context": merged_context,
-                "execution": "runtime_ready",
+                "context": self._json_primitive(merged_context),
                 "correlation_id": task.correlation_id,
                 "run_id": task.run_id,
-                "note": "Agent Runtime 2.0 dispatch is active with shared dynamic registry and readiness-aware routing.",
             }
-            task.status = "completed"
-            task.updated_at = time.time()
             self.context_store.merge(
                 f"shared:{task.selected_agent}",
                 {
@@ -210,13 +322,336 @@ class AgentTaskQueue:
                     "last_run_id": task.run_id,
                 },
             )
+            task.status = "completed"
+            task.error = None
+            task.updated_at = time.time()
             self._publish(task, "task.completed")
         except Exception as exc:
-            task.status = "failed"
-            task.error = str(exc)
+            safe_error = self._safe_execution_error(exc)
+            task.status = "reconciliation_required"
+            task.error = safe_error
             task.updated_at = time.time()
-            self._publish(task, "task.failed", error=str(exc))
+            self._publish(
+                task,
+                "task.reconciliation_required",
+                error=safe_error,
+                automatic_retry=False,
+            )
         return self._task_payload(task)
+
+    @staticmethod
+    def _json_primitive(value: Any) -> Any:
+        """Convert provider/ledger data to deterministic JSON primitives.
+
+        ResourceControlPlane results can contain dataclasses, Decimal values,
+        datetime objects, enums and immutable collections. Orchestration
+        persistence is JSON-backed; no provider success may be lost merely
+        because a nested measurement object was not serialized first.
+        """
+        if is_dataclass(value):
+            value = asdict(value)
+        if isinstance(value, Enum):
+            return AgentTaskQueue._json_primitive(value.value)
+        if isinstance(value, Decimal):
+            if not value.is_finite():
+                raise ValueError("agent_executor_result_contains_non_finite_decimal")
+            return str(value)
+        if isinstance(value, (datetime, date)):
+            return value.isoformat()
+        if value is None or isinstance(value, (str, int, bool)):
+            return value
+        if isinstance(value, float):
+            if not math.isfinite(value):
+                raise ValueError("agent_executor_result_contains_non_finite_number")
+            return value
+        if isinstance(value, dict):
+            normalized: dict[str, Any] = {}
+            for key, item in value.items():
+                if not isinstance(key, str):
+                    raise ValueError("agent_executor_result_contains_non_string_key")
+                normalized[key] = AgentTaskQueue._json_primitive(item)
+            return normalized
+        if isinstance(value, (list, tuple)):
+            return [AgentTaskQueue._json_primitive(item) for item in value]
+        if isinstance(value, (set, frozenset)):
+            items = [AgentTaskQueue._json_primitive(item) for item in value]
+            return sorted(
+                items,
+                key=lambda item: json.dumps(item, sort_keys=True, separators=(",", ":")),
+            )
+        raise ValueError("agent_executor_result_contains_unsupported_value")
+
+    @classmethod
+    def _submission_fingerprint(
+        cls,
+        objective: str,
+        requested_agent: str | None,
+        context: dict[str, Any],
+        confirmed: bool,
+    ) -> str:
+        payload = cls._json_primitive({
+            "objective": objective,
+            "requested_agent": requested_agent,
+            "context": context,
+            "confirmed": bool(confirmed),
+        })
+        canonical = json.dumps(payload, sort_keys=True, separators=(",", ":"), ensure_ascii=False)
+        return hashlib.sha256(canonical.encode("utf-8")).hexdigest()
+
+    @staticmethod
+    def _safe_execution_error(exc: Exception) -> str:
+        """Return a stable error code; never serialize provider exception text.
+
+        Provider and transport exceptions may embed prompts, headers, credentials,
+        or remote request fragments. Those values are not safe task/event fields.
+        """
+        if isinstance(exc, TimeoutError):
+            return "provider_execution_timeout"
+        if isinstance(exc, PermissionError):
+            return "execution_denied"
+
+        candidate = exc.args[0] if exc.args else None
+        safe_codes = {
+            "provider_execution_unconfigured",
+            "agent_executor_must_return_non_empty_result",
+            "placeholder_execution_cannot_complete",
+            "agent_executor_result_missing_provider_metadata",
+            "agent_executor_result_missing_usage_measurement",
+            "agent_executor_result_invalid_usage_measurement",
+            "agent_executor_result_missing_cost_measurement",
+            "agent_executor_result_invalid_cost_measurement",
+            "agent_executor_result_invalid_currency",
+            "agent_executor_result_missing_ledger_entry",
+            "agent_executor_result_invalid_ledger_entry",
+            "agent_executor_result_missing_evidence",
+            "agent_executor_result_invalid_linked_evidence",
+        }
+        if isinstance(candidate, str) and candidate in safe_codes:
+            return candidate
+        return "agent_execution_failed"
+
+    @staticmethod
+    def _is_sha256(value: Any) -> bool:
+        return (
+            isinstance(value, str)
+            and re.fullmatch(r"[0-9a-f]{64}", value) is not None
+        )
+
+    @staticmethod
+    def _normalize_usage(value: Any) -> dict[str, int]:
+        if is_dataclass(value):
+            value = asdict(value)
+        if not isinstance(value, dict):
+            raise ValueError("agent_executor_result_invalid_usage_measurement")
+
+        dimensions = (
+            "requests",
+            "tokens",
+            "compute_units",
+            "concurrent_jobs",
+            "workers",
+            "storage_bytes",
+            "bandwidth_bytes",
+        )
+        if set(value) != set(dimensions):
+            raise ValueError("agent_executor_result_invalid_usage_measurement")
+
+        normalized: dict[str, int] = {}
+        for dimension in dimensions:
+            count = value.get(dimension)
+            if not isinstance(count, int) or isinstance(count, bool) or count < 0:
+                raise ValueError("agent_executor_result_invalid_usage_measurement")
+            normalized[dimension] = count
+        if normalized["requests"] < 1:
+            raise ValueError("agent_executor_result_invalid_usage_measurement")
+        return normalized
+
+    @classmethod
+    def _validate_governed_result(cls, value: dict[str, Any]) -> dict[str, Any]:
+        """Accept only the canonical measured ResourceControlPlane result envelope.
+
+        A provider/model label or arbitrary non-empty usage/evidence dictionaries
+        are not proof of execution. The adapter must return the canonical usage
+        dimensions, a committed hash-linked ledger entry, and evidence bound to
+        that exact ledger entry. This validates the envelope structure; it does
+        not replace the authoritative ResourceControlPlane that creates it.
+        """
+        value = cls._json_primitive(value)
+        if not isinstance(value, dict):
+            raise ValueError("agent_executor_result_invalid_envelope")
+
+        required_text = ("provider", "model", "text", "currency")
+        if any(not isinstance(value.get(key), str) or not value[key].strip() for key in required_text):
+            raise ValueError("agent_executor_result_missing_provider_metadata")
+
+        if value.get("usage") is None:
+            raise ValueError("agent_executor_result_missing_usage_measurement")
+        usage = cls._normalize_usage(value.get("usage"))
+        try:
+            cost = Decimal(str(value.get("cost")))
+        except (InvalidOperation, TypeError, ValueError) as exc:
+            raise ValueError("agent_executor_result_missing_cost_measurement") from exc
+        if not cost.is_finite() or cost < 0:
+            raise ValueError("agent_executor_result_invalid_cost_measurement")
+
+        currency = value["currency"].strip().upper()
+        if len(currency) != 3 or not currency.isalpha():
+            raise ValueError("agent_executor_result_invalid_currency")
+
+        ledger_entry = value.get("ledger_entry")
+        if is_dataclass(ledger_entry):
+            ledger_entry = asdict(ledger_entry)
+        if not isinstance(ledger_entry, dict):
+            raise ValueError("agent_executor_result_missing_ledger_entry")
+
+        ledger_usage = cls._normalize_usage(ledger_entry.get("usage"))
+        ledger_cost = ledger_entry.get("cost")
+        try:
+            ledger_cost = Decimal(str(ledger_cost))
+        except (InvalidOperation, TypeError, ValueError) as exc:
+            raise ValueError("agent_executor_result_invalid_ledger_entry") from exc
+
+        ledger_request_id = ledger_entry.get("request_id")
+        ledger_provider = ledger_entry.get("provider")
+        ledger_model = ledger_entry.get("model")
+        ledger_currency = str(ledger_entry.get("currency") or "").strip().upper()
+        ledger_status = ledger_entry.get("status")
+        ledger_sequence = ledger_entry.get("sequence")
+        ledger_hash = ledger_entry.get("entry_hash")
+        ledger_previous_hash = ledger_entry.get("previous_hash")
+        ledger_admission_id = ledger_entry.get("admission_id")
+        ledger_principal_id = ledger_entry.get("principal_id")
+        ledger_recorded_at = ledger_entry.get("recorded_at")
+        if isinstance(ledger_recorded_at, datetime):
+            ledger_recorded_at = ledger_recorded_at.isoformat()
+
+        ledger_fields = {
+            "sequence", "request_id", "principal_id", "admission_id",
+            "provider", "model", "usage", "cost", "currency", "status",
+            "recorded_at", "previous_hash", "entry_hash",
+        }
+        if (
+            set(ledger_entry) != ledger_fields
+            or not isinstance(ledger_request_id, str) or not ledger_request_id.strip()
+            or not isinstance(ledger_provider, str) or ledger_provider != value["provider"]
+            or not isinstance(ledger_model, str) or ledger_model != value["model"]
+            or ledger_usage != usage
+            or ledger_cost != cost
+            or ledger_currency != currency
+            or ledger_status != "committed"
+            or not isinstance(ledger_sequence, int) or isinstance(ledger_sequence, bool) or ledger_sequence < 1
+            or not cls._is_sha256(ledger_hash)
+            or not cls._is_sha256(ledger_previous_hash)
+            or not isinstance(ledger_admission_id, str) or not ledger_admission_id.strip()
+            or not isinstance(ledger_principal_id, str) or not ledger_principal_id.strip()
+            or not isinstance(ledger_recorded_at, str) or not ledger_recorded_at.strip()
+        ):
+            raise ValueError("agent_executor_result_invalid_ledger_entry")
+
+        try:
+            datetime.fromisoformat(ledger_recorded_at.replace("Z", "+00:00"))
+            ledger_payload = {
+                "sequence": ledger_sequence,
+                "request_id": ledger_request_id,
+                "principal_id": ledger_principal_id,
+                "admission_id": ledger_admission_id,
+                "provider": ledger_provider,
+                "model": ledger_model,
+                "usage": ledger_usage,
+                "cost": str(ledger_cost),
+                "currency": ledger_currency,
+                "status": ledger_status,
+                "recorded_at": ledger_recorded_at,
+                "previous_hash": ledger_previous_hash,
+            }
+            expected_ledger_hash = hashlib.sha256(
+                json.dumps(ledger_payload, sort_keys=True, separators=(",", ":")).encode()
+            ).hexdigest()
+        except (TypeError, ValueError, OverflowError) as exc:
+            raise ValueError("agent_executor_result_invalid_ledger_entry") from exc
+        if not hmac.compare_digest(str(ledger_hash), expected_ledger_hash):
+            raise ValueError("agent_executor_result_invalid_ledger_entry")
+
+        evidence = value.get("evidence")
+        if is_dataclass(evidence):
+            evidence = asdict(evidence)
+        if not isinstance(evidence, dict):
+            raise ValueError("agent_executor_result_missing_evidence")
+
+        evidence_usage = cls._normalize_usage(evidence.get("usage"))
+        evidence_cost = evidence.get("cost")
+        try:
+            evidence_cost = Decimal(str(evidence_cost))
+        except (InvalidOperation, TypeError, ValueError) as exc:
+            raise ValueError("agent_executor_result_invalid_linked_evidence") from exc
+
+        evidence_hash = evidence.get("evidence_hash")
+        evidence_sequence = evidence.get("sequence")
+        evidence_previous_hash = evidence.get("previous_hash")
+        evidence_recorded_at = evidence.get("recorded_at")
+        if (
+            set(evidence) != {
+                "request_id", "principal_id", "admission_id", "provider", "model",
+                "usage", "cost", "currency", "ledger_hash", "sequence",
+                "previous_hash", "recorded_at", "evidence_hash",
+            }
+            or evidence.get("request_id") != ledger_request_id
+            or evidence.get("principal_id") != ledger_principal_id
+            or evidence.get("admission_id") != ledger_admission_id
+            or evidence.get("provider") != value["provider"]
+            or evidence.get("model") != value["model"]
+            or evidence_usage != usage
+            or evidence_cost != cost
+            or str(evidence.get("currency") or "").strip().upper() != currency
+            or evidence.get("ledger_hash") != ledger_hash
+            or not isinstance(evidence_sequence, int) or isinstance(evidence_sequence, bool) or evidence_sequence < 1
+            or not cls._is_sha256(evidence_previous_hash)
+            or not isinstance(evidence_recorded_at, str) or not evidence_recorded_at.strip()
+            or not cls._is_sha256(evidence_hash)
+        ):
+            raise ValueError("agent_executor_result_invalid_linked_evidence")
+
+        try:
+            datetime.fromisoformat(evidence_recorded_at.replace("Z", "+00:00"))
+            evidence_payload = {
+                "request_id": ledger_request_id,
+                "principal_id": ledger_principal_id,
+                "admission_id": ledger_admission_id,
+                "provider": value["provider"],
+                "model": value["model"],
+                "usage": evidence_usage,
+                "cost": str(evidence_cost),
+                "currency": currency,
+                "ledger_hash": ledger_hash,
+                "sequence": evidence_sequence,
+                "previous_hash": evidence_previous_hash,
+                "recorded_at": evidence_recorded_at,
+            }
+            expected_evidence_hash = hashlib.sha256(
+                json.dumps(evidence_payload, sort_keys=True, separators=(",", ":")).encode()
+            ).hexdigest()
+        except (TypeError, ValueError, OverflowError) as exc:
+            raise ValueError("agent_executor_result_invalid_linked_evidence") from exc
+        if not hmac.compare_digest(str(evidence_hash), expected_evidence_hash):
+            raise ValueError("agent_executor_result_invalid_linked_evidence")
+
+        ledger_entry["recorded_at"] = ledger_recorded_at
+        ledger_entry["usage"] = ledger_usage
+        ledger_entry["cost"] = str(ledger_cost)
+        ledger_entry["currency"] = ledger_currency
+        evidence["recorded_at"] = evidence_recorded_at
+        evidence["usage"] = evidence_usage
+        evidence["cost"] = str(evidence_cost)
+        evidence["currency"] = currency
+
+        return {
+            **value,
+            "usage": usage,
+            "cost": str(cost),
+            "currency": currency,
+            "ledger_entry": ledger_entry,
+            "evidence": evidence,
+        }
 
     def cancel(self, task_id: str) -> dict[str, Any]:
         """Return an explicit cancellation acknowledgement for a task.
@@ -274,7 +709,15 @@ class AgentTaskQueue:
             "event_bus": "active",
             "task_queue": "active",
             "shared_context": "local_persistent",
+            # Keep the legacy field for response compatibility; the new
+            # explicit name prevents catalog readiness being confused with
+            # real provider/executor readiness by newer consumers.
             "agent_readiness": readiness,
+            "agent_catalog_readiness": readiness,
+            "execution_readiness": {
+                "ready": self.executor is not None,
+                "status": "configured" if self.executor is not None else "provider_execution_unconfigured",
+            },
             "events": self.events.list(limit=20),
         }
 

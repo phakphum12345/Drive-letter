@@ -4,7 +4,11 @@
 from __future__ import annotations
 
 import argparse
+import hashlib
+import hmac
+import json
 import os
+import time
 from http import HTTPStatus
 from http.server import ThreadingHTTPServer
 from urllib.parse import parse_qs, urlsplit
@@ -43,15 +47,21 @@ def _configured_orchestrator() -> AgentOrchestrator:
     try:
         from cloud_local_store import CloudLocalStore
         from orchestration_durable_store import DurableOrchestrationStore
+        from orchestration_permission_store import OrchestrationPermissionStore
     except ImportError:  # pragma: no cover - package import fallback
         from .cloud_local_store import CloudLocalStore
         from .orchestration_durable_store import DurableOrchestrationStore
+        from .orchestration_permission_store import OrchestrationPermissionStore
     # CloudLocalStore enforces PostgreSQL in cloud/Render mode. No JSON or
     # ephemeral SQLite fallback is permitted there.
     store = CloudLocalStore()
     try:
         durable_store = DurableOrchestrationStore(store)
-        return AgentOrchestrator(durable_store=durable_store)
+        permission_store = OrchestrationPermissionStore(store)
+        return AgentOrchestrator(
+            durable_store=durable_store,
+            permission_store=permission_store,
+        )
     except Exception:
         store.close()
         raise
@@ -238,6 +248,21 @@ class AgentResearchOSHandler(ResearchOSHandler):
         if path.startswith(self._prefix + "/"):
             relative = path[len(self._prefix) + 1 :].strip("/")
             parts = relative.split("/") if relative else []
+            if len(parts) == 3 and parts[1] == "permission-grants":
+                principal = self._require_owner()
+                if not principal:
+                    return
+                owner = str(principal.get("user_id") or "").strip()
+                try:
+                    grant = ORCHESTRATOR.get_step_permission_grant(
+                        parts[0], parts[2], owner_id=owner
+                    )
+                    self._send(HTTPStatus.OK, {"grant": grant})
+                except PermissionError as exc:
+                    self._send(HTTPStatus.FORBIDDEN, {"error": "permission_denied", "detail": str(exc)})
+                except ValueError as exc:
+                    self._send(HTTPStatus.NOT_FOUND, {"error": "permission_grant_not_found", "detail": str(exc)})
+                return
             if len(parts) == 2 and parts[1] == "timeline":
                 run_id = parts[0]
                 try:
@@ -259,8 +284,110 @@ class AgentResearchOSHandler(ResearchOSHandler):
 
         super().do_GET()
 
+    def _handle_executor_callback(self) -> None:
+        secret = os.getenv("RESEARCH_OS_EXECUTOR_CALLBACK_SECRET", "")
+        if len(secret) < 32:
+            self._send(
+                HTTPStatus.SERVICE_UNAVAILABLE,
+                {"error": "executor_callback_not_configured"},
+            )
+            return
+        try:
+            length = int(self.headers.get("Content-Length", "0"))
+        except ValueError:
+            self._send(HTTPStatus.BAD_REQUEST, {"error": "invalid_content_length"})
+            return
+        if length < 1 or length > 65536:
+            self._send(HTTPStatus.REQUEST_ENTITY_TOO_LARGE, {"error": "callback_payload_size_invalid"})
+            return
+        raw = self.rfile.read(length)
+        timestamp = self.headers.get("X-Research-OS-Callback-Timestamp", "")
+        signature = self.headers.get("X-Research-OS-Callback-Signature", "")
+        try:
+            timestamp_value = int(timestamp)
+        except (TypeError, ValueError):
+            self._send(HTTPStatus.UNAUTHORIZED, {"error": "callback_signature_invalid"})
+            return
+        if abs(int(time.time()) - timestamp_value) > 300:
+            self._send(HTTPStatus.UNAUTHORIZED, {"error": "callback_timestamp_expired"})
+            return
+        executor_id = str(self.headers.get("X-Research-OS-Executor-ID", "")).strip()
+        if (
+            not executor_id
+            or len(executor_id) > 128
+            or any(character.isspace() for character in executor_id)
+        ):
+            self._send(HTTPStatus.BAD_REQUEST, {"error": "callback_executor_identity_invalid"})
+            return
+        signed = (
+            timestamp.encode("ascii") + b"." + executor_id.encode("utf-8") + b"." + raw
+        )
+        expected = "sha256=" + hmac.new(
+            secret.encode("utf-8"), signed, hashlib.sha256
+        ).hexdigest()
+        if not hmac.compare_digest(expected, signature):
+            self._send(HTTPStatus.UNAUTHORIZED, {"error": "callback_signature_invalid"})
+            return
+        try:
+            body = json.loads(raw.decode("utf-8"))
+        except (UnicodeDecodeError, ValueError):
+            self._send(HTTPStatus.BAD_REQUEST, {"error": "callback_json_invalid"})
+            return
+        if not isinstance(body, dict) or not isinstance(body.get("payload"), dict):
+            self._send(HTTPStatus.BAD_REQUEST, {"error": "callback_payload_invalid"})
+            return
+        callback_id = str(body.get("callback_id") or "").strip()
+        idempotency_key = str(body.get("idempotency_key") or "").strip()
+        request_fingerprint = str(body.get("request_fingerprint") or "").strip()
+        task_id = str(body.get("task_id") or "").strip() or None
+        status = str(body.get("status") or "").strip().lower()
+        if not callback_id or not idempotency_key or not request_fingerprint or not status:
+            self._send(HTTPStatus.BAD_REQUEST, {"error": "callback_identity_incomplete"})
+            return
+        store = getattr(ORCHESTRATOR, "durable_store", None)
+        if store is None:
+            self._send(HTTPStatus.SERVICE_UNAVAILABLE, {"error": "durable_orchestration_unavailable"})
+            return
+        intent = store.get_dispatch_intent_by_key(idempotency_key)
+        if intent is None:
+            self._send(HTTPStatus.NOT_FOUND, {"error": "dispatch_intent_not_found"})
+            return
+        if executor_id != intent["executor_id"]:
+            self._send(HTTPStatus.FORBIDDEN, {"error": "callback_executor_mismatch"})
+            return
+        try:
+            result = store.record_executor_callback(
+                executor_id=executor_id,
+                callback_id=callback_id,
+                owner_id=intent["owner_id"],
+                run_id=intent["run_id"],
+                step_id=intent["step_id"],
+                attempt=intent["attempt"],
+                idempotency_key=idempotency_key,
+                request_fingerprint=request_fingerprint,
+                task_id=task_id,
+                status=status,
+                payload=body["payload"],
+                authenticated=True,
+            )
+        except ValueError as exc:
+            self._send(HTTPStatus.BAD_REQUEST, {"error": "callback_rejected", "detail": str(exc)})
+            return
+        applicability = result["applicability"]
+        response_status = {
+            "candidate": HTTPStatus.ACCEPTED,
+            "duplicate": HTTPStatus.OK,
+            "stale": HTTPStatus.ACCEPTED,
+            "conflict": HTTPStatus.CONFLICT,
+            "rejected": HTTPStatus.UNAUTHORIZED,
+        }.get(applicability, HTTPStatus.BAD_REQUEST)
+        self._send(response_status, {"callback": result})
+
     def do_POST(self) -> None:  # noqa: N802
         path = urlsplit(self.path).path
+        if path == "/v1/agents/orchestrations/callbacks":
+            self._handle_executor_callback()
+            return
 
         principal = None
         if self._is_protected_path(path):
@@ -336,17 +463,61 @@ class AgentResearchOSHandler(ResearchOSHandler):
         if path.startswith(self._prefix + "/"):
             relative = path[len(self._prefix) + 1:].strip("/")
             parts = relative.split("/") if relative else []
-            if len(parts) != 2 or parts[1] not in {"execute", "confirm", "retry", "cancel"}:
+            if len(parts) == 4 and parts[1] == "steps" and parts[3] == "permission-grant":
+                principal = self._require_owner()
+                if not principal:
+                    return
+                owner = str(principal.get("user_id") or "").strip()
+                session = str(principal.get("session_id") or "").strip()
+                try:
+                    grant = ORCHESTRATOR.request_step_permission_grant(
+                        parts[0], parts[2], owner_id=owner,
+                        principal_id=owner, session_id=session,
+                    )
+                    self._send(HTTPStatus.CREATED, {"grant": grant})
+                except PermissionError as exc:
+                    self._send(HTTPStatus.FORBIDDEN, {"error": "permission_denied", "detail": str(exc)})
+                except ValueError as exc:
+                    self._send(HTTPStatus.BAD_REQUEST, {"error": "bad_request", "detail": str(exc)})
+                return
+            if len(parts) == 4 and parts[1] == "permission-grants" and parts[3] in {"approve", "deny", "revoke"}:
+                principal = self._require_owner()
+                if not principal:
+                    return
+                owner = str(principal.get("user_id") or "").strip()
+                try:
+                    if parts[3] == "revoke":
+                        revoked = ORCHESTRATOR.revoke_step_permission_grant(
+                            parts[0], parts[2], owner_id=owner, actor_id=owner,
+                            reason=str((self._read_json() or {}).get("reason") or ""),
+                        )
+                        self._send(HTTPStatus.OK, {"revoked": revoked})
+                    else:
+                        body = self._read_json()
+                        grant = ORCHESTRATOR.decide_step_permission_grant(
+                            parts[0], parts[2], owner_id=owner, approver_id=owner,
+                            approved=parts[3] == "approve",
+                            reason=str(body.get("reason") or ""),
+                        )
+                        self._send(HTTPStatus.OK, {"grant": grant})
+                except PermissionError as exc:
+                    self._send(HTTPStatus.FORBIDDEN, {"error": "permission_denied", "detail": str(exc)})
+                except ValueError as exc:
+                    self._send(HTTPStatus.BAD_REQUEST, {"error": "bad_request", "detail": str(exc)})
+                return
+            if len(parts) != 2 or parts[1] not in {"execute", "confirm", "retry", "cancel", "reconcile"}:
                 self._send(HTTPStatus.NOT_FOUND, {"error": "not_found", "path": path})
                 return
             run_id, action = parts
             try:
+                session_id_value = str(principal.get("session_id") or "").strip() if principal else ""
                 if action in {"execute", "confirm", "retry", "cancel"}:
                     principal = self._require_owner()
                     if not principal:
                         return
                     owner_id = str(principal.get("user_id") or "").strip()
-                    if not owner_id:
+                    session_id_value = str(principal.get("session_id") or "").strip()
+                    if not owner_id or not session_id_value:
                         self._send(HTTPStatus.UNAUTHORIZED, {"error": "invalid_session_identity", "detail": "Verified session identity is incomplete."})
                         return
                 body = self._read_json()
@@ -360,6 +531,8 @@ class AgentResearchOSHandler(ResearchOSHandler):
                 else:
                     run = configure_orchestrator().cancel(run_id, owner_id=owner_id)
                 self._send(HTTPStatus.OK, {"run": run})
+            except PermissionError as exc:
+                self._send(HTTPStatus.FORBIDDEN, {"error": "permission_denied", "detail": str(exc)})
             except ValueError as exc:
                 message = str(exc)
                 if message.startswith("unknown orchestration run:"):

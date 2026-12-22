@@ -141,7 +141,13 @@ def verify_backup(archive: Path) -> dict[str, Any]:
 
 def restore_backup(archive: Path, destination: Path, *, apply: bool = False) -> dict[str, Any]:
     manifest = verify_backup(archive)
-    destination = destination.expanduser().resolve()
+    destination = Path(os.path.abspath(destination.expanduser()))
+    # Reject symlinks in every existing path component, not only the final
+    # destination. A symlinked parent could otherwise redirect a new directory.
+    for component in (destination, *destination.parents):
+        if component.is_symlink():
+            raise BackupError("restore destination path must not contain symbolic links")
+    destination = destination.resolve()
     if destination.exists() and not destination.is_dir():
         raise BackupError("restore destination exists and is not a directory")
     conflicts = []

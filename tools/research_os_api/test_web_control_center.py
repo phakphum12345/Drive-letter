@@ -129,6 +129,17 @@ class ResearchOSControlCenterWebTests(unittest.TestCase):
         self.assertIn("'/api/v1/jobs/'+encodeURIComponent(id)+'/evidence'", self.js)
         self.assertIn("'/v1/agents/orchestrations/'+encodeURIComponent(id)+'/timeline'", self.js)
 
+    def test_agent_center_surfaces_owner_per_step_permission_grants(self):
+        self.assertIn('value="awaiting_permission"', self.html)
+        self.assertIn("runAgentPermissionAction", self.js)
+        self.assertIn("/permission-grants/", self.js)
+        self.assertIn("/steps/'+encodeURIComponent(stepId)+'/permission-grant", self.js)
+        self.assertIn("Approve exact step", self.js)
+        self.assertIn("Execute approved step", self.js)
+        self.assertIn("agentPermissionGrants", self.js)
+        self.assertIn("const body={};", self.js)
+        self.assertNotIn("body=action==='execute'?{confirmed:true}", self.js)
+
     def test_agent_center_uses_v2_server_filters_and_cursor_pagination(self):
         self.assertIn('id="agentRunFilters"', self.html)
         self.assertIn('id="agentRunQuery"', self.html)

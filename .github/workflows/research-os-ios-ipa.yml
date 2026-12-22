@@ -29,8 +29,11 @@ permissions:
   contents: read
 
 concurrency:
-  group: research-os-ios-ipa-${{ github.ref }}
-  cancel-in-progress: true
+  group: research-os-ios-ipa-${{ github.run_id }}
+  # Give each exact workflow run its own group. GitHub otherwise replaces an older
+  # pending run when a newer run arrives in the same ref group, even with
+  # cancel-in-progress disabled; that would discard exact-SHA artifact evidence.
+  cancel-in-progress: false
 
 jobs:
   build-ios-unsigned-ipa:
@@ -39,6 +42,9 @@ jobs:
     # rewrites or silently promotes platform source into the canonical tree.
     runs-on: macos-latest
     timeout-minutes: 45
+    env:
+      TARGET_SHA: ${{ github.sha }}
+      API_BASE_URL: ${{ inputs.api_base_url || 'https://research-os-api-phakphoum.onrender.com' }}
     steps:
       - name: Checkout
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
@@ -115,7 +121,7 @@ jobs:
         working-directory: ${{ env.RESEARCH_OS_IOS_WORKSPACE }}
         run: >-
           flutter build ios --release --no-codesign
-          --dart-define=RESEARCH_OS_API_BASE_URL=${{ inputs.api_base_url || 'https://research-os-api-phakphoum.onrender.com' }}
+          --dart-define=RESEARCH_OS_API_BASE_URL="$API_BASE_URL"
 
       - name: Verify iOS app and branding
         working-directory: ${{ env.RESEARCH_OS_IOS_WORKSPACE }}
@@ -141,25 +147,35 @@ jobs:
           mkdir -p build/unsigned_ipa/Payload
           cp -R build/ios/iphoneos/Runner.app build/unsigned_ipa/Payload/ResearchOS.app
           cd build/unsigned_ipa
-          zip -qry ../Research-OS-iOS-responsive-unsigned.ipa Payload
+          zip -qry ../research-os-unsigned-${TARGET_SHA}.ipa Payload
           cd ..
-          shasum -a 256 Research-OS-iOS-responsive-unsigned.ipa | tee Research-OS-iOS-responsive-unsigned.ipa.sha256
-          test -s Research-OS-iOS-responsive-unsigned.ipa
-
-      - name: Stage CI artifact in checkout
-        shell: bash
-        run: |
-          set -euo pipefail
-          mkdir -p "$GITHUB_WORKSPACE/apps/research_os_flutter/build"
-          cp "$RESEARCH_OS_IOS_WORKSPACE/build/Research-OS-iOS-responsive-unsigned.ipa" "$GITHUB_WORKSPACE/apps/research_os_flutter/build/"
-          cp "$RESEARCH_OS_IOS_WORKSPACE/build/Research-OS-iOS-responsive-unsigned.ipa.sha256" "$GITHUB_WORKSPACE/apps/research_os_flutter/build/"
+          test -s "research-os-unsigned-${TARGET_SHA}.ipa"
+          mkdir -p "$GITHUB_WORKSPACE/artifacts-ios"
+          cp "research-os-unsigned-${TARGET_SHA}.ipa" "$GITHUB_WORKSPACE/artifacts-ios/"
+          python3 - <<'PY'
+          import json, os
+          from pathlib import Path
+          root = Path(os.environ["GITHUB_WORKSPACE"]) / "artifacts-ios"
+          manifest = {
+              "artifact": "research-os-ios-unsigned",
+              "target_sha": os.environ["TARGET_SHA"],
+              "deployment_mode": "unsigned",
+              "api_base_default": os.environ["API_BASE_URL"],
+              "signing": "not-signed",
+          }
+          (root / "deployment-manifest.json").write_text(json.dumps(manifest, indent=2) + "\n", encoding="utf-8")
+          entries = []
+          for path in sorted(root.iterdir()):
+              if path.is_file() and path.name != "SHA256SUMS.txt":
+                  import hashlib
+                  entries.append(f"{hashlib.sha256(path.read_bytes()).hexdigest()}  {path.name}")
+          (root / "SHA256SUMS.txt").write_text("\n".join(entries) + "\n", encoding="utf-8")
+          PY
 
       - name: Upload unsigned IPA
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
-          name: Research-OS-iOS-responsive-${{ github.sha }}
-          path: |
-            apps/research_os_flutter/build/Research-OS-iOS-responsive-unsigned.ipa
-            apps/research_os_flutter/build/Research-OS-iOS-responsive-unsigned.ipa.sha256
+          name: research-os-ios-unsigned-${{ github.sha }}
+          path: artifacts-ios/**
           if-no-files-found: error
           retention-days: 30

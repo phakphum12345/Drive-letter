@@ -5,6 +5,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
 WORKFLOW = ROOT / ".github" / "workflows" / "artifacts-build.yml"
+IOS_WORKFLOW = ROOT / ".github" / "workflows" / "research-os-ios-ipa.yml"
 
 
 class ArtifactDeploymentModeTests(unittest.TestCase):
@@ -21,7 +22,9 @@ class ArtifactDeploymentModeTests(unittest.TestCase):
         text = WORKFLOW.read_text(encoding="utf-8")
         self.assertIn('flutter build web --release --dart-define=RESEARCH_OS_API_BASE_URL="$API_BASE_URL"', text)
         self.assertIn('flutter build windows --release --dart-define=RESEARCH_OS_API_BASE_URL="$env:API_BASE_URL"', text)
-        self.assertIn('flutter build ios --release --no-codesign --dart-define=RESEARCH_OS_API_BASE_URL="$API_BASE_URL"', text)
+        ios_text = IOS_WORKFLOW.read_text(encoding="utf-8")
+        self.assertIn('flutter build ios --release --no-codesign', ios_text)
+        self.assertIn('--dart-define=RESEARCH_OS_API_BASE_URL="$API_BASE_URL"', ios_text)
 
     def test_website_artifact_checksum_includes_deployment_manifest(self) -> None:
         text = WORKFLOW.read_text(encoding="utf-8")
@@ -42,9 +45,13 @@ class ArtifactDeploymentModeTests(unittest.TestCase):
         self.assertIn('"api_base_default":os.environ["API_BASE_URL"]', text)
         self.assertIn('deployment_mode = $env:DEPLOYMENT_MODE', text)
         self.assertIn('api_base_default = $env:API_BASE_URL', text)
-        self.assertIn("artifacts-ios/deployment-manifest.json", text)
-        self.assertIn("deployment-manifest.json", text)
-        self.assertIn("SHA256SUMS.txt", text)
+        ios_text = IOS_WORKFLOW.read_text(encoding="utf-8")
+        self.assertIn('"target_sha": os.environ["TARGET_SHA"]', ios_text)
+        self.assertIn('"api_base_default": os.environ["API_BASE_URL"]', ios_text)
+        self.assertIn('"signing": "not-signed"', ios_text)
+        self.assertIn('root / "deployment-manifest.json"', ios_text)
+        self.assertIn('root / "SHA256SUMS.txt"', ios_text)
+        self.assertIn('name: research-os-ios-unsigned-${{ github.sha }}', ios_text)
 
 
 if __name__ == "__main__":

@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import hashlib
 import json
 import os
 import time
@@ -22,6 +23,29 @@ _TERMINAL_RUN_STATES = {"completed", "failed", "cancelled"}
 _MAX_HISTORY_LIMIT = 200
 _DEFAULT_MAX_ATTEMPTS = 3
 _MAX_ALLOWED_ATTEMPTS = 5
+_SENSITIVE_FIELD_MARKERS = (
+    "secret", "password", "api_key", "access_token", "refresh_token",
+    "authorization", "credential", "private_key", "cookie",
+)
+
+
+def _contains_sensitive_fields(value: Any) -> bool:
+    if isinstance(value, dict):
+        for key, item in value.items():
+            normalized = str(key).strip().casefold().replace("-", "_")
+            if any(marker in normalized for marker in _SENSITIVE_FIELD_MARKERS):
+                return True
+            if _contains_sensitive_fields(item):
+                return True
+    elif isinstance(value, (list, tuple)):
+        return any(_contains_sensitive_fields(item) for item in value)
+    elif isinstance(value, str):
+        lowered = value.casefold()
+        return any(marker in lowered for marker in (
+            "bearer ", "-----begin", "ghp_", "github_pat_", "sk-proj-",
+            "sk-", "xoxb-", "xoxp-", "akia",
+        ))
+    return False
 
 
 @dataclass
@@ -37,6 +61,8 @@ class DelegatedStep:
     error: str | None = None
     attempt_count: int = 0
     max_attempts: int = _DEFAULT_MAX_ATTEMPTS
+    permission_grant_id: str | None = None
+    permission_session_id: str | None = None
 
 
 @dataclass
@@ -70,6 +96,8 @@ class AgentOrchestrator:
         router: AgentRouter | None = None,
         storage_path: str | Path | None = None,
         durable_store: Any | None = None,
+        permission_store: Any | None = None,
+        require_permission_grants: bool | None = None,
         claimant_id: str | None = None,
         load_existing: bool = True,
     ) -> None:
@@ -79,6 +107,18 @@ class AgentOrchestrator:
         self._execution_lock = threading.RLock()
         self._active_runs: set[str] = set()
         self.durable_store = durable_store
+        self.permission_store = permission_store
+        self.require_permission_grants = (
+            durable_store is not None
+            if require_permission_grants is None
+            else bool(require_permission_grants)
+        )
+        if self.permission_store is not None and self.durable_store is None:
+            raise ValueError("permission grants require durable database orchestration")
+        if self.require_permission_grants and (
+            self.durable_store is None or self.permission_store is None
+        ):
+            raise ValueError("database-backed orchestration requires the durable permission store")
         self._claimant_id = claimant_id or f"pid-{os.getpid()}-{uuid.uuid4().hex}"
         self._claim_context = threading.local()
         self.storage_path = self._resolve_storage_path(storage_path)
@@ -107,6 +147,8 @@ class AgentOrchestrator:
         objective = objective.strip()
         if not objective:
             raise ValueError("objective is required")
+        if _contains_sensitive_fields(objective):
+            raise ValueError("objective contains credential-like values")
         if not steps:
             raise ValueError("at least one delegated step is required")
 
@@ -122,13 +164,21 @@ class AgentOrchestrator:
                 raise ValueError(
                     f"max_attempts for {step_id} must be between 1 and {_MAX_ALLOWED_ATTEMPTS}"
                 )
+            raw_context = item.get("context") or {}
+            if not isinstance(raw_context, dict):
+                raise ValueError(f"context for {step_id} must be an object")
+            if _contains_sensitive_fields(raw_context):
+                raise ValueError(f"context for {step_id} contains secret-like fields")
+            step_objective = str(item.get("objective") or "").strip()
+            if _contains_sensitive_fields(step_objective):
+                raise ValueError(f"objective for {step_id} contains credential-like values")
             delegated.append(
                 DelegatedStep(
                     step_id=step_id,
-                    objective=str(item.get("objective") or "").strip(),
+                    objective=step_objective,
                     requested_agent=item.get("requested_agent"),
                     depends_on=tuple(item.get("depends_on") or ()),
-                    context=dict(item.get("context") or {}),
+                    context=dict(raw_context),
                     max_attempts=max_attempts,
                 )
             )
@@ -153,7 +203,177 @@ class AgentOrchestrator:
             self.durable_store.create_run(normalized_owner, self._payload(run))
         else:
             self._persist()
-        return self._payload(run)
+        return self._public_payload(run)
+
+    @staticmethod
+    def _dispatch_idempotency_key(
+        *, owner_id: str, run_id: str, step_id: str, attempt: int,
+        executor_id: str, operation: str,
+    ) -> str:
+        identity = {
+            "schema": "research-os-dispatch-identity/v1",
+            "owner_id": str(owner_id),
+            "run_id": str(run_id),
+            "step_id": str(step_id),
+            "attempt": int(attempt),
+            "executor_id": str(executor_id),
+            "operation": str(operation),
+        }
+        canonical = json.dumps(identity, ensure_ascii=False, sort_keys=True, separators=(",", ":"))
+        return "ros-dispatch-v1-" + hashlib.sha256(canonical.encode("utf-8")).hexdigest()
+
+    @staticmethod
+    def _permission_request_payload(
+        run: OrchestrationRun, step: DelegatedStep, attempt: int
+    ) -> dict[str, Any]:
+        dependencies = [AgentOrchestrator._step(run, dep) for dep in step.depends_on]
+        inherited = {
+            dep.step_id: dep.result for dep in dependencies if dep.result is not None
+        }
+        context = {
+            **step.context,
+            "orchestration_run_id": run.run_id,
+            "orchestration_step_id": step.step_id,
+            # Server-derived from the authenticated owner; never accept a client scope.
+            "orchestration_principal_scope": hashlib.sha256(
+                (run.owner_id or "local").encode("utf-8")
+            ).hexdigest(),
+            "dependency_results": inherited,
+            "attempt": attempt,
+            "max_attempts": step.max_attempts,
+        }
+        return {
+            "objective": step.objective,
+            "requested_agent": step.requested_agent,
+            "context": context,
+            # The grant authorizes this exact canonical request, not a client flag.
+            "confirmed": True,
+        }
+
+    @staticmethod
+    def _public_permission_grant(grant: dict[str, Any]) -> dict[str, Any]:
+        """Return owner-facing grant metadata without session or dispatch credentials."""
+        hidden = {"session_id", "dispatch_idempotency_key", "fencing_token"}
+        return {key: value for key, value in grant.items() if key not in hidden} | {
+            "session_bound": bool(grant.get("session_id"))
+        }
+
+    def request_step_permission_grant(
+        self, run_id: str, step_id: str, *, owner_id: str,
+        principal_id: str, session_id: str,
+    ) -> dict[str, Any]:
+        if not self.require_permission_grants or self.permission_store is None:
+            raise ValueError("durable per-step permission grants are unavailable")
+        owner = str(owner_id or "").strip()
+        principal = str(principal_id or "").strip()
+        session = str(session_id or "").strip()
+        if not owner or principal != owner or not session:
+            raise PermissionError("permission grant requires the current owner session")
+        with self._execution_lock:
+            with self._claim_run(run_id, owner):
+                run = self._require(run_id, owner_id=owner)
+                if run.status in _TERMINAL_RUN_STATES | {"running", "reconciliation_required"} or any(
+                    item.status in {"running", "queued", "blocked", "interrupted"}
+                    or item.status in _RECONCILIATION_STEP_STATES
+                    for item in run.steps
+                ):
+                    raise ValueError("permission grant cannot be requested during active or unreconciled execution")
+                step = self._step(run, step_id)
+                if step.status in _FINAL_STEP_STATES or step.status in {"running", "queued"}:
+                    raise ValueError("permission grant cannot be requested for this step state")
+                dependencies = [self._step(run, dep) for dep in step.depends_on]
+                if any(dep.status != "completed" for dep in dependencies):
+                    raise ValueError("step dependencies must complete before requesting permission")
+                attempt = step.attempt_count + 1
+                if attempt > step.max_attempts:
+                    raise ValueError("step retry limit exhausted")
+                request_payload = self._permission_request_payload(run, step, attempt)
+                grant = self.permission_store.request_grant(
+                    owner_id=owner,
+                    principal_id=principal,
+                    session_id=session,
+                    run_id=run.run_id,
+                    step_id=step.step_id,
+                    attempt=attempt,
+                    executor_id="research_os.agent_task_queue",
+                    operation="agent_task.submit",
+                    risk_class="side_effect",
+                    request_payload=request_payload,
+                )
+                step.permission_grant_id = grant["grant_id"]
+                step.permission_session_id = session
+                step.status = "awaiting_permission"
+                step.error = None
+                self._record_event(
+                    run, "step.permission_grant_requested", step_id=step.step_id,
+                    detail={"grant_id": grant["grant_id"], "attempt": attempt,
+                            "request_fingerprint": grant["request_fingerprint"]},
+                )
+                self._refresh_run_status(run)
+                self._persist()
+                return self._public_permission_grant(grant)
+
+    def get_step_permission_grant(
+        self, run_id: str, grant_id: str, *, owner_id: str,
+    ) -> dict[str, Any]:
+        if not self.require_permission_grants or self.permission_store is None:
+            raise ValueError("durable per-step permission grants are unavailable")
+        owner = str(owner_id or "").strip()
+        if not owner:
+            raise PermissionError("permission grant requires the current owner")
+        with self._execution_lock:
+            run = self._require(run_id, owner_id=owner)
+            grant = self.permission_store.get_grant(owner_id=owner, grant_id=grant_id)
+            if grant is None or grant["run_id"] != run.run_id:
+                raise ValueError("permission grant not found")
+            return self._public_permission_grant(grant)
+
+    def decide_step_permission_grant(
+        self, run_id: str, grant_id: str, *, owner_id: str,
+        approver_id: str, approved: bool, reason: str = "",
+    ) -> dict[str, Any]:
+        if not self.require_permission_grants or self.permission_store is None:
+            raise ValueError("durable per-step permission grants are unavailable")
+        owner = str(owner_id or "").strip()
+        approver = str(approver_id or "").strip()
+        if not owner or approver != owner:
+            raise PermissionError("only the current owner may decide this permission grant")
+        with self._execution_lock:
+            with self._claim_run(run_id, owner):
+                run = self._require(run_id, owner_id=owner)
+                if run.status in _TERMINAL_RUN_STATES | {"running", "reconciliation_required"} or any(
+                    item.status in {"running", "queued", "blocked", "interrupted"}
+                    or item.status in _RECONCILIATION_STEP_STATES
+                    for item in run.steps
+                ):
+                    raise ValueError("permission grant cannot be decided during active or unreconciled execution")
+                grant = self.permission_store.get_grant(owner_id=owner, grant_id=grant_id)
+                if grant is None or grant["run_id"] != run.run_id:
+                    raise ValueError("permission grant not found")
+                decided = self.permission_store.decide_grant(
+                    owner_id=owner, grant_id=grant_id, approver_id=approver,
+                    approved=approved, reason=reason,
+                )
+                return self._public_permission_grant(decided)
+
+    def revoke_step_permission_grant(
+        self, run_id: str, grant_id: str, *, owner_id: str, actor_id: str,
+        reason: str = "",
+    ) -> bool:
+        if self.permission_store is None:
+            raise ValueError("durable per-step permission grants are unavailable")
+        owner = str(owner_id or "").strip()
+        if not owner or str(actor_id or "").strip() != owner:
+            raise PermissionError("only the current owner may revoke this permission grant")
+        with self._execution_lock:
+            with self._claim_run(run_id, owner):
+                run = self._require(run_id, owner_id=owner)
+                grant = self.permission_store.get_grant(owner_id=owner, grant_id=grant_id)
+                if grant is None or grant["run_id"] != run.run_id:
+                    raise ValueError("permission grant not found")
+                return self.permission_store.revoke_grant(
+                    owner_id=owner, grant_id=grant_id, actor_id=owner, reason=reason
+                )
 
     def execute(
         self,
@@ -161,6 +381,7 @@ class AgentOrchestrator:
         confirmed: bool = False,
         *,
         owner_id: str | None = None,
+        session_id: str | None = None,
     ) -> dict[str, Any]:
         # The process-local lock is an optimization. When database mode is
         # enabled, the transactional claim below is the cross-process authority.
@@ -171,7 +392,8 @@ class AgentOrchestrator:
                 self._active_runs.add(run_id)
                 try:
                     return self._execute_claimed(
-                        run_id, confirmed=confirmed, owner_id=owner_id
+                        run_id, confirmed=confirmed, owner_id=owner_id,
+                        session_id=session_id,
                     )
                 finally:
                     self._active_runs.discard(run_id)
@@ -182,6 +404,7 @@ class AgentOrchestrator:
         confirmed: bool = False,
         *,
         owner_id: str | None = None,
+        session_id: str | None = None,
     ) -> dict[str, Any]:
         run = self._require(run_id, owner_id=owner_id)
         if run.status == "cancelled":
@@ -213,7 +436,6 @@ class AgentOrchestrator:
             for step in run.steps:
                 if step.status in _FINAL_STEP_STATES | _WAITING_STEP_STATES:
                     continue
-
                 dependencies = [self._step(run, dep) for dep in step.depends_on]
                 if any(dep.status in {"failed", "cancelled"} for dep in dependencies):
                     step.status = "failed"
@@ -245,16 +467,46 @@ class AgentOrchestrator:
                     self._persist()
                     continue
 
-                inherited = {
-                    dep.step_id: dep.result for dep in dependencies if dep.result is not None
-                }
-                context = {
-                    **step.context,
-                    "orchestration_run_id": run.run_id,
-                    "dependency_results": inherited,
-                    "attempt": step.attempt_count + 1,
-                    "max_attempts": step.max_attempts,
-                }
+                if self.require_permission_grants:
+                    if not step.permission_grant_id:
+                        step.status = "awaiting_permission"
+                        step.error = "an explicit per-step permission grant is required"
+                        self._record_event(
+                            run, "step.awaiting_permission", step_id=step.step_id,
+                            detail={"attempt": step.attempt_count + 1},
+                        )
+                        self._refresh_run_status(run)
+                        self._persist()
+                        return self._public_payload(run)
+                    grant = self.permission_store.get_grant(
+                        owner_id=run.owner_id, grant_id=step.permission_grant_id
+                    )
+                    if grant is None or grant["state"] != "approved":
+                        step.status = "awaiting_permission"
+                        continue
+                    if not session_id or session_id != step.permission_session_id:
+                        self.permission_store.revoke_grant(
+                            owner_id=run.owner_id,
+                            grant_id=step.permission_grant_id,
+                            actor_id=run.owner_id,
+                            reason="session binding changed before dispatch",
+                        )
+                        step.permission_grant_id = None
+                        step.permission_session_id = None
+                        step.status = "awaiting_permission"
+                        step.error = "permission grant is bound to a different session; request a new grant"
+                        self._record_event(
+                            run, "step.permission_grant_session_mismatch", step_id=step.step_id,
+                            detail={"attempt": step.attempt_count + 1},
+                        )
+                        self._refresh_run_status(run)
+                        self._persist()
+                        return self._public_payload(run)
+
+                attempt_number = step.attempt_count + 1
+                permission_payload = self._permission_request_payload(run, step, attempt_number)
+                context = dict(permission_payload["context"])
+                dispatch_confirmed = True if self.require_permission_grants else bool(confirmed)
                 step.attempt_count += 1
                 step.status = "running"
                 step.error = None
@@ -271,14 +523,129 @@ class AgentOrchestrator:
                 # Persist the ambiguous in-flight state before crossing the
                 # executor boundary. An exception must never make it retryable.
                 self._persist()
-                try:
-                    task = self.runtime.submit(
-                        step.objective,
-                        requested_agent=step.requested_agent,
-                        context=context,
-                        confirmed=confirmed,
+                dispatch_key = None
+                dispatch_replayed = False
+                if self.durable_store is not None:
+                    claim = self._claim_context.claims.get(run.run_id)
+                    if claim is None:
+                        raise ValueError("durable dispatch requires an active run claim")
+                    executor_id = "research_os.agent_task_queue"
+                    operation = "agent_task.submit"
+                    request_payload = {
+                        **permission_payload,
+                        "confirmed": dispatch_confirmed,
+                    }
+                    dispatch_key = self.durable_store.derive_dispatch_idempotency_key(
+                        owner_id=run.owner_id,
+                        run_id=run.run_id,
+                        step_id=step.step_id,
+                        attempt=step.attempt_count,
+                        executor_id=executor_id,
+                        operation=operation,
                     )
+                    intent = self.durable_store.prepare_dispatch(
+                        claim,
+                        step_id=step.step_id,
+                        attempt=step.attempt_count,
+                        idempotency_key=dispatch_key,
+                        executor_id=executor_id,
+                        operation=operation,
+                        request_payload=request_payload,
+                    )
+                    if intent["status"] in {"accepted", "completed", "failed"}:
+                        task = intent.get("result")
+                        if not isinstance(task, dict) or not task.get("task_id"):
+                            step.status = "reconciliation_required"
+                            step.error = "persisted executor intent has no verifiable task result"
+                            run.status = "reconciliation_required"
+                            self._record_event(
+                                run, "step.reconciliation_required", step_id=step.step_id,
+                                detail={"attempt": step.attempt_count, "reason": "stored_dispatch_result_missing"},
+                            )
+                            self._persist()
+                            return self._public_payload(run)
+                        dispatch_replayed = True
+                    elif intent["status"] == "prepared":
+                        if self.require_permission_grants:
+                            grant = self.permission_store.get_grant(
+                                owner_id=run.owner_id, grant_id=step.permission_grant_id
+                            ) if step.permission_grant_id else None
+                            try:
+                                if grant is None or grant["state"] != "approved":
+                                    raise PermissionError("permission_grant_not_usable")
+                                if not session_id or session_id != step.permission_session_id:
+                                    raise PermissionError("permission_grant_session_mismatch")
+                                consumed = self.permission_store.consume_grant(
+                                    claim=claim,
+                                    grant_id=step.permission_grant_id,
+                                    principal_id=run.owner_id,
+                                    session_id=session_id,
+                                    step_id=step.step_id,
+                                    attempt=step.attempt_count,
+                                    executor_id=executor_id,
+                                    operation=operation,
+                                    request_payload=request_payload,
+                                    dispatch_idempotency_key=dispatch_key,
+                                )
+                                if consumed is None:
+                                    raise PermissionError("permission_grant_not_usable")
+                            except (PermissionError, ValueError):
+                                step.status = "awaiting_permission"
+                                step.permission_grant_id = None
+                                step.permission_session_id = None
+                                step.error = "permission grant is no longer usable; request a new grant"
+                                self._record_event(
+                                    run, "step.permission_grant_rejected", step_id=step.step_id,
+                                    detail={"attempt": step.attempt_count},
+                                )
+                                self._refresh_run_status(run)
+                                self._persist()
+                                return self._public_payload(run)
+                        started = self.durable_store.transition_dispatch(
+                            claim, dispatch_key,
+                            expected_status="prepared", status="dispatching",
+                        )
+                        if started is None:
+                            step.status = "reconciliation_required"
+                            step.error = "dispatch intent could not enter the executor boundary safely"
+                            run.status = "reconciliation_required"
+                            self._record_event(
+                                run, "step.reconciliation_required", step_id=step.step_id,
+                                detail={"attempt": step.attempt_count, "reason": "dispatch_start_conflict"},
+                            )
+                            self._persist()
+                            return self._public_payload(run)
+                        context["idempotency_key"] = dispatch_key
+                        context["request_fingerprint"] = intent["request_fingerprint"]
+                    else:
+                        # A dispatching intent may already have crossed the
+                        # external boundary. Never blindly submit it again.
+                        step.status = "reconciliation_required"
+                        step.error = "executor dispatch outcome is ambiguous; reconciliation required"
+                        run.status = "reconciliation_required"
+                        self._record_event(
+                            run, "step.reconciliation_required", step_id=step.step_id,
+                            detail={"attempt": step.attempt_count, "reason": "dispatch_intent_already_in_flight"},
+                        )
+                        self._persist()
+                        return self._public_payload(run)
+                try:
+                    if not dispatch_replayed:
+                        task = self.runtime.submit(
+                            step.objective,
+                            requested_agent=step.requested_agent,
+                            context=context,
+                            confirmed=dispatch_confirmed,
+                        )
                 except Exception as exc:
+                    if self.durable_store is not None and dispatch_key:
+                        claim = self._claim_context.claims.get(run.run_id)
+                        if claim is not None:
+                            self.durable_store.transition_dispatch(
+                                claim, dispatch_key,
+                                expected_status="dispatching",
+                                status="reconciliation_required",
+                            )
                     step.status = "reconciliation_required"
                     step.error = "executor outcome is unknown; reconciliation required"
                     run.status = "reconciliation_required"
@@ -293,6 +660,82 @@ class AgentOrchestrator:
                     raise RuntimeError(
                         "executor submission outcome is ambiguous; operator reconciliation required"
                     ) from exc
+
+                if self.durable_store is not None and dispatch_key and not dispatch_replayed:
+                    claim = self._claim_context.claims.get(run.run_id)
+                    executor_status = str(task.get("status") or "")
+                    intent_status = {
+                        "completed": "completed",
+                        "failed": "failed",
+                        "awaiting_confirmation": "accepted",
+                        "queued": "accepted",
+                        "running": "accepted",
+                    }.get(executor_status, "reconciliation_required")
+                    dispatch_snapshot = {
+                        "task_id": task.get("task_id"),
+                        "status": executor_status,
+                        "result": task.get("result"),
+                        "error": task.get("error"),
+                    }
+                    try:
+                        updated_intent = self.durable_store.transition_dispatch(
+                            claim,
+                            dispatch_key,
+                            expected_status="dispatching",
+                            status=intent_status,
+                            task_id=task.get("task_id"),
+                            result=dispatch_snapshot if intent_status != "reconciliation_required" else None,
+                        ) if claim is not None else None
+                    except ValueError as exc:
+                        if claim is not None:
+                            self.durable_store.transition_dispatch(
+                                claim, dispatch_key,
+                                expected_status="dispatching",
+                                status="reconciliation_required",
+                            )
+                        # Store validation errors are fixed internal reason codes;
+                        # retain only an allowlisted code for operator diagnostics.
+                        safe_store_error = str(exc)
+                        if safe_store_error not in {
+                            "dispatch_transition_invalid",
+                            "dispatch_result_must_be_object",
+                            "dispatch_result_contains_secret_like_field",
+                            "dispatch_result_too_large",
+                        }:
+                            safe_store_error = "dispatch_result_rejected"
+                        step.status = "reconciliation_required"
+                        step.error = "executor result failed safe persistence validation; operator reconciliation required"
+                        run.status = "reconciliation_required"
+                        self._record_event(
+                            run, "step.reconciliation_required", step_id=step.step_id,
+                            detail={
+                                "attempt": context["attempt"],
+                                "reason": "executor_result_persistence_rejected",
+                                "storage_error_code": safe_store_error,
+                            },
+                        )
+                        self._persist()
+                        return self._public_payload(run)
+                    if updated_intent is None:
+                        step.status = "reconciliation_required"
+                        step.error = "executor result could not be bound to the active dispatch generation"
+                        run.status = "reconciliation_required"
+                        self._record_event(
+                            run, "step.reconciliation_required", step_id=step.step_id,
+                            detail={"attempt": context["attempt"], "reason": "dispatch_result_fence_mismatch"},
+                        )
+                        self._persist()
+                        return self._public_payload(run)
+                    if intent_status == "reconciliation_required":
+                        step.status = "reconciliation_required"
+                        step.error = "executor returned an unsupported status; reconciliation required"
+                        run.status = "reconciliation_required"
+                        self._record_event(
+                            run, "step.reconciliation_required", step_id=step.step_id,
+                            detail={"attempt": context["attempt"], "reason": "unsupported_executor_status"},
+                        )
+                        self._persist()
+                        return self._public_payload(run)
 
                 if (
                     step.status != "running"
@@ -316,7 +759,7 @@ class AgentOrchestrator:
                         },
                     )
                     self._persist()
-                    return self._payload(run)
+                    return self._public_payload(run)
 
                 if (
                     step.status != "running"
@@ -331,12 +774,39 @@ class AgentOrchestrator:
                         detail={"task_id": step.task_id, "executor_status": task.get("status")},
                     )
                     self._persist()
-                    return self._payload(run)
+                    return self._public_payload(run)
 
+                executor_result = task.get("result")
+                if executor_result is not None and (
+                    not isinstance(executor_result, dict)
+                    or _contains_sensitive_fields(executor_result)
+                ):
+                    step.task_id = task.get("task_id") or step.task_id
+                    step.status = "reconciliation_required"
+                    step.error = "executor result failed safe persistence validation"
+                    run.status = "reconciliation_required"
+                    self._record_event(
+                        run, "step.reconciliation_required", step_id=step.step_id,
+                        detail={"attempt": step.attempt_count, "reason": "unsafe_executor_result"},
+                    )
+                    self._persist()
+                    return self._public_payload(run)
+                executor_error = task.get("error")
+                if executor_error is not None and _contains_sensitive_fields(str(executor_error)):
+                    step.task_id = task.get("task_id") or step.task_id
+                    step.status = "reconciliation_required"
+                    step.error = "executor error omitted because it contained credential-like values"
+                    run.status = "reconciliation_required"
+                    self._record_event(
+                        run, "step.reconciliation_required", step_id=step.step_id,
+                        detail={"attempt": step.attempt_count, "reason": "unsafe_executor_error"},
+                    )
+                    self._persist()
+                    return self._public_payload(run)
                 step.task_id = task["task_id"]
                 step.status = task["status"]
-                step.result = task.get("result")
-                step.error = task.get("error")
+                step.result = executor_result
+                step.error = executor_error
                 run.updated_at = time.time()
                 progressed = True
                 self._record_event(
@@ -367,7 +837,7 @@ class AgentOrchestrator:
                         )
                     self._refresh_run_status(run)
                     self._persist()
-                    return self._payload(run)
+                    return self._public_payload(run)
 
             if not progressed:
                 break
@@ -379,9 +849,73 @@ class AgentOrchestrator:
 
         self._refresh_run_status(run)
         self._persist()
-        return self._payload(run)
+        return self._public_payload(run)
 
-    def confirm(self, run_id: str, *, owner_id: str | None = None) -> dict[str, Any]:
+    def reconcile_executor_callback(
+        self, run_id: str, callback_id: str, *, owner_id: str | None = None
+    ) -> dict[str, Any]:
+        """Apply a verified terminal callback only under a fresh durable claim."""
+        if self.durable_store is None:
+            raise ValueError("executor callback reconciliation requires database orchestration")
+        with self._execution_lock:
+            with self._claim_run(run_id, owner_id):
+                run = self._require(run_id, owner_id=owner_id)
+                claim = self._claim_context.claims.get(run_id)
+                if claim is None:
+                    raise ValueError("executor callback reconciliation requires an active claim")
+                callback = self.durable_store.get_executor_callback(
+                    run.owner_id or "", run_id, callback_id
+                )
+                if callback is None or callback.get("authentication_status") != "verified":
+                    raise ValueError("verified executor callback was not found")
+                validated_result = None
+                if callback.get("status") == "completed":
+                    callback_payload = callback.get("payload")
+                    raw_result = (
+                        callback_payload.get("result")
+                        if isinstance(callback_payload, dict) else None
+                    )
+                    if not isinstance(raw_result, dict):
+                        raise ValueError("executor_callback_result_missing_measured_evidence")
+                    # A signed callback proves the executor identity, not that
+                    # its claimed completion contains canonical measured usage,
+                    # a committed ledger entry and hash-linked evidence.
+                    # Reuse the same validator as AgentTaskQueue before allowing
+                    # this alternate completion path to mutate orchestration.
+                    validated_result = AgentTaskQueue._validate_governed_result(raw_result)
+                reconciled = self.durable_store.apply_executor_callback(
+                    claim, callback_id, allow_stale=True
+                )
+                if reconciled is None:
+                    raise ValueError("verified executor callback was not found")
+                step = self._step(run, reconciled["step_id"])
+                if step.attempt_count != reconciled["attempt"]:
+                    raise ValueError("executor callback attempt no longer matches the step")
+                step.task_id = reconciled.get("task_id") or step.task_id
+                step.status = reconciled["step_status"]
+                step.result = validated_result if step.status == "completed" else None
+                # Do not project arbitrary executor exception text into the
+                # owner-visible orchestration result or event stream.
+                step.error = "executor_callback_failed" if step.status == "failed" else None
+                self._record_event(
+                    run,
+                    "step.executor_callback_reconciled",
+                    step_id=step.step_id,
+                    detail={
+                        "callback_id": callback_id,
+                        "attempt": reconciled["attempt"],
+                        "task_id": step.task_id,
+                        "status": reconciled["status"],
+                    },
+                )
+                self._refresh_run_status(run)
+                self._persist()
+                return self._public_payload(run)
+
+    def confirm(
+        self, run_id: str, *, owner_id: str | None = None,
+        session_id: str | None = None,
+    ) -> dict[str, Any]:
         # Keep validation, confirmation, persistence and any subsequent dispatch
         # in the same lifecycle critical section. Duplicate requests serialize.
         with self._execution_lock:
@@ -394,9 +928,26 @@ class AgentOrchestrator:
                         "orchestration requires operator reconciliation before confirmation"
                     )
                 waiting = [step for step in run.steps if step.status == "awaiting_confirmation"]
+                if self.require_permission_grants:
+                    for step in waiting:
+                        grant = (
+                            self.permission_store.get_grant(
+                                owner_id=run.owner_id, grant_id=step.permission_grant_id
+                            )
+                            if step.permission_grant_id else None
+                        )
+                        if (
+                            grant is None
+                            or grant["state"] != "consumed"
+                            or not session_id
+                            or session_id != step.permission_session_id
+                        ):
+                            raise PermissionError(
+                                "confirmation requires the consumed grant and original owner session"
+                            )
                 if not waiting:
                     if run.status == "completed":
-                        return self._payload(run)
+                        return self._public_payload(run)
                     raise ValueError("orchestration has no pending confirmation")
 
                 self._record_event(run, "run.confirmation_received")
@@ -412,11 +963,44 @@ class AgentOrchestrator:
                         detail={"task_id": step.task_id},
                     )
                     self._persist()
+                    dispatch_key = None
+                    dispatch_claim = None
+                    if self.durable_store is not None:
+                        dispatch_claim = self._claim_context.claims.get(run.run_id)
+                        if dispatch_claim is None or not run.owner_id:
+                            step.status = "reconciliation_required"
+                            step.error = "confirmation has no active durable dispatch claim"
+                            run.status = "reconciliation_required"
+                            self._persist()
+                            raise ValueError("confirmation requires an active durable dispatch claim")
+                        dispatch_key = self.durable_store.derive_dispatch_idempotency_key(
+                            owner_id=run.owner_id,
+                            run_id=run.run_id,
+                            step_id=step.step_id,
+                            attempt=step.attempt_count,
+                            executor_id="research_os.agent_task_queue",
+                            operation="agent_task.submit",
+                        )
+                        intent = self.durable_store.get_dispatch_intent(
+                            run.owner_id, run.run_id, dispatch_key
+                        )
+                        if intent is None or intent.get("status") != "accepted":
+                            step.status = "reconciliation_required"
+                            step.error = "confirmed task has no accepted durable dispatch intent"
+                            run.status = "reconciliation_required"
+                            self._persist()
+                            raise ValueError("confirmation dispatch intent is not in an accepted state")
                     try:
                         if not step.task_id:
                             raise ValueError("confirmation task identifier is unavailable")
                         task = self.runtime.confirm(step.task_id)
                     except Exception as exc:
+                        if self.durable_store is not None and dispatch_key and dispatch_claim is not None:
+                            self.durable_store.transition_dispatch(
+                                dispatch_claim, dispatch_key,
+                                expected_status="accepted",
+                                status="reconciliation_required",
+                            )
                         step.status = "reconciliation_required"
                         step.error = "confirmation outcome is unknown; reconciliation required"
                         run.status = "reconciliation_required"
@@ -430,10 +1014,57 @@ class AgentOrchestrator:
                             "confirmation outcome is ambiguous; operator reconciliation required"
                         ) from exc
 
-                    step.task_id = task["task_id"]
-                    step.status = task["status"]
-                    step.result = task.get("result")
-                    step.error = task.get("error")
+                    task_status = str(task.get("status") or "")
+                    if self.durable_store is not None and dispatch_key and dispatch_claim is not None:
+                        durable_status = {
+                            "completed": "completed",
+                            "failed": "failed",
+                            "reconciliation_required": "reconciliation_required",
+                        }.get(task_status)
+                        if durable_status is None and task_status not in {
+                            "queued", "running", "awaiting_confirmation"
+                        }:
+                            durable_status = "reconciliation_required"
+                        if durable_status is not None:
+                            snapshot = {
+                                "task_id": task.get("task_id"),
+                                "status": task_status,
+                                "result": task.get("result"),
+                                "error": task.get("error"),
+                            }
+                            try:
+                                updated_intent = self.durable_store.transition_dispatch(
+                                    dispatch_claim, dispatch_key,
+                                    expected_status="accepted",
+                                    status=durable_status,
+                                    task_id=task.get("task_id"),
+                                    result=snapshot if durable_status in {"completed", "failed"} else None,
+                                )
+                            except Exception as exc:
+                                updated_intent = None
+                            if updated_intent is None:
+                                step.status = "reconciliation_required"
+                                step.error = "confirmed executor result could not be durably recorded"
+                                run.status = "reconciliation_required"
+                                run.updated_at = time.time()
+                                self._record_event(
+                                    run, "step.reconciliation_required", step_id=step.step_id,
+                                    detail={"reason": "confirmation_result_persistence_failed"},
+                                )
+                                self._persist()
+                                raise ValueError(
+                                    "confirmation result could not be durably recorded; reconciliation required"
+                                )
+                    step.task_id = task.get("task_id") or step.task_id
+                    step.status = task_status if task_status in {
+                        "completed", "failed", "reconciliation_required",
+                        "queued", "running", "awaiting_confirmation",
+                    } else "reconciliation_required"
+                    step.result = task.get("result") if step.status == "completed" else None
+                    step.error = task.get("error") if step.status == "failed" else (
+                        "confirmation outcome is unknown; reconciliation required"
+                        if step.status == "reconciliation_required" else None
+                    )
                     run.updated_at = time.time()
                     self._record_event(
                         run,
@@ -448,7 +1079,13 @@ class AgentOrchestrator:
                         },
                     )
                     self._persist()
-                return self.execute(run_id, confirmed=True, owner_id=owner_id)
+                    if step.status in {"reconciliation_required", "queued", "running", "awaiting_confirmation"}:
+                        self._refresh_run_status(run)
+                        self._persist()
+                        return self._public_payload(run)
+                return self.execute(
+                    run_id, confirmed=True, owner_id=owner_id, session_id=session_id
+                )
 
     def retry(
         self,
@@ -456,6 +1093,7 @@ class AgentOrchestrator:
         step_id: str | None = None,
         *,
         owner_id: str | None = None,
+        session_id: str | None = None,
     ) -> dict[str, Any]:
         # Retry eligibility and reset are part of the same serialized lifecycle
         # transition as the following dispatch.
@@ -499,6 +1137,8 @@ class AgentOrchestrator:
                     step.task_id = None
                     step.result = None
                     step.error = None
+                    step.permission_grant_id = None
+                    step.permission_session_id = None
                     retried += 1
                     self._record_event(
                         run,
@@ -517,7 +1157,7 @@ class AgentOrchestrator:
                 run.status = "planned"
                 run.updated_at = time.time()
                 self._persist()
-                return self.execute(run_id, owner_id=owner_id)
+                return self.execute(run_id, owner_id=owner_id, session_id=session_id)
 
     def cancel(self, run_id: str, *, owner_id: str | None = None) -> dict[str, Any]:
         # Cancellation is successful only when the executor returns an explicit,
@@ -527,7 +1167,7 @@ class AgentOrchestrator:
             with self._claim_run(run_id, owner_id):
                 run = self._require(run_id, owner_id=owner_id)
                 if run.status == "cancelled":
-                    return self._payload(run)
+                    return self._public_payload(run)
                 if run.status in {"completed", "failed"}:
                     raise ValueError(f"cannot cancel terminal orchestration run: {run.status}")
 
@@ -607,7 +1247,7 @@ class AgentOrchestrator:
                     },
                 )
                 self._persist()
-                return self._payload(run)
+                return self._public_payload(run)
 
     def get(self, run_id: str, *, owner_id: str | None = None) -> dict[str, Any]:
         return self._payload(self._require(run_id, owner_id=owner_id))
@@ -668,7 +1308,7 @@ class AgentOrchestrator:
             if limit is not None and len(filtered) >= limit:
                 break
 
-        return [self._payload(run) for run in filtered]
+        return [self._public_payload(run) for run in filtered]
 
     def _refresh_run_status(self, run: OrchestrationRun) -> None:
         previous_status = run.status
@@ -681,6 +1321,8 @@ class AgentOrchestrator:
             run.status = "failed"
         elif "awaiting_confirmation" in statuses:
             run.status = "awaiting_confirmation"
+        elif "awaiting_permission" in statuses:
+            run.status = "awaiting_permission"
         elif statuses == {"completed"}:
             run.status = "completed"
         elif "interrupted" in statuses:
@@ -870,6 +1512,20 @@ class AgentOrchestrator:
         return run
 
     @staticmethod
+    def _validated_context(value: Any) -> dict[str, Any]:
+        if not isinstance(value, dict) or _contains_sensitive_fields(value):
+            raise ValueError("persisted orchestration context contains invalid or secret-like fields")
+        return dict(value)
+
+    @staticmethod
+    def _validated_result(value: Any) -> dict[str, Any] | None:
+        if value is None:
+            return None
+        if not isinstance(value, dict) or _contains_sensitive_fields(value):
+            raise ValueError("persisted orchestration result contains invalid or secret-like fields")
+        return dict(value)
+
+    @staticmethod
     def _from_payload(payload: dict[str, Any]) -> OrchestrationRun:
         steps = [
             DelegatedStep(
@@ -877,13 +1533,15 @@ class AgentOrchestrator:
                 objective=str(item.get("objective") or ""),
                 requested_agent=item.get("requested_agent"),
                 depends_on=tuple(item.get("depends_on") or ()),
-                context=dict(item.get("context") or {}),
+                context=AgentOrchestrator._validated_context(item.get("context") or {}),
                 status=str(item.get("status") or "planned"),
                 task_id=item.get("task_id"),
-                result=item.get("result"),
+                result=AgentOrchestrator._validated_result(item.get("result")),
                 error=item.get("error"),
                 attempt_count=int(item.get("attempt_count", 0)),
                 max_attempts=int(item.get("max_attempts", _DEFAULT_MAX_ATTEMPTS)),
+                permission_grant_id=item.get("permission_grant_id"),
+                permission_session_id=item.get("permission_session_id"),
             )
             for item in payload.get("steps", [])
         ]
@@ -961,7 +1619,18 @@ class AgentOrchestrator:
 
     @staticmethod
     def _payload(run: OrchestrationRun) -> dict[str, Any]:
+        # Internal persistence must retain the session binding so a subsequent
+        # request can revalidate the same authenticated session before dispatch.
         return asdict(run)
+
+    @staticmethod
+    def _public_payload(run: OrchestrationRun) -> dict[str, Any]:
+        payload = AgentOrchestrator._payload(run)
+        # The session binding is server-side authorization state, not an API
+        # field. Never serialize it back to a client or timeline consumer.
+        for step in payload.get("steps", []):
+            step.pop("permission_session_id", None)
+        return payload
 
     def close(self) -> None:
         if self.durable_store is not None:

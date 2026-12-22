@@ -74,6 +74,33 @@ class DurableBackupTests(unittest.TestCase):
             restore_backup(self.archive, destination, apply=True)
         self.assertEqual((destination / "keep.txt").read_text(encoding="utf-8"), "keep")
 
+    def test_restore_refuses_symlink_destination(self):
+        build_backup(self.source, self.archive)
+        target = self.root / "actual-target"
+        target.mkdir()
+        destination = self.root / "restored-link"
+        try:
+            destination.symlink_to(target, target_is_directory=True)
+        except (OSError, NotImplementedError) as exc:
+            self.skipTest(f"directory symlinks unavailable: {exc}")
+        with self.assertRaisesRegex(BackupError, "path must not contain symbolic links"):
+            restore_backup(self.archive, destination, apply=True)
+        self.assertEqual(list(target.iterdir()), [])
+
+    def test_restore_refuses_symlink_parent_directory(self):
+        build_backup(self.source, self.archive)
+        target = self.root / "actual-parent"
+        target.mkdir()
+        link_parent = self.root / "linked-parent"
+        try:
+            link_parent.symlink_to(target, target_is_directory=True)
+        except (OSError, NotImplementedError) as exc:
+            self.skipTest(f"directory symlinks unavailable: {exc}")
+        destination = link_parent / "restored"
+        with self.assertRaisesRegex(BackupError, "path must not contain symbolic links"):
+            restore_backup(self.archive, destination, apply=True)
+        self.assertEqual(list(target.iterdir()), [])
+
     def _rewrite_manifest(self, name, mutate):
         build_backup(self.source, self.archive)
         malformed = self.root / name

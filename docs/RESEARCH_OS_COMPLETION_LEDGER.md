@@ -22,13 +22,13 @@ This is the current status source of truth. Historical reports retain their orig
 
 | Work package | Current PR | State | Remaining acceptance |
 |---|---|---|---|
-| WP-03 executor idempotency and delayed callback reconciliation | [PR #140](https://github.com/phakphum12345/Drive-letter/pull/140) | Draft; implementation underway; exact-head CI not yet reported | Downstream provider idempotency contract/evidence, PostgreSQL multi-process tests, callback reconciliation tests, full exact-head CI and independent security review |
-| WP-04 authoritative per-step permission grants | [PR #141](https://github.com/phakphum12345/Drive-letter/pull/141) | Draft; durable grant store plus owner-only API and dispatch-time consumption integration added; exact-head CI pending | PostgreSQL concurrency/revocation, session-revocation and forged-field adversarial tests, independent authorization review and post-merge verification |
+| WP-03 executor idempotency and delayed callback reconciliation | [PR #171](https://github.com/phakphum12345/Drive-letter/pull/171) | Merged to main at `301d2d8cc6bd0f4d4771ca7addd194ea5d823851`; all 20 post-merge workflows passed | Downstream provider must enforce the same idempotency key for external exactly-once side effects; otherwise at-most-once plus reconciliation remains the guarantee |
+| WP-04 authoritative per-step permission grants | [PR #172](https://github.com/phakphum12345/Drive-letter/pull/172) | Refreshed on current main; backend implementation and adversarial tests in progress; exact-head CI pending | Exact-head PostgreSQL/API/owner-isolation CI, merge and post-merge verification; owner UI stacked in [PR #174](https://github.com/phakphum12345/Drive-letter/pull/174) |
 | WP-05 live two-principal OAuth staging | No implementation PR | Blocked on owner-provided staging | Approved OAuth test application and two independent staging principals; login/refresh/revoke and cross-tenant access matrix |
 
 ### WP-03 implementation snapshot
 
-PR #140 currently includes:
+PR #171 is merged and now includes:
 - Durable dispatch-intent, callback-inbox and callback-conflict tables.
 - Stable owner/run/step/attempt/executor/operation idempotency key and immutable request fingerprint.
 - Claim/fencing-validated `prepared → dispatching → accepted/completed/failed/reconciliation_required` transitions.
@@ -44,14 +44,14 @@ Callback ingress is disabled unless `RESEARCH_OS_EXECUTOR_CALLBACK_SECRET` is co
 
 ### WP-04 implementation snapshot
 
-PR #141 currently includes:
+PR #172 currently includes:
 - Durable owner-scoped grant and append-only permission-audit tables.
 - Immutable fingerprint binding owner, principal, session, run, step, attempt, executor, operation and canonical request payload.
 - Pending/approved/denied/consumed lifecycle, bounded expiry, revocation and atomic one-time consumption.
 - Consumption validates the active WP-02 claim and fencing generation and binds the grant to a WP-03 dispatch idempotency key.
 - Focused tests cover default-deny, exact binding, one-time consumption, revocation, stale fencing, concurrency race and audit.
 
-**WP-04 limitation:** the grant store is not yet wired into authenticated API sessions or enforced immediately before dispatch. Do not treat the existence of a grant record as authorization until that integration and server-side capability classification are complete.
+**WP-04 acceptance still pending:** backend grant enforcement is now wired to authenticated owner/session context and consumed before the WP-03 dispatch intent enters `dispatching`. Exact-head API/PostgreSQL/owner-isolation CI and post-merge verification remain required. Public run/grant responses redact session IDs, dispatch keys and fencing tokens. Flutter/web owner UI is stacked in PR #174 and must merge after PR #172.
 
 ## 3. Windows app and install acceptance
 
@@ -113,14 +113,14 @@ The GitHub rulesets listing returned an empty array. The branch-protection endpo
 - [x] WP-02 merged; exact-head CI 21/21 passed.
 - [x] Canonical Windows installer E2E passed on CI.
 - [x] Dedicated Flutter Windows component build and five-second launch smoke passed on CI.
-- [ ] WP-03 implementation, provider contract, adversarial callback tests and exact-head CI accepted.
-- [ ] WP-04 authenticated integration and dispatch-time default-deny enforcement accepted.
+- [ ] WP-03 merge and post-merge CI verified; downstream provider idempotency evidence remains a separate limitation.
+- [ ] WP-04 exact-head CI, merge, post-merge verification and owner UI PR #174 accepted.
 - [ ] WP-05 staging acceptance completed, or explicitly remains blocked by owner-provided identities.
 - [ ] Canonical UI/runtime/install architecture reconciled.
 - [ ] Installed-app authenticated interactive journey passes on a clean Windows PC.
 - [ ] Browser/iPhone/VS Code client contracts and real API-backed actions verified.
 - [ ] Data durability, backup/restore, worker deployment, observability, recovery and release evidence have explicit PASS/BLOCKED dispositions.
-- [ ] Independent security/authorization review, provenance, runbooks and post-merge verification complete.
+- [ ] Adversarial authorization tests, exact-head CI, provenance, runbooks and post-merge verification complete.
 
-**Current decision:** `NOT READY FOR PRODUCTION OR USER-PC ACCEPTANCE`. The two merged PRs close their source/CI scopes only. The open WP-03/WP-04 work and user-PC interactive acceptance remain.
+**Current decision:** `NOT READY FOR PRODUCTION OR USER-PC ACCEPTANCE`. WP-03 is merged and post-merge verified. WP-04 backend/UI and user-PC interactive acceptance remain open.
 
