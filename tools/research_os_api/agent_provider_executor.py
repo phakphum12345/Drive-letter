@@ -123,7 +123,14 @@ class GovernedAgentProviderExecutor:
 
             value = measured.value
             if isinstance(value, dict):
-                normalized = dict(value)
+                # Persist only bounded, allowlisted response fields. Provider
+                # raw payloads may contain headers, request metadata or other
+                # material that must never enter task/API result objects.
+                normalized = {"text": value.get("text")}
+                if value.get("provider") is not None:
+                    normalized["provider"] = str(value["provider"])
+                if value.get("model") is not None:
+                    normalized["model"] = str(value["model"])
             elif isinstance(value, str):
                 normalized = {"text": value}
             else:
