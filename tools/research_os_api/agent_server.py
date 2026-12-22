@@ -522,12 +522,33 @@ class AgentResearchOSHandler(ResearchOSHandler):
                         return
                 body = self._read_json()
                 if action == "execute":
-                    run = configure_orchestrator().execute(run_id, confirmed=bool(body.get("confirmed", False)), owner_id=owner_id)
+                    run = configure_orchestrator().execute(
+                        run_id,
+                        confirmed=bool(body.get("confirmed", False)),
+                        owner_id=owner_id,
+                        session_id=session_id_value,
+                    )
                 elif action == "confirm":
-                    run = configure_orchestrator().confirm(run_id, owner_id=owner_id)
+                    run = configure_orchestrator().confirm(
+                        run_id,
+                        owner_id=owner_id,
+                        session_id=session_id_value,
+                    )
                 elif action == "retry":
                     step_id = body.get("step_id")
-                    run = configure_orchestrator().retry(run_id, step_id=str(step_id).strip() if step_id else None, owner_id=owner_id)
+                    run = configure_orchestrator().retry(
+                        run_id,
+                        step_id=str(step_id).strip() if step_id else None,
+                        owner_id=owner_id,
+                        session_id=session_id_value,
+                    )
+                elif action == "reconcile":
+                    callback_id = str(body.get("callback_id") or "").strip()
+                    if not callback_id:
+                        raise ValueError("callback_id is required")
+                    run = configure_orchestrator().reconcile_executor_callback(
+                        run_id, callback_id, owner_id=owner_id
+                    )
                 else:
                     run = configure_orchestrator().cancel(run_id, owner_id=owner_id)
                 self._send(HTTPStatus.OK, {"run": run})
