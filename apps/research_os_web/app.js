@@ -1,6 +1,7 @@
 const API_BASE_URL=(window.RESEARCH_OS_API_BASE_URL||'https://research-os-api-phakphoum-v0wf.onrender.com').replace(/\/$/,'');
 const state={sessionId:null,sending:false,messages:[],deepMode:true,account:null,chatWide:false,chatSessions:[]};
 let agentNextCursor=null;
+let agentPermissionGrants=new Map();
 let historyNextCursor=null;
 let knowledgeNextCursor=null;
 const stages=['define','plan','gather','verify','synthesize','remember'];
@@ -844,6 +845,17 @@ async function refreshAgentCenter(cursor=null){
     agentNextCursor=results[2].value.page?.next_cursor||null;
   }else agentNextCursor=null;
   if($('agentRunsNext'))$('agentRunsNext').disabled=!agentNextCursor;
+  agentPermissionGrants=new Map();
+  await Promise.all(runs.flatMap(run=>(Array.isArray(run.steps)?run.steps:[])
+    .filter(step=>step&&step.permission_grant_id)
+    .map(async step=>{
+      try{
+        const grant=await request('/v1/agents/orchestrations/'+encodeURIComponent(String(run.run_id))+'/permission-grants/'+encodeURIComponent(String(step.permission_grant_id)));
+        if(grant.grant)agentPermissionGrants.set(String(step.permission_grant_id),grant.grant);
+      }catch(error){
+        if(!String(error.message||error).includes('404'))console.warn('Permission grant state unavailable',error);
+      }
+    })));
   $('agentRunCount').textContent=runs.length+' run(s)';
   if(results[2].status!=='fulfilled')agentCard($('agentRuns'),'Workflow API unavailable',String(results[2].reason?.message||results[2].reason),'UNAVAILABLE');
   else if(!runs.length)agentCard($('agentRuns'),'No workflow runs','Create a plan to begin','EMPTY');
@@ -854,9 +866,40 @@ async function refreshAgentCenter(cursor=null){
     const actions=document.createElement('div');actions.className='agent-actions';
     const addAction=(label,action)=>{const button=document.createElement('button');button.type='button';button.className='subtle-button';button.textContent=label;button.addEventListener('click',()=>runAgentAction(id,action));actions.appendChild(button);};
     const timeline=document.createElement('button');timeline.type='button';timeline.className='subtle-button';timeline.textContent='Timeline';timeline.addEventListener('click',()=>loadAgentTimeline(id));actions.appendChild(timeline);
+    let approvedStepAvailable=false;
+    const waitingSteps=(Array.isArray(run.steps)?run.steps:[]).filter(step=>step&&step.status==='awaiting_permission');
+    waitingSteps.forEach(step=>{
+      const stepId=String(step.step_id||'step');
+      const grantId=String(step.permission_grant_id||'');
+      const grant=grantId?agentPermissionGrants.get(grantId):null;
+      const grantState=String(grant?.state||(grantId?'unavailable':'not_requested'));
+      const panel=document.createElement('div');panel.className='agent-actions agent-permission-panel';
+      const detail=document.createElement('small');
+      detail.textContent='Permission · '+stepId+' · '+String(step.objective||'')+' · attempt '+String(Number(step.attempt_count||0)+1)+' · '+grantState+
+        (grant?.executor_id?' · '+grant.executor_id+'/'+String(grant.operation||''):'');
+      panel.appendChild(detail);
+      const permissionButton=(label,action)=>{
+        const button=document.createElement('button');button.type='button';button.className='subtle-button';button.textContent=label;
+        button.addEventListener('click',()=>runAgentPermissionAction(id,stepId,grantId,action));panel.appendChild(button);
+      };
+      if(owner){
+        if(!grantId||['denied','expired','revoked','unavailable'].includes(grantState))permissionButton('Request step permission','request');
+        if(grantState==='pending'){
+          permissionButton('Approve exact step','approve');
+          permissionButton('Deny','deny');
+          permissionButton('Revoke','revoke');
+        }
+        if(grantState==='approved'){
+          approvedStepAvailable=true;
+          permissionButton('Revoke','revoke');
+        }
+      }
+      card.appendChild(panel);
+    });
     if(owner){
       if(status==='awaiting_confirmation')addAction('Approve','confirm');
       if(status==='planned')addAction('Execute','execute');
+      if(status==='awaiting_permission'&&approvedStepAvailable)addAction('Execute approved step','execute');
       if(status==='failed')addAction('Retry','retry');
       if(!['completed','failed','cancelled'].includes(status))addAction('Cancel','cancel');
     }
@@ -882,6 +925,31 @@ async function createAgentRun(event){
   }catch(error){$('agentsStatus').textContent='Create plan failed: '+String(error.message||error);}
   finally{$('agentCreateButton').disabled=false;}
 }
+async function runAgentPermissionAction(runId,stepId,grantId,action){
+  if(String(state.account?.role||'').toUpperCase()!=='OWNER'){
+    $('agentsStatus').textContent='OWNER role required for permission decisions';return;
+  }
+  const prompts={
+    request:'Request permission for this exact step and attempt?',
+    approve:'Approve this exact immutable step request? Approval does not execute it.',
+    deny:'Deny this exact step request?',
+    revoke:'Revoke this unconsumed step permission?'
+  };
+  if(!window.confirm(prompts[action]||'Continue?'))return;
+  const root='/v1/agents/orchestrations/'+encodeURIComponent(runId);
+  let path=root,body={};
+  if(action==='request')path+='/steps/'+encodeURIComponent(stepId)+'/permission-grant';
+  else{
+    path+='/permission-grants/'+encodeURIComponent(grantId)+'/'+(action==='approve'?'approve':action==='deny'?'deny':'revoke');
+    body={reason:'Owner '+action+' exact step grant'};
+  }
+  $('agentsStatus').textContent='Submitting step permission '+action+'…';
+  try{
+    await request(path,{method:'POST',body:JSON.stringify(body)});
+    await refreshAgentCenter();
+    $('agentsStatus').textContent='Step permission '+action+' request completed';
+  }catch(error){$('agentsStatus').textContent='Step permission '+action+' failed: '+String(error.message||error);}
+}
 async function runAgentAction(runId,action){
   if(String(state.account?.role||'').toUpperCase()!=='OWNER'){
     $('agentsStatus').textContent='OWNER role required for workflow control actions';return;
@@ -889,7 +957,7 @@ async function runAgentAction(runId,action){
   const prompts={confirm:'Approve this orchestration?',execute:'Execute this workflow now?',retry:'Retry this failed workflow?',cancel:'Cancel this workflow?'};
   if(!window.confirm(prompts[action]||'Continue?'))return;
   const path='/v1/agents/orchestrations/'+encodeURIComponent(runId)+'/'+action;
-  const body=action==='execute'?{confirmed:true}:{};
+  const body={};
   $('agentsStatus').textContent='Submitting '+action+' request…';
   try{await request(path,{method:'POST',body:JSON.stringify(body)});await refreshAgentCenter();$('agentsStatus').textContent='Workflow '+action+' request completed';}
   catch(error){$('agentsStatus').textContent='Workflow '+action+' failed: '+String(error.message||error);}
