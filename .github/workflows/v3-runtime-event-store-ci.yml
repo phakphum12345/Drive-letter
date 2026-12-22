@@ -7,6 +7,9 @@ on:
       - main
     paths:
       - 'v3/research_os_v3/queue.py'
+      - 'v3/research_os_v3/test_queue_lease.py'
+      - 'v3/research_os_v3/test_queue_lease_fencing.py'
+      - 'v3/research_os_v3/test_queue_concurrency.py'
       - 'v3/research_os_v3/durable_events.py'
       - 'v3/research_os_v3/workflow_projection.py'
       - 'v3/scripts/drain_outbox.py'
@@ -44,4 +47,4 @@ jobs:
       - name: Run event store tests
         env:
           PYTHONPATH: v3
-        run: python -m unittest v3.tests.test_queue_outbox v3.tests.test_durable_events v3.tests.test_workflow_projection v3.tests.test_runtime_metrics -v
+        run: python -m unittest v3.tests.test_queue_outbox v3.tests.test_durable_events v3.tests.test_workflow_projection v3.tests.test_runtime_metrics v3.research_os_v3.test_queue_lease v3.research_os_v3.test_queue_lease_fencing v3.research_os_v3.test_queue_concurrency -v
