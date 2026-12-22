@@ -7,6 +7,8 @@ import tempfile
 import unittest
 from pathlib import Path
 
+from tools.mcp_engine.server import LEGACY_PROTOCOL_VERSION, PROTOCOL_VERSION, _tool_specs
+
 
 class McpStdioServerTests(unittest.TestCase):
     def setUp(self):
@@ -27,6 +29,34 @@ class McpStdioServerTests(unittest.TestCase):
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertEqual(result.stderr, "")
         return [json.loads(line) for line in result.stdout.splitlines() if line.strip()]
+
+    def test_machine_readable_protocol_contract_matches_server_and_pinned_sdk(self):
+        root = Path(__file__).resolve().parents[1]
+        contract = json.loads(
+            (root / "tools" / "mcp_engine" / "protocol_contract.json").read_text(encoding="utf-8")
+        )
+        requirements = (
+            root / "tools" / "mcp_engine" / "test-requirements.txt"
+        ).read_text(encoding="utf-8").splitlines()
+        self.assertEqual(contract["transport"], "stdio")
+        self.assertFalse(contract["remote_http_listener"])
+        self.assertEqual(contract["protocol"]["modern_version"], PROTOCOL_VERSION)
+        self.assertEqual(
+            contract["protocol"]["legacy_compatibility_version"],
+            LEGACY_PROTOCOL_VERSION,
+        )
+        self.assertEqual(contract["protocol"]["sdk"], {
+            "package": "mcp",
+            "version": "2.4.0",
+            "requirements_file": "tools/mcp_engine/test-requirements.txt",
+        })
+        self.assertIn("mcp==2.4.0", requirements)
+        self.assertFalse(contract["capabilities"]["write_tools"])
+        self.assertEqual(
+            {tool["name"] for tool in contract["tools"]},
+            {tool["name"] for tool in _tool_specs()},
+        )
+        self.assertTrue(all(tool["operation"] == "READ_ONLY" for tool in contract["tools"]))
 
     def test_legacy_initialize_and_tools_list_expose_only_read_only_tools(self):
         replies = self.request([
