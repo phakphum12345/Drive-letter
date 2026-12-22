@@ -6,6 +6,9 @@ on:
     paths:
       - "tools/mcp_engine/**"
       - "tests/test_native_mcp_engine.py"
+      - "tests/test_native_mcp_server.py"
+      - "tools/mcp_engine/protocol_contract.json"
+      - "tools/mcp_engine/test-requirements.txt"
       - ".github/workflows/native-mcp-engine-tests.yml"
   push:
     branches: [main]
@@ -29,10 +32,14 @@ jobs:
         uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5
         with:
           python-version: "3.12"
+      - name: Install pinned MCP SDK test dependency
+        run: python -m pip install --disable-pip-version-check -r tools/mcp_engine/test-requirements.txt
       - name: Verify engine test scope
         run: |
           python --version
           test -f tools/mcp_engine/engine.py
           test -f tests/test_native_mcp_engine.py
-      - name: Run native MCP Engine tests
-        run: python -m unittest discover -s tests -p "test_native_mcp_engine.py" -v
+          test -f tests/test_native_mcp_server.py
+          python -c "import mcp; print('MCP SDK version:', mcp.__version__)"
+      - name: Run native MCP Engine and stdio protocol tests
+        run: python -m unittest discover -s tests -p "test_native_mcp_*.py" -v
