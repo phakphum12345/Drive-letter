@@ -130,6 +130,28 @@ class McpStdioServerTests(unittest.TestCase):
         self.assertEqual(replies[1]["id"], 9)
         self.assertEqual(replies[1]["result"], {})
 
+    def test_oversized_tool_result_is_bounded_and_server_recovers(self):
+        (self.root / "large-left.txt").write_text("a" * 600_000 + "\\n", encoding="utf-8")
+        (self.root / "large-right.txt").write_text("b" * 600_000 + "\\n", encoding="utf-8")
+        replies = self.request([
+            {
+                "jsonrpc": "2.0", "id": 10, "method": "tools/call",
+                "params": {
+                    "_meta": {"io.modelcontextprotocol/protocolVersion": "2026-07-28"},
+                    "name": "diff_files",
+                    "arguments": {"left_path": "large-left.txt", "right_path": "large-right.txt"},
+                },
+            },
+            {
+                "jsonrpc": "2.0", "id": 11, "method": "tools/list",
+                "params": {"_meta": {"io.modelcontextprotocol/protocolVersion": "2026-07-28"}},
+            },
+        ])
+        self.assertEqual(replies[0]["error"]["code"], -32000)
+        self.assertIn("1 MiB output limit", replies[0]["error"]["message"])
+        self.assertEqual(replies[1]["id"], 11)
+        self.assertIn("inspect_file", {tool["name"] for tool in replies[1]["result"]["tools"]})
+
     def test_no_write_side_effects(self):
         before = sorted(p.name for p in self.root.iterdir())
         self.request([{
