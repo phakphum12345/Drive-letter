@@ -128,15 +128,23 @@ class AgentRuntimeIdempotencyTests(unittest.TestCase):
             "idempotency_key": "ros-dispatch-v1-owner-scope",
             "request_fingerprint": "b" * 64,
             "orchestration_run_id": "run-owner-one",
-            "orchestration_principal_scope": "principal-one-hash",
+            "orchestration_principal_scope": hashlib.sha256(b"owner-one").hexdigest(),
         }
         second = {
             **first,
             "orchestration_run_id": "run-owner-two",
-            "orchestration_principal_scope": "principal-two-hash",
+            "orchestration_principal_scope": hashlib.sha256(b"owner-two").hexdigest(),
         }
-        one = self.runtime.submit("summarize project metadata", context=first)
-        two = self.runtime.submit("summarize project metadata", context=second)
+        one = self.runtime.submit(
+            "summarize project metadata",
+            context=first,
+            trusted_principal_id="owner-one",
+        )
+        two = self.runtime.submit(
+            "summarize project metadata",
+            context=second,
+            trusted_principal_id="owner-two",
+        )
         self.assertNotEqual(one["task_id"], two["task_id"])
         self.assertEqual(len(self.runtime._tasks), 2)
     def test_concurrent_same_key_submission_executes_only_one_task(self):
