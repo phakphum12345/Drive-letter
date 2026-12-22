@@ -330,7 +330,13 @@ void main() {
     await tester.tap(find.byKey(const Key('permission-approve-run-permission-123-write-record')));
     await tester.pumpAndSettle();
     expect(find.byKey(const Key('step-permission-preview')), findsOneWidget);
-    expect(find.textContaining('Write one approved record'), findsOneWidget);
+    expect(
+      find.descendant(
+        of: find.byKey(const Key('step-permission-preview')),
+        matching: find.textContaining('Write one approved record'),
+      ),
+      findsOneWidget,
+    );
     await tester.tap(find.byKey(const Key('step-permission-decision-submit')));
     await tester.pumpAndSettle();
     expect(api.permissionApproveCalls, 1);
