@@ -52,10 +52,18 @@ class OpenAICompatibleProvider(AIProvider):
 
     name = "openai-compatible"
 
-    def __init__(self, *, endpoint: str, api_key: str | None, default_model: str):
+    def __init__(
+        self,
+        *,
+        endpoint: str,
+        api_key: str | None,
+        default_model: str,
+        provider_name: str = "openai-compatible",
+    ):
         self.endpoint = endpoint
         self.api_key = api_key
         self.default_model = default_model
+        self.name = provider_name
 
     def generate(self, prompt: str, *, system: str = "", model: str | None = None) -> ProviderResult:
         selected = model or self.default_model
@@ -248,16 +256,41 @@ def build_provider(name: str | None = None) -> AIProvider:
     selected = (name or os.getenv("RESEARCH_OS_PROVIDER", "mock")).lower()
     if selected == "mock":
         return MockProvider()
-    if selected in {"openai", "openai-compatible", "local"}:
+    if selected == "local":
+        # Keep readiness and execution on the same Ollama-specific variables.
+        # OLLAMA_BASE_URL may be an origin or an OpenAI-compatible /v1 base.
+        ollama_base = (os.getenv("OLLAMA_BASE_URL") or "").strip().rstrip("/")
+        explicit_endpoint = (os.getenv("RESEARCH_OS_OPENAI_ENDPOINT") or "").strip()
+        if ollama_base:
+            if ollama_base.endswith("/chat/completions"):
+                endpoint = ollama_base
+            elif ollama_base.endswith("/v1"):
+                endpoint = ollama_base + "/chat/completions"
+            else:
+                endpoint = ollama_base + "/v1/chat/completions"
+        else:
+            endpoint = explicit_endpoint or "http://localhost:11434/v1/chat/completions"
+        model = (
+            (os.getenv("OLLAMA_MODEL") or "").strip()
+            or _env_or_default("RESEARCH_OS_OPENAI_MODEL", "local-model")
+        )
+        return OpenAICompatibleProvider(
+            endpoint=endpoint,
+            api_key=None,
+            default_model=model,
+            provider_name="local",
+        )
+    if selected in {"openai", "openai-compatible"}:
         endpoint = _env_or_default(
             "RESEARCH_OS_OPENAI_ENDPOINT",
-            "http://localhost:11434/v1/chat/completions",
+            "https://api.openai.com/v1/chat/completions",
         )
-        model = _env_or_default("RESEARCH_OS_OPENAI_MODEL", "local-model")
+        model = _env_or_default("RESEARCH_OS_OPENAI_MODEL", "default")
         return OpenAICompatibleProvider(
             endpoint=endpoint,
             api_key=os.getenv("RESEARCH_OS_OPENAI_API_KEY"),
             default_model=model,
+            provider_name="openai-compatible",
         )
     if selected == "anthropic":
         key = os.getenv("RESEARCH_OS_ANTHROPIC_API_KEY")
