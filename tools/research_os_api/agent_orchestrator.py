@@ -631,12 +631,18 @@ class AgentOrchestrator:
                         return self._public_payload(run)
                 try:
                     if not dispatch_replayed:
-                        task = self.runtime.submit(
-                            step.objective,
-                            requested_agent=step.requested_agent,
-                            context=context,
-                            confirmed=dispatch_confirmed,
-                        )
+                        submit_kwargs = {
+                            "requested_agent": step.requested_agent,
+                            "context": context,
+                            "confirmed": dispatch_confirmed,
+                        }
+                        # Runtime execution identity comes only from the
+                        # authenticated owner stored on the orchestration run.
+                        # It is passed out-of-band and never copied into the
+                        # user-controlled step context or task response.
+                        if isinstance(self.runtime, AgentTaskQueue):
+                            submit_kwargs["trusted_principal_id"] = run.owner_id
+                        task = self.runtime.submit(step.objective, **submit_kwargs)
                 except Exception as exc:
                     if self.durable_store is not None and dispatch_key:
                         claim = self._claim_context.claims.get(run.run_id)
