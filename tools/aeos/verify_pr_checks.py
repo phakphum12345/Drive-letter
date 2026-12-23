@@ -575,6 +575,15 @@ def fetch_external_checks(repository: str, head_sha: str, current_run_id: str, p
     for item in check_runs:
         normalized = normalize_check_run(item, current_run_id)
         if normalized:
+            # First reconcile a check that was observed as queued/in-progress
+            # with its exact Actions job. That reconciliation may reveal a
+            # terminal "skipped" conclusion. Scope-specific proofs must run
+            # *after* reconciliation so an exact-SHA skip can be classified
+            # as not_applicable only when its own parent workflow and detector
+            # evidence prove the scope exclusion.
+            normalized = reconcile_pending_job_check(
+                item, normalized, repository, head_sha, current_run_id
+            )
             if pr_number:
                 normalized = prove_pages_deploy_skip(
                     item, normalized, repository, pr_number, head_sha
@@ -585,9 +594,6 @@ def fetch_external_checks(repository: str, head_sha: str, current_run_id: str, p
                 normalized = prove_apple_scope_skip(
                     item, normalized, repository, pr_number, head_sha
                 )
-            normalized = reconcile_pending_job_check(
-                item, normalized, repository, head_sha, current_run_id
-            )
             external.append(normalized)
     for item in statuses:
         normalized = normalize_status_context(item, current_run_id)

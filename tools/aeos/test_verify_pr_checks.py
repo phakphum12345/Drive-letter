@@ -506,6 +506,75 @@ class VerifyPrChecksTests(unittest.TestCase):
         )
         self.assertEqual(result["bucket"], "pending")
 
+    @patch.object(VERIFY_PR_CHECKS, "request_json")
+    @patch.object(VERIFY_PR_CHECKS, "paginate_array", return_value=[
+        {"filename": "owner_special/research_os_friend/providers.py"},
+        {"filename": "tools/aeos/verify_pr_checks.py"},
+    ])
+    @patch.object(VERIFY_PR_CHECKS, "paginate")
+    def test_fetch_external_checks_proves_scope_after_pending_job_reconciles_to_skipped(
+        self, paginate, _files, request
+    ):
+        check = {
+            "name": "Flutter macOS and iOS Xcode Recon Build",
+            "status": "in_progress",
+            "conclusion": None,
+            "head_sha": "abc123",
+            "details_url": "https://github.com/o/r/actions/runs/456/job/789",
+        }
+        scope_job = {
+            "name": "Decide whether Apple platform validation is relevant",
+            "run_id": 456,
+            "status": "completed",
+            "conclusion": "success",
+        }
+        paginate.side_effect = lambda url, key: (
+            [check] if "/check-runs?" in url
+            else [scope_job] if "/actions/runs/456/jobs?" in url
+            else []
+        )
+
+        def request_payload(url):
+            if url.endswith("/actions/jobs/789"):
+                # First call reconciles the pending check; the second proves
+                # that the terminal skip belongs to the exact Apple job.
+                return ({
+                    "run_id": 456,
+                    "head_sha": "abc123",
+                    "name": "Flutter macOS and iOS Xcode Recon Build",
+                    "status": "completed",
+                    "conclusion": "skipped",
+                }, {})
+            if url.endswith("/actions/runs/456"):
+                return ({
+                    "name": "Research OS Gate",
+                    "path": ".github/workflows/research-os-gate.yml",
+                    "event": "pull_request",
+                    "head_sha": "abc123",
+                    "status": "completed",
+                    "conclusion": "success",
+                }, {})
+            if url.endswith("/pulls/36"):
+                return ({
+                    "head": {"sha": "abc123"},
+                    "base": {"sha": "base456"},
+                }, {})
+            self.fail(f"Unexpected GitHub request: {url}")
+
+        request.side_effect = request_payload
+        result = VERIFY_PR_CHECKS.fetch_external_checks(
+            "o/r", "abc123", "999", "36"
+        )
+
+        self.assertEqual(len(result), 1)
+        self.assertEqual(result[0]["bucket"], "not_applicable")
+        self.assertEqual(
+            result[0]["source"],
+            "check_run+exact_apple_scope_evidence",
+        )
+        self.assertIn("Apple scope detector passed", result[0]["reason_code"])
+        self.assertEqual(request.call_count, 4)
+
     @patch.object(VERIFY_PR_CHECKS, "request_json", return_value=({
         "run_id": 456,
         "head_sha": "abc123",
