@@ -41,14 +41,14 @@ class FinalGateFlutterScopeTests(unittest.TestCase):
         self.assertNotIn("SCOPE_WAIVER=VERIFIED", self.scope_job)
 
     def test_flutter_job_runs_after_scope_classification_even_when_scope_is_not_relevant(self):
-        header = self.flutter_job.split("    steps:\\n", 1)[0]
+        header = self.flutter_job.split("    steps:\n", 1)[0]
         self.assertIn("needs: [detect-flutter-scope, python-gate]", header)
         self.assertIn("needs.detect-flutter-scope.result == 'success'", header)
         self.assertNotIn("outputs.run_flutter == 'true'", header)
 
     def test_apple_validation_runs_even_when_scope_is_not_relevant(self):
-        start = self.research_gate.index("  apple-quality:\\n")
-        end = self.research_gate.index("  gate:\\n", start)
+        start = self.research_gate.index("  apple-quality:\n")
+        end = self.research_gate.index("  gate:\n", start)
         apple_job = self.research_gate[start:end]
         header = apple_job.split("    steps:\\n", 1)[0]
         self.assertIn("needs.detect-apple-scope.result == 'success'", header)
@@ -59,7 +59,7 @@ class FinalGateFlutterScopeTests(unittest.TestCase):
         self.assertNotIn("= skipped", gate)
 
     def test_image_publish_policy_job_finishes_without_publishing_pull_requests(self):
-        start = self.research_ci.index("  push-image:\\n")
+        start = self.research_ci.index("  push-image:\n")
         push_job = self.research_ci[start:]
         header = push_job.split("    steps:\\n", 1)[0]
         self.assertNotIn("github.event_name == 'push'", header)
