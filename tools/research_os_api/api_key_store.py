@@ -170,7 +170,7 @@ class JsonAPIKeyStore:
                     return self._decode(value)
         return None
 
-    def revoke(self, key_id: str, revoked_at: datetime) -> StoredAPIKey:
+    def revoke(self, key_id: str, revoked_at: datetime, operation_id: str | None = None) -> StoredAPIKey:
         with self._lock:
             current = self.get(key_id)
             if current is None:
@@ -183,7 +183,7 @@ class JsonAPIKeyStore:
             self.put(updated)
             return updated
 
-    def rotate(self, old_key_id: str, expected_principal_id: str, new_record: StoredAPIKey, revoked_at: datetime) -> tuple[StoredAPIKey, StoredAPIKey]:
+    def rotate(self, old_key_id: str, expected_principal_id: str, new_record: StoredAPIKey, revoked_at: datetime, operation_id: str | None = None) -> tuple[StoredAPIKey, StoredAPIKey]:
         """Replace an active key and add its successor in one atomic file publish."""
         with self._lock:
             data = self._read()
