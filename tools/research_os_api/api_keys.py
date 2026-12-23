@@ -44,6 +44,7 @@ class APIKeyRecord:
     created_at: datetime
     expires_at: datetime | None
     revoked_at: datetime | None = None
+    operation_id: str | None = None
 
     @property
     def active(self) -> bool:
@@ -60,6 +61,7 @@ class APIKeyRecord:
             stored.created_at,
             stored.expires_at,
             stored.revoked_at,
+            stored.operation_id,
         )
 
 
@@ -123,10 +125,10 @@ class APIKeyManager:
             return None
         return APIKeyRecord.from_stored(stored)
 
-    def revoke(self, key_id: str, *, now: datetime | None = None) -> APIKeyRecord:
+    def revoke(self, key_id: str, *, now: datetime | None = None, operation_id: str | None = None) -> APIKeyRecord:
         revoked = now or datetime.now(timezone.utc)
         try:
-            return APIKeyRecord.from_stored(self._store.revoke(key_id, revoked))
+            return APIKeyRecord.from_stored(self._store.revoke(key_id, revoked, operation_id))
         except KeyError as exc:
             raise APIKeyError("unknown key") from exc
 
@@ -139,6 +141,7 @@ class APIKeyManager:
     def rotate(
         self, key_id: str, principal_id: str, scopes: set[str] | frozenset[str], *,
         expires_at: datetime | None = None, now: datetime | None = None,
+        operation_id: str | None = None,
     ) -> tuple[APIKeyRecord, str]:
         current = self._store.get(key_id)
         if current is None or current.principal_id != principal_id:
@@ -159,9 +162,11 @@ class APIKeyManager:
             frozenset(scopes),
             datetime.now(timezone.utc),
             expires_at,
+            None,
+            operation_id,
         )
         try:
-            self._store.rotate(key_id, principal_id, replacement, now or datetime.now(timezone.utc))
+            self._store.rotate(key_id, principal_id, replacement, now or datetime.now(timezone.utc), operation_id)
         except KeyError as exc:
             raise APIKeyError("unknown key") from exc
         return APIKeyRecord.from_stored(replacement), raw
