@@ -1,4 +1,4 @@
-"""Contract tests for exact-SHA Flutter scope skip evidence."""
+"""Contract tests for exact-SHA Flutter scope classification and unconditional validation."""
 from pathlib import Path
 import unittest
 
@@ -27,18 +27,20 @@ class FinalGateFlutterScopeTests(unittest.TestCase):
         self.assertIn(".github/actions/flutter-setup/", self.workflow)
         self.assertIn("research-os-final-gate|v3-candidate|v3-clean-core", self.workflow)
 
-    def test_scope_detector_records_skip_as_a_decision_not_a_pass(self):
-        self.assertIn("name: Decide whether legacy Flutter Windows validation is relevant", self.scope_job)
+    def test_scope_classifier_records_relevance_without_waiving_validation(self):
+        self.assertIn("name: Classify legacy Flutter Windows scope", self.scope_job)
         self.assertIn("outputs:", self.scope_job)
         self.assertIn("run_flutter:", self.scope_job)
-        self.assertIn("LEGACY_FLUTTER_WINDOWS=SKIP_UNRELATED_CHANGES", self.scope_job)
-        self.assertIn("SKIP_LEGACY_FLUTTER:", self.scope_job)
+        self.assertIn("LEGACY_FLUTTER_WINDOWS=SCOPE_NOT_RELEVANT_BUT_VALIDATED", self.scope_job)
+        self.assertNotIn("SKIP_LEGACY_FLUTTER:", self.scope_job)
+        self.assertNotIn("SKIPPED_BY_MANUAL_INPUT", self.scope_job)
         self.assertNotIn("SCOPE_WAIVER=VERIFIED", self.scope_job)
 
-    def test_flutter_job_is_skipped_only_when_scope_says_not_relevant(self):
-        header = self.flutter_job.split("    steps:\n", 1)[0]
-        self.assertIn("needs: detect-flutter-scope", header)
-        self.assertIn("if: needs.detect-flutter-scope.outputs.run_flutter == 'true'", header)
+    def test_flutter_job_runs_after_scope_classification_even_when_scope_is_not_relevant(self):
+        header = self.flutter_job.split("    steps:\\n", 1)[0]
+        self.assertIn("needs: [detect-flutter-scope, python-gate]", header)
+        self.assertIn("needs.detect-flutter-scope.result == 'success'", header)
+        self.assertNotIn("outputs.run_flutter == 'true'", header)
 
     def test_verifier_requires_trusted_exact_sha_scope_proof(self):
         self.assertIn("def prove_flutter_scope_skip(", self.verifier)
