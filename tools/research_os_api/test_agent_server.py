@@ -133,7 +133,7 @@ class AgentServerTests(unittest.TestCase):
         ids = {agent["agent_id"] for agent in listed["agents"]}
         self.assertIn("developer", ids)
         self.assertIn("research", ids)
-        self.assertFalse(listed["execution"]["configured"])
+        self.assertFalse(listed["execution"]["executor_configured"])
         self.assertEqual(listed["execution"]["state"], "governed_executor_not_configured")
         self.assertEqual(listed["execution"]["provider_health"], "not_checked")
 
