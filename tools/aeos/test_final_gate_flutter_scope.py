@@ -5,6 +5,8 @@ import unittest
 
 ROOT = Path(__file__).resolve().parents[2]
 WORKFLOW = ROOT / ".github" / "workflows" / "research-os-final-gate.yml"
+RESEARCH_GATE_WORKFLOW = ROOT / ".github" / "workflows" / "research-os-gate.yml"
+RESEARCH_CI_WORKFLOW = ROOT / ".github" / "workflows" / "research-os-ci.yml"
 VERIFIER = ROOT / "tools" / "aeos" / "verify_pr_checks.py"
 
 
@@ -12,6 +14,8 @@ class FinalGateFlutterScopeTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         cls.workflow = WORKFLOW.read_text(encoding="utf-8")
+        cls.research_gate = RESEARCH_GATE_WORKFLOW.read_text(encoding="utf-8")
+        cls.research_ci = RESEARCH_CI_WORKFLOW.read_text(encoding="utf-8")
         cls.verifier = VERIFIER.read_text(encoding="utf-8")
         start = cls.workflow.index("  detect-flutter-scope:\n")
         end = cls.workflow.index("  python-gate:\n", start)
@@ -41,6 +45,26 @@ class FinalGateFlutterScopeTests(unittest.TestCase):
         self.assertIn("needs: [detect-flutter-scope, python-gate]", header)
         self.assertIn("needs.detect-flutter-scope.result == 'success'", header)
         self.assertNotIn("outputs.run_flutter == 'true'", header)
+
+    def test_apple_validation_runs_even_when_scope_is_not_relevant(self):
+        start = self.research_gate.index("  apple-quality:\\n")
+        end = self.research_gate.index("  gate:\\n", start)
+        apple_job = self.research_gate[start:end]
+        header = apple_job.split("    steps:\\n", 1)[0]
+        self.assertIn("needs.detect-apple-scope.result == 'success'", header)
+        self.assertNotIn("outputs.run_apple == 'true'", header)
+        gate_start = self.research_gate.index("  gate:\\n")
+        gate = self.research_gate[gate_start:]
+        self.assertIn("needs.apple-quality.result", gate)
+        self.assertNotIn("= skipped", gate)
+
+    def test_image_publish_policy_job_finishes_without_publishing_pull_requests(self):
+        start = self.research_ci.index("  push-image:\\n")
+        push_job = self.research_ci[start:]
+        header = push_job.split("    steps:\\n", 1)[0]
+        self.assertNotIn("github.event_name == 'push'", header)
+        self.assertIn("IMAGE_PUBLISH=NOT_APPLICABLE_FOR_PULL_REQUEST", push_job)
+        self.assertIn("github.event_name == 'push' && needs.registry-credentials.outputs.available == 'true'", push_job)
 
     def test_verifier_requires_trusted_exact_sha_scope_proof(self):
         self.assertIn("def prove_flutter_scope_skip(", self.verifier)
