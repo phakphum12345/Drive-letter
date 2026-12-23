@@ -147,15 +147,20 @@ class ManagementServiceTests(unittest.TestCase):
         with patch.object(
             self.service.store, "commit_key_rotation",
             side_effect=[OSError("simulated metadata commit failure"), commit],
-        ):
+        ) as commit_mock:
             with self.assertRaisesRegex(OSError, "simulated metadata commit failure"):
                 self.service.rotate_api_key(
                     old_id, {"scopes": ["scope:read"], "entitlement_id": "ent-1"}, actor="owner-1"
                 )
 
-        old_metadata = self.service.get("api_keys", old_id)
+        old_record = self.service.key_manager.get(old_id)
         keys = self.service.key_manager.list("principal-1")
         replacement = next(item for item in keys if item.key_id != old_id)
+        self.assertIsNotNone(old_record.revoked_at)
+        self.assertIsNotNone(old_record.operation_id)
+        self.assertEqual(replacement.operation_id, old_record.operation_id)
+        self.assertEqual(commit_mock.call_count, 2, "recovery must atomically commit the reconciled metadata and audit")
+        old_metadata = self.service.get("api_keys", old_id)
         new_metadata = self.service.get("api_keys", replacement.key_id)
         self.assertIsNotNone(old_metadata["revoked_at"])
         self.assertIsNotNone(new_metadata["revoked_at"])
