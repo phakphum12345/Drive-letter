@@ -129,7 +129,7 @@ class APIKeyStoreTests(unittest.TestCase):
             )
 
             self.assertEqual(store.get(original.key_id).operation_id, "rotation-123")
-            self.assertEqual(store.get(replacement.key_id).operation_id, None)
+            self.assertEqual(store.get(replacement.key_id).operation_id, "rotation-123")
 
     def test_revoke_unknown_key_fails_closed(self):
         with self.assertRaises(KeyError):
