@@ -39,6 +39,45 @@ class APIKeyStoreTests(unittest.TestCase):
         self.assertEqual(revoked.revoked_at, revoked_at)
         self.assertEqual(store.revoke(record.key_id, revoked_at), revoked)
 
+    def test_rotate_replaces_old_and_adds_new_as_one_store_transition(self):
+        store = InMemoryAPIKeyStore()
+        original = self._record()
+        store.put(original)
+        successor = self._record("key_2", "user-1", "digest-2")
+        revoked_at = datetime(2026, 9, 16, tzinfo=timezone.utc)
+
+        revoked, created = store.rotate(original.key_id, "user-1", successor, revoked_at)
+
+        self.assertEqual(revoked.revoked_at, revoked_at)
+        self.assertEqual(created, successor)
+        self.assertEqual(store.get(original.key_id), revoked)
+        self.assertEqual(store.get(successor.key_id), successor)
+        self.assertEqual(len(store.list("user-1")), 2)
+
+    def test_rotate_rejects_wrong_owner_without_mutating_either_record(self):
+        store = InMemoryAPIKeyStore()
+        original = self._record()
+        store.put(original)
+        successor = self._record("key_2", "user-2", "digest-2")
+
+        with self.assertRaises(KeyError):
+            store.rotate(original.key_id, "user-2", successor, datetime.now(timezone.utc))
+
+        self.assertEqual(store.get(original.key_id), original)
+        self.assertIsNone(store.get(successor.key_id))
+
+    def test_rotate_rejects_duplicate_successor_without_revoking_old_key(self):
+        store = InMemoryAPIKeyStore()
+        original = self._record()
+        store.put(original)
+        duplicate = self._record("key_2", "user-1", original.digest)
+
+        with self.assertRaisesRegex(ValueError, "identity already exists"):
+            store.rotate(original.key_id, "user-1", duplicate, datetime.now(timezone.utc))
+
+        self.assertEqual(store.get(original.key_id), original)
+        self.assertIsNone(store.get(duplicate.key_id))
+
     def test_revoke_unknown_key_fails_closed(self):
         with self.assertRaises(KeyError):
             InMemoryAPIKeyStore().revoke("missing", datetime.now(timezone.utc))
