@@ -143,10 +143,16 @@ class ManagementServiceTests(unittest.TestCase):
         created = self._create_key_for_rotation()
         old_id = created["key_id"]
         commit = self.service.store.commit_key_rotation
+        attempts = {"count": 0}
+
+        def fail_first_commit(*args, **kwargs):
+            attempts["count"] += 1
+            if attempts["count"] == 1:
+                raise OSError("simulated metadata commit failure")
+            return commit(*args, **kwargs)
 
         with patch.object(
-            self.service.store, "commit_key_rotation",
-            side_effect=[OSError("simulated metadata commit failure"), commit],
+            self.service.store, "commit_key_rotation", side_effect=fail_first_commit
         ) as commit_mock:
             with self.assertRaisesRegex(OSError, "simulated metadata commit failure"):
                 self.service.rotate_api_key(
