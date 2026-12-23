@@ -164,7 +164,7 @@ class ManagementServiceTests(unittest.TestCase):
         replacement = next(item for item in keys if item.key_id != old_id)
         self.assertIsNotNone(old_record.revoked_at)
         self.assertIsNotNone(old_record.operation_id)
-        self.assertEqual(replacement.operation_id, old_record.operation_id)
+        self.assertEqual(replacement.operation_id, old_record.operation_id + ":recovery")
         self.assertEqual(commit_mock.call_count, 2, "recovery must atomically commit the reconciled metadata and audit")
         old_metadata = self.service.get("api_keys", old_id)
         new_metadata = self.service.get("api_keys", replacement.key_id)
