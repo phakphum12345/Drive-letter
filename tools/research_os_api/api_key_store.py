@@ -6,7 +6,7 @@ do not depend on an in-memory dictionary implementation.
 """
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import datetime
 import json
 import os
@@ -84,6 +84,7 @@ class InMemoryAPIKeyStore:
                 raise ValueError("replacement key principal does not match")
             if new_record.key_id in self._records or any(item.digest == new_record.digest for item in self._records.values()):
                 raise ValueError("replacement key identity already exists")
+            new_record = replace(new_record, operation_id=operation_id or new_record.operation_id)
             revoked = StoredAPIKey(current.key_id, current.principal_id, current.fingerprint, current.digest, current.scopes, current.created_at, current.expires_at, revoked_at, operation_id)
             updated = dict(self._records)
             updated[old_key_id] = revoked
@@ -199,6 +200,7 @@ class JsonAPIKeyStore:
                 raise ValueError("replacement key principal does not match")
             if new_record.key_id in data or any(item.get("digest") == new_record.digest for item in data.values()):
                 raise ValueError("replacement key identity already exists")
+            new_record = replace(new_record, operation_id=operation_id or new_record.operation_id)
             revoked = StoredAPIKey(current.key_id, current.principal_id, current.fingerprint, current.digest, current.scopes, current.created_at, current.expires_at, revoked_at, operation_id)
             replacement = dict(data)
             replacement[old_key_id] = self._encode(revoked)
