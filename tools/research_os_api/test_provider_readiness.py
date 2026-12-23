@@ -9,11 +9,24 @@ from providers import build_provider
 
 
 class ProviderReadinessTests(unittest.TestCase):
-    def test_mock_is_always_ready(self):
+    def test_mock_is_ready_in_local_mode(self):
         with patch.dict(os.environ, {}, clear=True):
             status = provider_readiness.inspect_provider("mock")
         self.assertTrue(status["ready"])
         self.assertEqual([], status["missing"])
+
+    def test_mock_is_blocked_in_cloud_runtime_readiness_and_factory(self):
+        for env in (
+            {"RENDER": "true", "RESEARCH_OS_PROVIDER": "mock"},
+            {"RESEARCH_OS_RUNTIME_MODE": "cloud", "RESEARCH_OS_PROVIDER": "mock"},
+        ):
+            with self.subTest(env=env):
+                with patch.dict(os.environ, env, clear=True):
+                    status = provider_readiness.inspect_provider("mock")
+                    self.assertFalse(status["ready"])
+                    self.assertIn("mock provider is test-only and disabled in cloud mode", status["missing"])
+                    with self.assertRaisesRegex(Exception, "mock provider is test-only"):
+                        build_provider("mock")
 
     def test_anthropic_reports_missing_without_secret_values(self):
         with patch.dict(os.environ, {}, clear=True):
