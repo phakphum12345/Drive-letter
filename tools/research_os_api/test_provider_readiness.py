@@ -5,7 +5,7 @@ import unittest
 from unittest.mock import patch
 
 import provider_readiness
-from providers import build_provider
+from providers import ProviderError, build_provider
 
 
 class ProviderReadinessTests(unittest.TestCase):
@@ -25,7 +25,7 @@ class ProviderReadinessTests(unittest.TestCase):
                     status = provider_readiness.inspect_provider("mock")
                     self.assertFalse(status["ready"])
                     self.assertIn("mock provider is test-only and disabled in cloud mode", status["missing"])
-                    with self.assertRaisesRegex(Exception, "mock provider is test-only"):
+                    with self.assertRaisesRegex(ProviderError, "mock provider is test-only"):
                         build_provider("mock")
 
     def test_anthropic_reports_missing_without_secret_values(self):
