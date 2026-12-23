@@ -117,6 +117,20 @@ class APIKeyStoreTests(unittest.TestCase):
             self.assertEqual(store.get(original.key_id), revoked)
             self.assertEqual(store.get(successor.key_id), successor)
 
+    def test_json_store_round_trips_operation_identity(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            store = JsonAPIKeyStore(Path(tmp) / "keys.json")
+            original = self._record()
+            store.put(original)
+            replacement = self._record("key_2", "user-1", "digest-2")
+            store.rotate(
+                original.key_id, "user-1", replacement,
+                datetime.now(timezone.utc), "rotation-123",
+            )
+
+            self.assertEqual(store.get(original.key_id).operation_id, "rotation-123")
+            self.assertEqual(store.get(replacement.key_id).operation_id, None)
+
     def test_revoke_unknown_key_fails_closed(self):
         with self.assertRaises(KeyError):
             InMemoryAPIKeyStore().revoke("missing", datetime.now(timezone.utc))
