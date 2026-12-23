@@ -50,6 +50,17 @@ class APIKeyManagerTests(unittest.TestCase):
         self.assertIsNotNone(manager.verify(original_raw))
         self.assertEqual(len(store.list("user-1")), 1)
 
+    def test_rotation_operation_identity_is_persisted_on_both_records(self):
+        store = InMemoryAPIKeyStore()
+        manager = APIKeyManager(store)
+        original, _ = manager.create("user-1", {"agent:run"})
+        replacement, _ = manager.rotate(
+            original.key_id, "user-1", {"agent:run"}, operation_id="rotation-123"
+        )
+
+        self.assertEqual(manager.get(original.key_id).operation_id, "rotation-123")
+        self.assertEqual(manager.get(replacement.key_id).operation_id, "rotation-123")
+
     def test_unknown_and_invalid_keys_fail_closed(self):
         manager = APIKeyManager(InMemoryAPIKeyStore())
         self.assertIsNone(manager.verify("invalid"))
