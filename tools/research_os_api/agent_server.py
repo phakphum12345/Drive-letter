@@ -84,8 +84,12 @@ def _execution_readiness(orchestrator: AgentOrchestrator | None = None) -> dict[
     executor = getattr(runtime, "executor", None)
     configured = isinstance(executor, GovernedAgentProviderExecutor)
     return {
-        "configured": configured,
-        "state": "governed_executor_configured" if configured else "governed_executor_not_configured",
+        "executor_configured": configured,
+        "execution_ready": False,
+        "state": (
+            "governed_executor_configured_unverified"
+            if configured else "governed_executor_not_configured"
+        ),
         "provider_health": "not_checked",
         "live_inference_verified": False,
     }
@@ -172,11 +176,11 @@ class AgentResearchOSHandler(ResearchOSHandler):
             registry_ready = bool(readiness.get("ready"))
             execution = _execution_readiness(ORCHESTRATOR)
             readiness["agent_registry_ready"] = registry_ready
-            readiness["execution_ready"] = bool(execution["configured"])
+            readiness["execution_ready"] = bool(execution["execution_ready"])
             readiness["execution"] = execution
             # "ready" now means the complete governed execution path is
             # configured, not merely that Agent definitions are healthy.
-            readiness["ready"] = registry_ready and bool(execution["configured"])
+            readiness["ready"] = registry_ready and bool(execution["execution_ready"])
             return self._send(HTTPStatus.OK, readiness)
 
         if path == self._agents_prefix + "/discover":
