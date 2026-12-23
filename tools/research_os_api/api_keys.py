@@ -145,7 +145,25 @@ class APIKeyManager:
             raise APIKeyError("unknown key")
         if current.revoked_at is not None:
             raise APIKeyError("key is already revoked")
-        self._store.revoke(key_id, now or datetime.now(timezone.utc))
-        return self.create(principal_id, scopes, expires_at=expires_at)
+        if expires_at is not None and expires_at <= datetime.now(timezone.utc):
+            raise APIKeyError("expires_at must be in the future")
+
+        # Generate the successor before changing storage. The store publishes
+        # old-key revocation and new-key creation as one atomic transition.
+        raw = self.PREFIX + secrets.token_urlsafe(32)
+        replacement = StoredAPIKey(
+            "key_" + secrets.token_hex(12),
+            principal_id,
+            hashlib.sha256(raw.encode("utf-8")).hexdigest()[:16],
+            _digest(raw),
+            frozenset(scopes),
+            datetime.now(timezone.utc),
+            expires_at,
+        )
+        try:
+            self._store.rotate(key_id, principal_id, replacement, now or datetime.now(timezone.utc))
+        except KeyError as exc:
+            raise APIKeyError("unknown key") from exc
+        return APIKeyRecord.from_stored(replacement), raw
     def list(self, principal_id: str | None = None) -> tuple[APIKeyRecord, ...]:
         return tuple(APIKeyRecord.from_stored(item) for item in self._store.list(principal_id))
