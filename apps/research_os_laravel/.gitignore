@@ -1,3 +1,8 @@
 /.env
 /vendor/
 /storage/*.key
+
+/.phpunit.result.cache
+/bootstrap/cache/*.php
+/storage/
+/start_laravel.ps1
