@@ -1,90 +1,356 @@
-﻿<!DOCTYPE html>
-<html lang="th">
-<head>
-<meta charset="utf-8">
+<!DOCTYPE html>
+<html lang="th"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Research OS Control</title>
+<title>Research OS</title>
 <style>
-*{box-sizing:border-box}body{margin:0;font-family:Segoe UI,system-ui,sans-serif;background:linear-gradient(135deg,#0f172a,#1e1b4b 55%,#0c4a6e);color:#e2e8f0;min-height:100vh}
-.wrap{max-width:1100px;margin:0 auto;padding:28px 18px 48px}
-h1{margin:0;font-size:30px}h1 span{background:linear-gradient(90deg,#38bdf8,#a78bfa,#f472b6);-webkit-background-clip:text;background-clip:text;color:transparent}
-.sub{color:#94a3b8;margin:6px 0 22px}
-.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:14px;margin-bottom:14px}
-.card{background:rgba(255,255,255,.06);border:1px solid rgba(255,255,255,.12);border-radius:16px;padding:16px}
-.card h3{margin:0 0 8px;font-size:14px;color:#94a3b8}
-.big{font-size:20px;font-weight:700}.dot{display:inline-block;width:10px;height:10px;border-radius:50%;background:#64748b;margin-right:8px}
-.dot.ok{background:#34d399;box-shadow:0 0 10px #34d399}.dot.bad{background:#f87171}
-button{background:linear-gradient(90deg,#0284c7,#7c3aed);color:#fff;border:0;border-radius:10px;padding:10px 18px;font-size:15px;cursor:pointer}
-button:disabled{opacity:.5}button.ghost{background:rgba(255,255,255,.08);border:1px solid rgba(255,255,255,.18)}
-textarea,select,input{width:100%;background:rgba(0,0,0,.35);color:#e2e8f0;border:1px solid rgba(255,255,255,.18);border-radius:10px;padding:11px;font-size:15px;font-family:inherit}
-textarea{min-height:90px}.row{display:flex;gap:10px;flex-wrap:wrap;align-items:center}.grow{flex:1 1 200px}
-pre{background:rgba(0,0,0,.45);border-radius:12px;padding:14px;overflow:auto;max-height:380px;white-space:pre-wrap;font-size:13px}
-label{font-size:13px;color:#94a3b8;display:block;margin-bottom:6px}.mt{margin-top:14px}.answer{font-size:16px;line-height:1.7;white-space:pre-wrap}
-</style></head><body><div class="wrap">
-<h1>Research OS <span>Control Panel</span></h1>
-<p class="sub">Laravel 8010 to shim 8795 to Research OS 8787 / adapter 8788 to llama-16k local</p>
+*{box-sizing:border-box}
+body{margin:0;font-family:Segoe UI,system-ui,sans-serif;background:#fff;color:#111827}
+.app{display:flex;height:100dvh;overflow:hidden}
+/* sidebar แบบโครงต้นฉบับ */
+.side{width:280px;flex:0 0 280px;background:#f7f7f8;border-right:1px solid #e5e7eb;padding:16px 12px;display:flex;flex-direction:column;gap:4px}
+.logo{font-size:19px;font-weight:800;padding:4px 10px 12px}
+.logo span{background:linear-gradient(90deg,#2563eb,#9333ea,#db2777);-webkit-background-clip:text;background-clip:text;color:transparent}
+.side button{display:flex;justify-content:space-between;align-items:center;width:100%;text-align:left;background:transparent;border:0;color:#1f2937;padding:10px 12px;border-radius:12px;font-size:15px;cursor:pointer}
+.side button:hover{background:#ececf1}
+.side button.active{background:#e0e7ff;font-weight:700}
+.side .kbd{color:#9ca3af;font-size:12px}
+.search{width:100%;border:1px solid #e5e7eb;background:#fff;border-radius:12px;padding:10px 12px;font-size:14px;margin:2px 0 8px}
+.sec{color:#6b7280;font-size:12px;font-weight:700;padding:16px 12px 6px}
+#history{overflow-y:auto;min-height:0}
+#history .hist{font-size:13.5px;color:#374151;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;display:block}
+.profile{margin-top:auto;border-top:1px solid #e5e7eb;padding:12px 10px 2px;font-size:14px}
+.profile .sub{color:#6b7280;font-size:12px;margin-top:2px}
+.dot{display:inline-block;width:9px;height:9px;border-radius:50%;background:#9ca3af;margin-right:7px}
+.dot.ok{background:#16a34a}.dot.bad{background:#dc2626}
+/* main กลางจอ */
+.main{flex:1;display:flex;flex-direction:column;min-width:0}
+.wrap{width:100%;max-width:820px;margin:0 auto;padding:0 20px;display:flex;flex-direction:column;flex:1;min-height:0}
+.panel{display:none;flex:1;min-height:0;flex-direction:column;overflow-y:auto;padding:28px 0 24px}
+.panel.active{display:flex}
+h1{font-size:30px;font-weight:700;text-align:center;margin:6vh 0 8px}
+.panel:not(#panel-chat) h1{text-align:left;margin:0 0 4px;font-size:26px}
+.sub{color:#6b7280;text-align:center;margin:0 0 22px}
+.panel:not(#panel-chat) .sub{text-align:left}
+.chatlog{flex:1;min-height:0;overflow-y:auto;display:flex;flex-direction:column;gap:12px;padding:8px 2px}
+.msg{padding:12px 16px;border-radius:20px;line-height:1.65;white-space:pre-wrap;max-width:78%;font-size:15.5px}
+.msg.me{align-self:flex-end;background:#f0f0f2;color:#111827;border-radius:20px}
+.msg.ai{align-self:flex-start;background:transparent;padding:4px 2px;max-width:100%}
+/* composer แคปซูล */
+.composer{flex:0 0 auto;border:1px solid #d1d5db;border-radius:28px;padding:12px 12px 10px 20px;box-shadow:0 4px 24px rgba(0,0,0,.06);background:#fff}
+.composer textarea{width:100%;border:0;outline:0;resize:none;font:inherit;font-size:16px;min-height:52px;max-height:140px}
+.composer .bar{display:flex;align-items:center;gap:8px}
+.composer .hint{color:#9ca3af;font-size:12.5px;margin-right:auto}
+.send{width:40px;height:40px;border-radius:50%;border:0;background:#3b82f6;color:#fff;font-size:18px;cursor:pointer}
+.iconbtn{width:38px;height:38px;border-radius:50%;border:1px solid #e5e7eb;background:#fff;font-size:17px;cursor:pointer;color:#374151}
+.iconbtn:hover{background:#f3f4f6}
+.modepill{border:1px solid #e5e7eb;background:#fff;border-radius:999px;padding:9px 16px;font-size:14px;cursor:pointer}
+.modepill:hover{background:#f3f4f6}
+.msgwrap{display:flex;flex-direction:column}
+.msgwrap.me{align-items:flex-end}.msgwrap.ai{align-items:flex-start}
+.msgmeta{display:flex;gap:2px;align-items:center;color:#9ca3af;font-size:12.5px;padding:2px 4px}
+.msgmeta button{border:0;background:transparent;cursor:pointer;color:#6b7280;font-size:14px;padding:5px 7px;border-radius:8px}
+.msgmeta button:hover{background:#f3f4f6}
+.msgmeta button.on{color:#2563eb;background:#dbeafe}
+.titlepill{border:1px solid #e5e7eb;background:#fff;border-radius:999px;padding:7px 16px;font-size:14px;max-width:260px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.topbar .spacer{flex:1}
+.menuwrap{position:relative}
+.menu{position:absolute;right:0;top:46px;background:#fff;border:1px solid #e5e7eb;border-radius:16px;box-shadow:0 12px 36px rgba(0,0,0,.13);padding:6px;min-width:210px;display:none;z-index:30}
+.menu.open{display:block}
+.menu button{display:block;width:100%;text-align:left;border:0;background:transparent;padding:10px 12px;border-radius:10px;font-size:14.5px;cursor:pointer;height:auto}
+.menu button:hover{background:#f3f4f6}
+.attachchip{display:none;align-items:center;gap:8px;background:#eff6ff;border:1px solid #bfdbfe;color:#1d4ed8;border-radius:999px;padding:5px 12px;font-size:13px;margin-bottom:8px}
+.attachchip button{border:0;background:transparent;cursor:pointer;color:#1d4ed8}
+.send:disabled{opacity:.4}
+.chips{display:flex;gap:8px;justify-content:center;flex-wrap:wrap;padding:14px 0 4px}
+.chip{border:1px solid #e5e7eb;background:#fff;border-radius:999px;padding:9px 16px;font-size:14px;cursor:pointer}
+.chip:hover{background:#f3f4f6}
+/* การ์ด/ฟอร์มหน้าอื่น */
+.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(230px,1fr));gap:14px}
+.card{border:1px solid #e5e7eb;border-radius:20px;padding:18px;margin-bottom:14px;background:#fff}
+.card h3{margin:0 0 6px;font-size:15px}.card .hint{color:#6b7280;font-size:13px;margin:0 0 12px;line-height:1.5}
+.stat{font-size:13px;color:#6b7280}.big{font-size:20px;font-weight:800;margin-top:4px}
+label{font-size:13px;color:#6b7280;display:block;margin-bottom:6px}
+select,input{width:100%;border:1px solid #d1d5db;border-radius:12px;padding:11px;font:inherit;font-size:15px;margin-bottom:10px;background:#fff}
+button.act{background:#2563eb;color:#fff;border:0;border-radius:999px;padding:11px 20px;font-size:15px;cursor:pointer;font-weight:600}
+button.act:disabled{opacity:.5}
+button.ghost{background:#fff;border:1px solid #d1d5db;border-radius:999px;padding:11px 18px;font-size:15px;cursor:pointer}
+.row{display:flex;gap:10px;flex-wrap:wrap;align-items:center}
+pre{background:#0b1120;color:#e2e8f0;border-radius:16px;padding:16px;overflow:auto;white-space:pre-wrap;word-break:break-word;font-size:13px;line-height:1.55;flex:1}
+.toast{position:fixed;right:22px;bottom:22px;background:#14532d;color:#fff;padding:13px 18px;border-radius:14px;display:none;z-index:9;max-width:420px}
+.toast.err{background:#991b1b}
+
+.topbar{flex:0 0 auto;display:flex;align-items:center;gap:6px;padding:10px 14px;border-bottom:1px solid #f0f0f2}
+.topbar button{width:38px;height:38px;border:0;background:transparent;border-radius:10px;font-size:17px;cursor:pointer;color:#374151}
+.topbar button:hover:not(:disabled){background:#f3f4f6}
+.topbar button:disabled{opacity:.3;cursor:default}
+.topbar .title{font-weight:700;font-size:15px;margin-left:6px}
+.side{transition:width .18s ease,flex-basis .18s ease}
+.side.collapsed{width:64px;flex-basis:64px;padding:16px 8px}
+.side.collapsed .logo,.side.collapsed .search,.side.collapsed .sec,.side.collapsed #history,.side.collapsed .profile .sub,.side.collapsed .profile b,.side.collapsed .kbd,.side.collapsed .lbl{display:none}
+.side.collapsed button{justify-content:center;padding:10px 0}
+.side.collapsed .profile{text-align:center}
+@media(max-width:820px){.side{display:none}.side.open{display:flex;position:fixed;z-index:20;height:100dvh;box-shadow:0 0 40px rgba(0,0,0,.2)}}
+
+</style></head><body>
+<div class="app">
+<aside class="side">
+<div class="logo">Research OS <span>Control</span></div>
+<button onclick="newChat()">✎ <span class="lbl">New chat</span> <span class="kbd">Ctrl+Shift+O</span></button>
+<input class="search" placeholder="Search" oninput="filterNav(this.value)">
+<nav class="nav">
+<button data-panel="chat" class="active">🤖 <span class="lbl">AI Chat</span></button>
+<button data-panel="dash">📊 <span class="lbl">Dashboard</span></button>
+<button data-panel="tools">🧰 <span class="lbl">Tools</span></button>
+<button data-panel="platform">⚙️ <span class="lbl">Platform</span></button>
+<button data-panel="output">📋 <span class="lbl">Output / Log</span></button>
+</nav>
+<div class="sec">History</div>
+<div id="history"></div>
+<div class="profile"><span class="dot" id="d-os"></span><b>owner</b><div class="sub">Laravel 8010 · shim 8795 · OS 8787 · adapter 8788<br><span id="s-model">llama-16k local</span></div></div>
+</aside>
+
+<main class="main">
+<div class="topbar">
+<button onclick="toggleSide()" title="พับ/กางแถบซ้าย">☰</button>
+<button id="btn-back" onclick="navBack()" title="ย้อนกลับ (Alt+←)" disabled>←</button>
+<button id="btn-fwd" onclick="navFwd()" title="ไปข้างหน้า (Alt+→)" disabled>→</button>
+<span class="titlepill" id="chat-title">แชทใหม่</span>
+<span class="title" id="top-title" style="display:none">AI Chat</span>
+<span class="spacer"></span>
+<button onclick="shareChat()" title="แชร์แชทนี้">➤</button>
+<span class="menuwrap"><button onclick="document.getElementById('chat-menu').classList.toggle('open')" title="เมนูเพิ่มเติม">•••</button>
+<span class="menu" id="chat-menu">
+<button onclick="menuAct(newChat)">✎ แชทใหม่</button>
+<button onclick="menuAct(exportChat)">⬇ ส่งออกแชท (.txt)</button>
+<button onclick="menuAct(shareChat)">➤ แชร์ / คัดลอกแชท</button>
+<button onclick="menuAct(()=>go('output'))">📋 ดู Output / Log</button>
+<button onclick="menuAct(()=>refresh())">⟳ Refresh status</button>
+<button onclick="menuAct(clearChat)">🗑 ล้างข้อความในแชท</button>
+</span></span>
+</div>
+<div class="wrap">
+
+<section class="panel active" id="panel-chat">
+<h1>เริ่มจากตรงไหนดี?</h1>
+<div class="chatlog" id="chatlog"></div>
+<div class="composer">
+<span class="attachchip" id="attach-chip">📎 <span id="attach-name"></span><button onclick="clearAttach()" title="เอาไฟล์ออก">✕</button></span>
+<textarea id="prompt" placeholder="ถาม Research OS…">สวัสดี แนะนำตัวสั้น ๆ</textarea>
+<div class="bar">
+<button class="iconbtn" onclick="document.getElementById('attach').click()" title="แนบไฟล์ข้อความ">+</button>
+<input type="file" id="attach" accept=".txt,.md,.json,.php,.js,.py,.csv,.log" style="display:none" onchange="onAttach(this)">
+<span class="hint" id="gen-status">Ctrl+Enter เพื่อส่ง</span>
+<button class="modepill" id="mode-pill" onclick="toggleMode()" title="สลับโหมดตอบ">Instant</button>
+<button class="iconbtn" id="btn-mic" onclick="dictate()" title="พูดแทนพิมพ์">🎙</button>
+<button class="send" id="btn-gen" onclick="generate()" title="ส่ง">↑</button>
+</div>
+</div>
+<div class="chips">
+<button class="chip" onclick="preset('สวัสดี แนะนำตัวสั้น ๆ')">✨ แนะนำตัว</button>
+<button class="chip" onclick="preset('สรุปสถานะระบบ Research OS ให้หน่อย')">📊 สรุปสถานะระบบ</button>
+<button class="chip" onclick="preset('เขียนฟังก์ชัน PHP เช็ก health ของ API ให้หน่อย')">💻 ขอโค้ด PHP</button>
+<button class="chip" onclick="go('platform')">⚙️ <span class="lbl">Platform</span> functions</button>
+</div>
+</section>
+
+<section class="panel" id="panel-dash">
+<h1>Dashboard</h1><p class="sub">สถานะระบบทั้งหมด</p>
 <div class="grid">
-<div class="card"><h3>Laravel</h3><div class="big"><span class="dot" id="d-laravel"></span><span id="s-laravel">...</span></div></div>
-<div class="card"><h3>Research OS API</h3><div class="big"><span class="dot" id="d-os"></span><span id="s-os">...</span></div></div>
-<div class="card"><h3>Provider</h3><div class="big" id="s-provider">...</div></div>
-<div class="card"><h3>Model</h3><div class="big" id="s-model">...</div></div>
+<div class="card"><div class="stat">Laravel</div><div class="big"><span class="dot" id="d-laravel"></span><span id="s-laravel">…</span></div></div>
+<div class="card"><div class="stat">Research OS API</div><div class="big" id="s-os">…</div></div>
+<div class="card"><div class="stat">Provider</div><div class="big" id="s-provider">…</div></div>
+<div class="card"><div class="stat">Project</div><div class="big" id="s-project">…</div></div>
+<div class="card"><div class="stat">Google Workspace</div><div class="big" id="s-google">…</div></div>
 </div>
 <div class="card"><div class="row">
-<button onclick="refresh()" id="btn-refresh">Refresh status</button>
-<button class="ghost" onclick="controlHealth()">Control: health</button>
-<button class="ghost" onclick="showOps()">Operations snapshot</button>
+<button class="act" onclick="refresh(this)">⟳ Refresh status</button>
+<button class="ghost" onclick="controlHealth(this)">Control: health</button>
+<button class="ghost" onclick="showOps(this)">Operations snapshot</button>
 </div></div>
-<div class="card mt">
-<label>คุยกับโมเดล local ผ่าน tools/generate</label>
-<textarea id="prompt">สวัสดี แนะนำตัวสั้น ๆ</textarea>
-<div class="row mt"><button onclick="generate()" id="btn-gen">ส่งให้โมเดล</button><span id="gen-status" class="sub" style="margin:0"></span></div>
-<div class="answer mt" id="answer"></div>
-</div>
-<div class="card mt">
-<label>เรียก tool ตรง</label>
-<div class="row">
-<div class="grow"><select id="tool"><option>echo</option><option>health</option><option>operations</option><option>generate</option></select></div>
-<div class="grow"><input id="tool-input" value='{"x":1}'></div>
-<button onclick="callTool()">Invoke</button>
-</div></div>
-<div class="card mt"><label>Output</label><pre id="out">พร้อมใช้งาน</pre></div>
-</div>
+</section>
+
+<section class="panel" id="panel-tools">
+<h1>Tools</h1><p class="sub">เลือก tool จากรายการ ไม่ต้องพิมพ์ JSON</p>
+<div class="card">
+<label>Tool</label>
+<select id="tool" onchange="toolHint()">
+<option value="echo">echo — ส่งค่ากลับมาตรง ๆ</option>
+<option value="health">health — สถานะระบบรวม</option>
+<option value="operations">operations — snapshot เต็ม</option>
+<option value="generate">generate — ให้โมเดลตอบข้อความ</option>
+</select>
+<label id="tool-input-label">ข้อความ / ค่าที่ส่ง</label>
+<input id="tool-input" value="hello from UI">
+<button class="act" onclick="callTool(this)">Invoke tool</button>
+</div></section>
+
+<section class="panel" id="panel-platform">
+<h1>Platform</h1><p class="sub">ฟังก์ชันครบทุกตัว เลือกจากรายการแล้วกดปุ่ม</p>
+<div class="grid">
+<div class="card"><h3>👤 Identity</h3><p class="hint">ยืนยันตัวตน actor</p>
+<label>Actor</label><input id="f-actor" value="owner">
+<button class="act" onclick="fnIdentity(this)">Resolve identity</button></div>
+<div class="card"><h3>🛡️ Authorization</h3><p class="hint">ถามสิทธิ์ว่า actor ทำสิ่งนี้ได้ไหม</p>
+<label>Capability</label><select id="f-cap"><option>tools.invoke</option><option>workflow.dispatch</option><option>messaging.publish</option><option>evidence.record</option><option>audit.record</option><option>control.execute</option></select>
+<label>Resource</label><input id="f-res" value="project-001">
+<button class="act" onclick="fnAuth(this)">Decide</button></div>
+<div class="card"><h3>🔀 Workflow</h3><p class="hint">สั่งงาน workflow</p>
+<label>Command</label><select id="f-wf-cmd"><option>research.start</option><option>research.pause</option><option>research.resume</option><option>research.complete</option></select>
+<label>Topic</label><input id="f-wf-topic" value="test from UI">
+<button class="act" onclick="fnWorkflow(this)">Dispatch</button></div>
+<div class="card"><h3>✉️ Messaging</h3><p class="hint">ส่งข้อความเข้า topic</p>
+<label>Topic</label><select id="f-msg-topic"><option>research.events</option><option>research.alerts</option><option>system.notice</option></select>
+<label>ข้อความ</label><input id="f-msg-text" value="hello from UI">
+<button class="act" onclick="fnMessaging(this)">Publish</button></div>
+<div class="card"><h3>🧾 Evidence</h3><p class="hint">บันทึกหลักฐานลง ledger</p>
+<label>ชนิด</label><select id="f-ev-kind"><option>note</option><option>test-result</option><option>screenshot</option><option>report</option></select>
+<label>รายละเอียด</label><input id="f-ev-text" value="บันทึกจากหน้า UI">
+<button class="act" onclick="fnEvidence(this)">Record evidence</button></div>
+<div class="card"><h3>📜 Audit</h3><p class="hint">บันทึกเหตุการณ์ลง audit log</p>
+<label>Action</label><select id="f-au-action"><option>ui.open</option><option>ui.click</option><option>config.change</option><option>manual.check</option></select>
+<button class="act" onclick="fnAudit(this)">Record audit</button></div>
+<div class="card"><h3>🔢 Contract version</h3><p class="hint">เช็กเวอร์ชันสัญญา API</p>
+<label>Version</label><select id="f-ver"><option>1.0.0</option><option>0.9.0</option><option>2.0.0</option></select>
+<button class="act" onclick="fnVersion(this)">Check version</button></div>
+</div></section>
+
+<section class="panel" id="panel-output">
+<h1>Output / Log</h1><p class="sub">ผลลัพธ์ดิบล่าสุดจากทุกปุ่มที่กด</p>
+<pre id="out">พร้อมใช้งาน</pre>
+<div class="row" style="padding-top:12px"><button class="ghost" onclick="document.getElementById('out').textContent='ล้างแล้ว'">ล้าง log</button></div>
+</section>
+
+</div></main></div>
+<div class="toast" id="toast"></div>
 <script>
 const out=document.getElementById('out');
 function show(x){out.textContent=typeof x==='string'?x:JSON.stringify(x,null,2)}
+function addHistory(t){const d=document.createElement('button');d.className='hist';d.textContent=t;d.onclick=()=>go('output');const h=document.getElementById('history');h.prepend(d);while(h.children.length>12)h.lastChild.remove()}
+function toast(msg,err){addHistory(msg);const t=document.getElementById('toast');t.textContent=msg;t.className='toast'+(err?' err':'');t.style.display='block';setTimeout(()=>t.style.display='none',4200)}
+const TITLES={chat:'AI Chat',dash:'Dashboard',tools:'Tools',platform:'Platform',output:'Output / Log'};
+let navStack=['chat'],navIdx=0;
+function go(name,push=true){
+ document.querySelectorAll('.panel').forEach(p=>p.classList.toggle('active',p.id==='panel-'+name));
+ document.querySelectorAll('.nav button').forEach(b=>b.classList.toggle('active',b.dataset.panel===name));
+ document.getElementById('top-title').textContent=TITLES[name]||name;
+ if(push&&navStack[navIdx]!==name){navStack=navStack.slice(0,navIdx+1);navStack.push(name);navIdx++}
+ document.getElementById('btn-back').disabled=navIdx<=0;
+ document.getElementById('btn-fwd').disabled=navIdx>=navStack.length-1;
+ if(innerWidth<=820)document.querySelector('.side').classList.remove('open');
+}
+function navBack(){if(navIdx>0){navIdx--;go(navStack[navIdx],false)}}
+function navFwd(){if(navIdx<navStack.length-1){navIdx++;go(navStack[navIdx],false)}}
+function toggleSide(){const sd=document.querySelector('.side');if(innerWidth<=820)sd.classList.toggle('open');else sd.classList.toggle('collapsed')}
+document.addEventListener('keydown',e=>{
+ if(e.altKey&&e.key==='ArrowLeft'){e.preventDefault();navBack()}
+ if(e.altKey&&e.key==='ArrowRight'){e.preventDefault();navFwd()}
+ if(e.ctrlKey&&e.shiftKey&&(e.key==='O'||e.key==='o')){e.preventDefault();newChat()}
+});
+document.querySelectorAll('.nav button').forEach(b=>b.onclick=()=>go(b.dataset.panel));
 async function api(p,o){const r=await fetch(p,o);const t=await r.text();try{return JSON.parse(t)}catch(e){return t}}
-function post(p,b){return api(p,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(b)})}
+function post(p,b){return api(p,{method:'POST',headers:{'Content-Type':'application/json','X-Actor':(document.getElementById('f-actor')||{}).value||'owner'},body:JSON.stringify(b)})}
+async function run(btn,label,fn){
+ if(btn)btn.disabled=true;
+ try{const r=await fn();show(r);toast(label+' สำเร็จ');return r}
+ catch(e){show('error: '+e);toast(label+' ไม่สำเร็จ: '+e,true)}
+ finally{if(btn)btn.disabled=false}
+}
 function setDot(id,ok){document.getElementById(id).className='dot '+(ok?'ok':'bad')}
-async function refresh(){
- const b=document.getElementById('btn-refresh');b.disabled=true;
- try{
+async function refresh(btn){
+ return run(btn,'Refresh status',async()=>{
   const h=await api('/api/health');
   document.getElementById('s-laravel').textContent=h.status||'down';setDot('d-laravel',h.status==='ok');
   const ops=await api('/api/v1/platform/operations');const os=ops.research_os||{};
   document.getElementById('s-os').textContent=(os.status||'down')+' '+(os.version||'');setDot('d-os',os.status==='ok');
   document.getElementById('s-provider').textContent=(ops.providers||{}).active||'-';
   const m=((ops.adapter_models||{}).data||[])[0];
-  document.getElementById('s-model').textContent=m?m.id:'-';show(ops);
- }catch(e){show('error: '+e)}
- b.disabled=false;
+  document.getElementById('s-model').textContent=m?m.id:'-';
+  const pr=((ops.projects||{}).projects||[])[0];
+  document.getElementById('s-project').textContent=pr?pr.display_name:'-';
+  document.getElementById('s-google').textContent=os.google_workspace_connected?'connected':'not connected';
+  return ops;
+ });
 }
-async function showOps(){show(await api('/api/v1/platform/operations'))}
-async function controlHealth(){show(await post('/api/v1/platform/control',{command:{action:'health'}}))}
+function showOps(btn){return run(btn,'Operations',()=>api('/api/v1/platform/operations'))}
+function controlHealth(btn){return run(btn,'Control health',()=>post('/api/v1/platform/control',{command:{action:'health'}}))}
+function preset(t){document.getElementById('prompt').value=t;generate()}
+let lastPrompt='',mode='instant',attachedText='';
+function copyText(t,btn){navigator.clipboard.writeText(t).then(()=>toast('คัดลอกแล้ว'))}
+function shareText(t){if(navigator.share)navigator.share({text:t}).catch(()=>{});else copyText(t)}
+function transcript(){return [...document.querySelectorAll('#chatlog .msg')].map(m=>(m.classList.contains('me')?'เรา: ':'AI: ')+m.textContent).join('\n\n')}
+function shareChat(){shareText(transcript())}
+function exportChat(){const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([transcript()],{type:'text/plain'}));a.download='research-os-chat.txt';a.click();toast('ส่งออกแชทแล้ว')}
+function clearChat(){document.getElementById('chatlog').innerHTML='';document.getElementById('chat-title').textContent='แชทใหม่'}
+function menuAct(fn){document.getElementById('chat-menu').classList.remove('open');fn()}
+document.addEventListener('click',e=>{if(!e.target.closest('.menuwrap'))document.getElementById('chat-menu').classList.remove('open')});
+function toggleMode(){mode=mode==='instant'?'detail':'instant';document.getElementById('mode-pill').textContent=mode==='instant'?'Instant':'ละเอียด';toast(mode==='instant'?'โหมด Instant: ตอบสั้นตรง':'โหมดละเอียด: ตอบเต็ม')}
+function onAttach(inp){const f=inp.files[0];if(!f)return;f.text().then(t=>{attachedText=t.slice(0,12000);document.getElementById('attach-name').textContent=f.name;document.getElementById('attach-chip').style.display='inline-flex';toast('แนบ '+f.name+' แล้ว จะส่งไปกับข้อความถัดไป')})}
+function clearAttach(){attachedText='';document.getElementById('attach').value='';document.getElementById('attach-chip').style.display='none'}
+function dictate(){const SR=window.SpeechRecognition||window.webkitSpeechRecognition;if(!SR){toast('เบราว์เซอร์นี้ไม่รองรับพูดแทนพิมพ์ ลอง Chrome หรือ Edge',true);return}
+ const r=new SR();r.lang='th-TH';const b=document.getElementById('btn-mic');b.textContent='●';b.style.color='#dc2626';
+ r.onresult=e=>{document.getElementById('prompt').value=e.results[0][0].transcript};
+ r.onend=()=>{b.textContent='🎙';b.style.color=''};r.onerror=r.onend;r.start();toast('กำลังฟัง… พูดได้เลย')}
+function addMsg(text,who){
+ const wrap=document.createElement('div');wrap.className='msgwrap '+who;
+ const d=document.createElement('div');d.className='msg '+who;d.textContent=text;wrap.appendChild(d);
+ const meta=document.createElement('div');meta.className='msgmeta';
+ if(who==='me'){
+  meta.innerHTML='<span>Today</span>';
+  const c=document.createElement('button');c.textContent='⧉';c.title='คัดลอก';c.onclick=()=>copyText(d.textContent);
+  const sh=document.createElement('button');sh.textContent='⬆';sh.title='แชร์';sh.onclick=()=>shareText(d.textContent);
+  meta.append(c,sh);
+ }else{
+  const like=document.createElement('button');like.textContent='👍';like.title='ชอบคำตอบนี้';
+  const dis=document.createElement('button');dis.textContent='👎';dis.title='ไม่ชอบคำตอบนี้';
+  like.onclick=()=>{like.classList.toggle('on');dis.classList.remove('on');toast('บันทึกว่าชอบคำตอบนี้')};
+  dis.onclick=()=>{dis.classList.toggle('on');like.classList.remove('on');toast('บันทึกว่าไม่ชอบคำตอบนี้')};
+  const c=document.createElement('button');c.textContent='⧉';c.title='คัดลอก';c.onclick=()=>copyText(d.textContent);
+  const sh=document.createElement('button');sh.textContent='⬆';sh.title='แชร์';sh.onclick=()=>shareText(d.textContent);
+  const re=document.createElement('button');re.textContent='↻';re.title='ถามซ้ำ';re.onclick=()=>{if(lastPrompt){document.getElementById('prompt').value=lastPrompt;generate()}};
+  meta.append(like,dis,c,sh,re);
+ }
+ wrap.appendChild(meta);
+ const log=document.getElementById('chatlog');log.appendChild(wrap);
+ requestAnimationFrame(()=>log.scrollTop=log.scrollHeight);
+ return d;
+}
 async function generate(){
- const b=document.getElementById('btn-gen'),st=document.getElementById('gen-status'),a=document.getElementById('answer');
- b.disabled=true;st.textContent='โมเดลกำลังคิด...';a.textContent='';const t0=Date.now();
+ const b=document.getElementById('btn-gen'),st=document.getElementById('gen-status');
+ const text=document.getElementById('prompt').value.trim();if(!text)return;
+ lastPrompt=text;
+ if(document.getElementById('chat-title').textContent==='แชทใหม่')document.getElementById('chat-title').textContent=text.slice(0,32);
+ const sendText=(mode==='instant'?text+'\n(ตอบสั้น ตรงประเด็น)':text+'\n(ตอบละเอียด มีขั้นตอน)')+(attachedText?'\n\n--- ไฟล์แนบ ---\n'+attachedText:'');
+ clearAttach();
+ addMsg(text,'me');const pending=addMsg('โมเดลกำลังคิด…','ai');
+ b.disabled=true;st.textContent='รอโมเดลตอบ…';const t0=Date.now();
  try{
-  const r=await post('/api/v1/platform/tools',{tool:'generate',input:{prompt:document.getElementById('prompt').value}});
-  a.textContent=(r.result&&r.result.text)||JSON.stringify(r);
+  const r=await post('/api/v1/platform/tools',{tool:'generate',input:{prompt:sendText}});
+  pending.textContent=(r.result&&r.result.text)||JSON.stringify(r);
   st.textContent='ใช้เวลา '+((Date.now()-t0)/1000).toFixed(1)+' วิ';show(r);
- }catch(e){a.textContent='error: '+e;st.textContent=''}
+ }catch(e){pending.textContent='error: '+e;st.textContent=''}
  b.disabled=false;
 }
-async function callTool(){
- let input={};try{input=JSON.parse(document.getElementById('tool-input').value||'{}')}catch(e){show('input ไม่ใช่ JSON');return}
- show(await post('/api/v1/platform/tools',{tool:document.getElementById('tool').value,input}));
+document.getElementById('prompt').addEventListener('keydown',e=>{if(e.key==='Enter'&&(e.ctrlKey||e.metaKey))generate()});
+function toolHint(){
+ const t=document.getElementById('tool').value;
+ document.getElementById('tool-input-label').textContent=t==='generate'?'ข้อความให้โมเดลตอบ':t==='echo'?'ข้อความที่จะ echo กลับ':'tool นี้ไม่ต้องใส่ค่า';
 }
+function callTool(btn){
+ const tool=document.getElementById('tool').value;
+ const v=document.getElementById('tool-input').value;
+ const input=tool==='generate'?{prompt:v}:tool==='echo'?{text:v}:{};
+ return run(btn,'Tool '+tool,()=>post('/api/v1/platform/tools',{tool,input}));
+}
+function fnIdentity(btn){return run(btn,'Identity',()=>post('/api/v1/platform/identity',{}))}
+function fnAuth(btn){return run(btn,'Authorization',()=>post('/api/v1/platform/authorization',{capability:document.getElementById('f-cap').value,resource:document.getElementById('f-res').value}))}
+function fnWorkflow(btn){return run(btn,'Workflow',()=>post('/api/v1/platform/workflow',{command:document.getElementById('f-wf-cmd').value,payload:{topic:document.getElementById('f-wf-topic').value}}))}
+function fnMessaging(btn){return run(btn,'Messaging',()=>post('/api/v1/platform/messaging',{topic:document.getElementById('f-msg-topic').value,payload:{text:document.getElementById('f-msg-text').value}}))}
+function fnEvidence(btn){return run(btn,'Evidence',()=>post('/api/v1/platform/evidence',{evidence:{kind:document.getElementById('f-ev-kind').value,text:document.getElementById('f-ev-text').value}}))}
+function fnAudit(btn){return run(btn,'Audit',()=>post('/api/v1/platform/audit',{event:{action:document.getElementById('f-au-action').value}}))}
+function fnVersion(btn){return run(btn,'Version check',()=>post('/api/v1/platform/version/check',{contract_version:document.getElementById('f-ver').value}))}
+function newChat(){clearChat();addMsg('สวัสดีครับ พิมพ์ข้อความด้านล่างได้เลย หรือกดชิปคำสั่ง','ai');go('chat');document.getElementById('prompt').focus()}
+function filterNav(q){document.querySelectorAll('.nav button,.hist').forEach(b=>b.style.display=b.textContent.toLowerCase().includes(q.toLowerCase())?'':'none')}
+addMsg('สวัสดีครับ พิมพ์ข้อความด้านล่างได้เลย หรือกดชิปคำสั่ง','ai');
 refresh();
 </script>
-</body>
-</html>
+</body></html>
