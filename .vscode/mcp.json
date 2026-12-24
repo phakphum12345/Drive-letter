@@ -1,0 +1,11 @@
+﻿{
+    "servers":  {
+                    "research-os":  {
+                                        "args":  [
+                                                     "${workspaceFolder}/tools/research-os-mcp/mcp_server.py"
+                                                 ],
+                                        "command":  "python",
+                                        "type":  "stdio"
+                                    }
+                }
+}
