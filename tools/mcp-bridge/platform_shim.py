@@ -1,4 +1,4 @@
-﻿import json, uuid, urllib.request, urllib.error
+import json, uuid, urllib.request, urllib.error
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from datetime import datetime, timezone
