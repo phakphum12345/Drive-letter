@@ -13,6 +13,7 @@ import re
 import secrets
 import subprocess
 import threading
+import os
 import time
 import uuid
 from pathlib import Path
@@ -30,9 +31,14 @@ _MAX_REFS = 64
 
 
 def canonical_sha() -> str:
-    return subprocess.check_output(
-        ["git", "rev-parse", "HEAD"], cwd=ROOT, text=True
-    ).strip()
+    repo = os.getenv("RESEARCH_OS_REPO_ROOT", "").strip() or str(ROOT)
+    try:
+        return subprocess.check_output(
+            ["git", "rev-parse", "HEAD"], cwd=repo, text=True,
+            stderr=subprocess.DEVNULL, timeout=10,
+        ).strip()
+    except Exception:
+        return os.getenv("RESEARCH_OS_SOURCE_SHA", "").strip() or "installed"
 
 
 def _store_path() -> Path:
