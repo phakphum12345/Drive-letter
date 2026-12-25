@@ -115,6 +115,7 @@ pre{background:#0b1120;color:#e2e8f0;border-radius:16px;padding:16px;overflow:au
 <button data-panel="conversations">&#128172; <span class="lbl">Conversations</span></button>
 <button data-panel="plugins">&#129513; <span class="lbl">Plugins</span></button>
 <button data-panel="ailab">&#129514; <span class="lbl">AI Lab</span></button>
+<button data-panel="account">&#128100; <span class="lbl">Account</span></button>
 <button data-panel="output">📋 <span class="lbl">Output / Log</span></button>
 </nav>
 <div class="sec">History</div>
@@ -252,6 +253,8 @@ pre{background:#0b1120;color:#e2e8f0;border-radius:16px;padding:16px;overflow:au
 <h1>Plugins</h1><p class="sub">Google Workspace services / AI connections</p><div class="card"><div class="row"><button class="act" onclick="plugLoad(this)">โหลด plugins</button><button class="act" onclick="plugSave(this)">บันทึก services</button></div><div id="plug-list" style="margin-top:12px"></div></div></section>
 <section class="panel" id="panel-ailab">
 <h1>AI Lab</h1><p class="sub">Generate / Answer with memory / Memory commit / Analyze / Checkpoints</p><div class="card"><div class="row"><input id="lab-q" placeholder="prompt / question / text" style="flex:1"></div><div class="row" style="margin-top:8px;flex-wrap:wrap;gap:8px"><button class="act" onclick="labRun(this,'generate')">Generate</button><button class="act" onclick="labRun(this,'answer')">Answer+memory</button><button class="act" onclick="labRun(this,'commit')">Memory commit</button><button class="act" onclick="labRun(this,'analyze')">Analyze</button><button class="act" onclick="labRun(this,'checkpoints')">โหลด checkpoints</button><button class="act" onclick="labRun(this,'health')">Owner health</button></div><div id="lab-list" style="margin-top:12px;white-space:pre-wrap"></div></div></section>
+<section class="panel" id="panel-account">
+<h1>Account</h1><p class="sub">Auth status / Providers / Device pairing</p><div class="card"><div class="row" style="flex-wrap:wrap;gap:8px"><button class="act" onclick="accLoad(this)">โหลด account</button><button class="act" onclick="accPair(this)">Pair device (QR)</button><button class="act" onclick="accSignout(this)">Sign out</button></div><div id="acc-list" style="margin-top:12px;white-space:pre-wrap;word-break:break-all"></div></div></section>
 <section class="panel" id="panel-output">
 <h1>Output / Log</h1><p class="sub">ผลลัพธ์ดิบล่าสุดจากทุกปุ่มที่กด</p>
 <pre id="out">พร้อมใช้งาน</pre>
@@ -716,5 +719,20 @@ async function labRun(btn,mode){const el=document.getElementById('lab-list');con
  else if(mode==='checkpoints')t=await (await fetch('/api/v1/platform/work-checkpoints')).text();
  else if(mode==='health')t=await (await fetch('/api/owner/health')).text();
  try{const j=JSON.parse(t);el.textContent=j.text||j.answer||JSON.stringify(j,null,2)}catch(e){el.textContent=t.slice(0,3000)}
+ }catch(e){el.textContent='error: '+e}}
+
+async function accLoad(btn){const el=document.getElementById('acc-list');el.textContent='...';
+ try{const [st,pr]=await Promise.all(['/api/v1/auth/status','/api/v1/auth/providers'].map(u=>fetch(u).then(r=>r.json())));
+ el.innerHTML='<h3>'+(st.connected?'Connected':'Not connected')+'</h3>'
+ +'<div class="row"><b>'+(st.account?.email||st.email||'')+'</b><span class="sub" style="margin:0">'+(st.account?.role||st.role||'')+'</span></div>'
+ +'<h3>Providers</h3>'+(pr.providers||[]).map(x=>'<div class="row"><b>'+x.name+'</b><span class="sub" style="margin:0">'+(x.available?'available':'not configured')+'</span></div>').join('');
+ }catch(e){el.textContent='error: '+e}}
+async function accPair(btn){const el=document.getElementById('acc-list');el.textContent='...';
+ try{const r=await (await fetch('/api/v1/auth/pairing/start',{method:'POST',headers:{'Content-Type':'application/json'},body:'{}'})).json();
+ el.innerHTML='<h3>Pairing link</h3><p>'+(r.pairing_url||JSON.stringify(r))+'</p><p class="sub">Open on the other device to approve. pairing_id: '+(r.pairing_id||'')+'</p>';
+ }catch(e){el.textContent='error: '+e}}
+async function accSignout(btn){if(!confirm('Sign out?'))return;const el=document.getElementById('acc-list');
+ try{const r=await (await fetch('/api/v1/auth/google/signout',{method:'POST',headers:{'Content-Type':'application/json'},body:'{}'})).json();
+ el.textContent=JSON.stringify(r,null,2);
  }catch(e){el.textContent='error: '+e}}
 </script>
