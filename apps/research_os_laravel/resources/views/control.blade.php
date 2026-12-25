@@ -489,3 +489,36 @@ document.querySelectorAll('.ros-setnav button').forEach(b=>{
 });
 })();
 </script></body></html>
+<style>
+/* ros-fold-v1 */
+.side .sec{cursor:pointer;user-select:none;display:flex;align-items:center;gap:6px}
+.side .sec .ros-arrow{font-size:11px;color:#9ca3af;transition:transform .15s ease}
+.side .sec.ros-folded .ros-arrow{transform:rotate(-90deg)}
+.side.collapsed .sec{display:none}
+</style>
+<script>
+/* ros-fold-v1 */
+(function(){
+ function targets(sec){
+  const out=[];let el=sec.nextElementSibling;
+  while(el && !el.classList.contains('sec')){out.push(el);el=el.nextElementSibling}
+  return out;
+ }
+ document.querySelectorAll('.side .sec').forEach(sec=>{
+  const key='ros_fold_'+sec.textContent.trim();
+  const arrow=document.createElement('span');
+  arrow.className='ros-arrow';arrow.textContent='\u25BE';
+  sec.appendChild(arrow);
+  const apply=folded=>{
+   sec.classList.toggle('ros-folded',folded);
+   targets(sec).forEach(el=>el.style.display=folded?'none':'');
+  };
+  apply(localStorage.getItem(key)==='1');
+  sec.onclick=()=>{
+   const folded=!sec.classList.contains('ros-folded');
+   localStorage.setItem(key,folded?'1':'0');
+   apply(folded);
+  };
+ });
+})();
+</script>
