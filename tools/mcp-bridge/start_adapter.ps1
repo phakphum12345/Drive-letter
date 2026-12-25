@@ -2,7 +2,7 @@ Set-Location $PSScriptRoot
 $env:ADAPTER_TOKEN = (Get-Content "$PSScriptRoot\.adapter_token" -Raw).Trim()
 $env:ADAPTER_HOST = '127.0.0.1'
 $env:ADAPTER_PORT = '8788'
-$env:ADAPTER_MODEL = 'llama-16k:latest'
+$env:ADAPTER_MODEL = 'scb10x/typhoon2.5-qwen3-4b'
 
 $used = Get-NetTCPConnection -LocalPort 8788 -State Listen -ErrorAction SilentlyContinue
 if ($used) {
