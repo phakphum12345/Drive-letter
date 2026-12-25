@@ -6,7 +6,7 @@ do not depend on an in-memory dictionary implementation.
 """
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import datetime
 import json
 import os
@@ -26,6 +26,7 @@ class StoredAPIKey:
     created_at: datetime
     expires_at: datetime | None
     revoked_at: datetime | None = None
+    operation_id: str | None = None
 
 
 class APIKeyStore(Protocol):
@@ -34,7 +35,8 @@ class APIKeyStore(Protocol):
     def put(self, record: StoredAPIKey) -> None: ...
     def get(self, key_id: str) -> StoredAPIKey | None: ...
     def find_by_digest(self, digest: str) -> StoredAPIKey | None: ...
-    def revoke(self, key_id: str, revoked_at: datetime) -> StoredAPIKey: ...
+    def revoke(self, key_id: str, revoked_at: datetime, operation_id: str | None = None) -> StoredAPIKey: ...
+    def rotate(self, old_key_id: str, expected_principal_id: str, new_record: StoredAPIKey, revoked_at: datetime, operation_id: str | None = None) -> tuple[StoredAPIKey, StoredAPIKey]: ...
     def list(self, principal_id: str | None = None) -> tuple[StoredAPIKey, ...]: ...
 
 
@@ -43,40 +45,56 @@ class InMemoryAPIKeyStore:
 
     def __init__(self) -> None:
         self._records: dict[str, StoredAPIKey] = {}
+        self._lock = threading.RLock()
 
     def put(self, record: StoredAPIKey) -> None:
-        self._records[record.key_id] = record
+        with self._lock:
+            self._records[record.key_id] = record
 
     def get(self, key_id: str) -> StoredAPIKey | None:
-        return self._records.get(key_id)
+        with self._lock:
+            return self._records.get(key_id)
 
     def find_by_digest(self, digest: str) -> StoredAPIKey | None:
-        for record in self._records.values():
-            if record.digest == digest:
-                return record
-        return None
+        with self._lock:
+            for record in self._records.values():
+                if record.digest == digest:
+                    return record
+            return None
 
-    def revoke(self, key_id: str, revoked_at: datetime) -> StoredAPIKey:
-        record = self._records.get(key_id)
-        if record is None:
-            raise KeyError(key_id)
-        if record.revoked_at is not None:
-            return record
-        updated = StoredAPIKey(
-            record.key_id,
-            record.principal_id,
-            record.fingerprint,
-            record.digest,
-            record.scopes,
-            record.created_at,
-            record.expires_at,
-            revoked_at,
-        )
-        self._records[key_id] = updated
-        return updated
+    def revoke(self, key_id: str, revoked_at: datetime, operation_id: str | None = None) -> StoredAPIKey:
+        with self._lock:
+            record = self._records.get(key_id)
+            if record is None:
+                raise KeyError(key_id)
+            if record.revoked_at is not None:
+                return record
+            updated = StoredAPIKey(record.key_id, record.principal_id, record.fingerprint, record.digest, record.scopes, record.created_at, record.expires_at, revoked_at, operation_id)
+            self._records[key_id] = updated
+            return updated
+
+    def rotate(self, old_key_id: str, expected_principal_id: str, new_record: StoredAPIKey, revoked_at: datetime, operation_id: str | None = None) -> tuple[StoredAPIKey, StoredAPIKey]:
+        with self._lock:
+            current = self._records.get(old_key_id)
+            if current is None or current.principal_id != expected_principal_id:
+                raise KeyError(old_key_id)
+            if current.revoked_at is not None:
+                raise ValueError("key is already revoked")
+            if new_record.principal_id != expected_principal_id:
+                raise ValueError("replacement key principal does not match")
+            if new_record.key_id in self._records or any(item.digest == new_record.digest for item in self._records.values()):
+                raise ValueError("replacement key identity already exists")
+            new_record = replace(new_record, operation_id=operation_id or new_record.operation_id)
+            revoked = StoredAPIKey(current.key_id, current.principal_id, current.fingerprint, current.digest, current.scopes, current.created_at, current.expires_at, revoked_at, operation_id)
+            updated = dict(self._records)
+            updated[old_key_id] = revoked
+            updated[new_record.key_id] = new_record
+            self._records = updated
+            return revoked, new_record
 
     def list(self, principal_id: str | None = None) -> tuple[StoredAPIKey, ...]:
-        values = tuple(self._records.values())
+        with self._lock:
+            values = tuple(self._records.values())
         if principal_id is None:
             return values
         return tuple(record for record in values if record.principal_id == principal_id)
@@ -121,6 +139,7 @@ class JsonAPIKeyStore:
             "created_at": record.created_at.isoformat(),
             "expires_at": record.expires_at.isoformat() if record.expires_at else None,
             "revoked_at": record.revoked_at.isoformat() if record.revoked_at else None,
+            "operation_id": record.operation_id,
         }
 
     @staticmethod
@@ -131,6 +150,7 @@ class JsonAPIKeyStore:
             datetime.fromisoformat(payload["created_at"]),
             datetime.fromisoformat(payload["expires_at"]) if payload.get("expires_at") else None,
             datetime.fromisoformat(payload["revoked_at"]) if payload.get("revoked_at") else None,
+            payload.get("operation_id"),
         )
 
     def put(self, record: StoredAPIKey) -> None:
@@ -151,7 +171,7 @@ class JsonAPIKeyStore:
                     return self._decode(value)
         return None
 
-    def revoke(self, key_id: str, revoked_at: datetime) -> StoredAPIKey:
+    def revoke(self, key_id: str, revoked_at: datetime, operation_id: str | None = None) -> StoredAPIKey:
         with self._lock:
             current = self.get(key_id)
             if current is None:
@@ -159,10 +179,34 @@ class JsonAPIKeyStore:
             updated = StoredAPIKey(
                 current.key_id, current.principal_id, current.fingerprint, current.digest,
                 current.scopes, current.created_at, current.expires_at,
-                current.revoked_at or revoked_at,
+                current.revoked_at or revoked_at, operation_id or current.operation_id,
             )
             self.put(updated)
             return updated
+
+    def rotate(self, old_key_id: str, expected_principal_id: str, new_record: StoredAPIKey, revoked_at: datetime, operation_id: str | None = None) -> tuple[StoredAPIKey, StoredAPIKey]:
+        """Replace an active key and add its successor in one atomic file publish."""
+        with self._lock:
+            data = self._read()
+            current_payload = data.get(old_key_id)
+            if current_payload is None:
+                raise KeyError(old_key_id)
+            current = self._decode(current_payload)
+            if current.principal_id != expected_principal_id:
+                raise KeyError(old_key_id)
+            if current.revoked_at is not None:
+                raise ValueError("key is already revoked")
+            if new_record.principal_id != expected_principal_id:
+                raise ValueError("replacement key principal does not match")
+            if new_record.key_id in data or any(item.get("digest") == new_record.digest for item in data.values()):
+                raise ValueError("replacement key identity already exists")
+            new_record = replace(new_record, operation_id=operation_id or new_record.operation_id)
+            revoked = StoredAPIKey(current.key_id, current.principal_id, current.fingerprint, current.digest, current.scopes, current.created_at, current.expires_at, revoked_at, operation_id)
+            replacement = dict(data)
+            replacement[old_key_id] = self._encode(revoked)
+            replacement[new_record.key_id] = self._encode(new_record)
+            self._write(replacement)
+            return revoked, new_record
 
     def list(self, principal_id: str | None = None) -> tuple[StoredAPIKey, ...]:
         with self._lock:

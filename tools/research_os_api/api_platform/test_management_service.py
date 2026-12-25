@@ -4,6 +4,7 @@ import tempfile
 import unittest
 from datetime import datetime, timezone
 from pathlib import Path
+from unittest.mock import patch
 
 from tools.research_os_api.api_platform.management_http import ManagementHTTP
 from tools.research_os_api.api_platform.management_service import JsonManagementStore, ManagementService
@@ -26,6 +27,18 @@ class ManagementServiceTests(unittest.TestCase):
         else:
             os.environ["RESEARCH_OS_API_KEY_STORE"] = self.original_key_store
         self.temp.cleanup()
+
+    def _create_key_for_rotation(self):
+        self.service.create("organizations", {"organization_id": "org-1", "name": "Research"})
+        self.service.create("projects", {"project_id": "proj-1", "organization_id": "org-1", "name": "Platform"})
+        self.service.create("applications", {"application_id": "app-1", "project_id": "proj-1", "name": "Console"})
+        self.service.create("scopes", {"scope_id": "scope:read", "name": "Read"})
+        self.service.create("plans", {"plan_id": "plan-1", "project_id": "proj-1", "name": "Default"})
+        self.service.create("entitlements", {"entitlement_id": "ent-1", "plan_id": "plan-1", "scope_ids": ["scope:read"]})
+        return self.service.create_api_key({
+            "application_id": "app-1", "principal_id": "principal-1",
+            "entitlement_id": "ent-1", "scopes": ["scope:read"],
+        }, actor="owner-1")
 
     def test_full_metadata_hierarchy_is_durable(self):
         self.service.create("organizations", {"organization_id": "org-1", "name": "Research"})
@@ -81,6 +94,84 @@ class ManagementServiceTests(unittest.TestCase):
         status, body = http.dispatch("GET", "/platform/v1/organizations", {"X-Test-Auth": "1"}, None)
         self.assertEqual(status, 200)
         self.assertEqual(body["count"], 1)
+
+    def test_rotation_metadata_and_audit_commit_together(self):
+        created = self._create_key_for_rotation()
+        old_id = created["key_id"]
+        before = len(self.service.store.audit())
+
+        rotated = self.service.rotate_api_key(
+            old_id, {"scopes": ["scope:read"], "entitlement_id": "ent-1"}, actor="owner-1"
+        )
+
+        old_metadata = self.service.get("api_keys", old_id)
+        new_metadata = self.service.get("api_keys", rotated["key_id"])
+        audit = self.service.store.audit()[before:]
+        self.assertIsNotNone(old_metadata["revoked_at"])
+        self.assertIsNone(new_metadata["revoked_at"])
+        self.assertEqual(len(audit), 2)
+        self.assertEqual({item["identifier"] for item in audit}, {old_id, rotated["key_id"]})
+        self.assertFalse(self.service.store.pending_key_rotations())
+        self.assertNotIn(rotated["raw_secret"], json.dumps(self.service.store.snapshot()))
+
+    def test_interrupted_rotation_recovers_to_consistent_revoked_state(self):
+        created = self._create_key_for_rotation()
+        old_id = created["key_id"]
+        operation_id = "recovery-operation-1"
+        self.service.store.begin_key_rotation(operation_id, {
+            "old_key_id": old_id, "principal_id": "principal-1",
+            "application_id": "app-1", "scopes": ["scope:read"],
+            "entitlement_id": "ent-1", "actor": "owner-1",
+        })
+        replacement, raw = self.service.key_manager.rotate(
+            old_id, "principal-1", {"scope:read"}, operation_id=operation_id,
+        )
+
+        reopened = ManagementService(self.service.store)
+        old_metadata = reopened.get("api_keys", old_id)
+        new_metadata = reopened.get("api_keys", replacement.key_id)
+
+        self.assertIsNotNone(old_metadata["revoked_at"])
+        self.assertIsNotNone(new_metadata["revoked_at"])
+        self.assertIsNone(reopened.key_manager.verify(raw))
+        self.assertFalse(reopened.store.pending_key_rotations())
+        recovered_audit = [item for item in reopened.store.audit() if "recovered_abandoned" in item["action"]]
+        self.assertEqual(len(recovered_audit), 2)
+        self.assertNotIn(raw, json.dumps(reopened.store.snapshot()))
+
+    def test_metadata_commit_failure_triggers_rotation_recovery(self):
+        created = self._create_key_for_rotation()
+        old_id = created["key_id"]
+        commit = self.service.store.commit_key_rotation
+        attempts = {"count": 0}
+
+        def fail_first_commit(*args, **kwargs):
+            attempts["count"] += 1
+            if attempts["count"] == 1:
+                raise OSError("simulated metadata commit failure")
+            return commit(*args, **kwargs)
+
+        with patch.object(
+            self.service.store, "commit_key_rotation", side_effect=fail_first_commit
+        ) as commit_mock:
+            with self.assertRaisesRegex(OSError, "simulated metadata commit failure"):
+                self.service.rotate_api_key(
+                    old_id, {"scopes": ["scope:read"], "entitlement_id": "ent-1"}, actor="owner-1"
+                )
+
+        old_record = self.service.key_manager.get(old_id)
+        keys = self.service.key_manager.list("principal-1")
+        replacement = next(item for item in keys if item.key_id != old_id)
+        self.assertIsNotNone(old_record.revoked_at)
+        self.assertIsNotNone(old_record.operation_id)
+        self.assertEqual(replacement.operation_id, old_record.operation_id + ":recovery")
+        self.assertEqual(commit_mock.call_count, 2, "recovery must atomically commit the reconciled metadata and audit")
+        old_metadata = self.service.get("api_keys", old_id)
+        new_metadata = self.service.get("api_keys", replacement.key_id)
+        self.assertIsNotNone(old_metadata["revoked_at"])
+        self.assertIsNotNone(new_metadata["revoked_at"])
+        self.assertFalse(self.service.store.pending_key_rotations())
+        self.assertEqual(len([item for item in self.service.store.audit() if "recovered_abandoned" in item["action"]]), 2)
 
     def test_audit_is_append_only(self):
         self.service.create("organizations", {"organization_id": "org-1", "name": "Research"}, actor="owner")

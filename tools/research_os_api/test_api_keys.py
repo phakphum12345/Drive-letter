@@ -27,6 +27,40 @@ class APIKeyManagerTests(unittest.TestCase):
         manager.revoke(record.key_id)
         self.assertIsNone(manager.verify(raw))
 
+    def test_rotate_returns_one_new_secret_and_revokes_old_key(self):
+        store = InMemoryAPIKeyStore()
+        manager = APIKeyManager(store)
+        original, original_raw = manager.create("user-1", {"agent:run"})
+        replacement, replacement_raw = manager.rotate(original.key_id, "user-1", {"agent:run", "research:read"})
+
+        self.assertIsNone(manager.verify(original_raw))
+        self.assertEqual(manager.verify(replacement_raw).key_id, replacement.key_id)
+        self.assertEqual(replacement.scopes, frozenset({"agent:run", "research:read"}))
+        self.assertIsNotNone(store.get(original.key_id).revoked_at)
+        self.assertIsNone(store.get(replacement.key_id).revoked_at)
+
+    def test_rotate_wrong_owner_keeps_original_key_active(self):
+        store = InMemoryAPIKeyStore()
+        manager = APIKeyManager(store)
+        original, original_raw = manager.create("user-1", {"agent:run"})
+
+        with self.assertRaisesRegex(ValueError, "unknown key"):
+            manager.rotate(original.key_id, "user-2", {"agent:run"})
+
+        self.assertIsNotNone(manager.verify(original_raw))
+        self.assertEqual(len(store.list("user-1")), 1)
+
+    def test_rotation_operation_identity_is_persisted_on_both_records(self):
+        store = InMemoryAPIKeyStore()
+        manager = APIKeyManager(store)
+        original, _ = manager.create("user-1", {"agent:run"})
+        replacement, _ = manager.rotate(
+            original.key_id, "user-1", {"agent:run"}, operation_id="rotation-123"
+        )
+
+        self.assertEqual(manager.get(original.key_id).operation_id, "rotation-123")
+        self.assertEqual(manager.get(replacement.key_id).operation_id, "rotation-123")
+
     def test_unknown_and_invalid_keys_fail_closed(self):
         manager = APIKeyManager(InMemoryAPIKeyStore())
         self.assertIsNone(manager.verify("invalid"))
