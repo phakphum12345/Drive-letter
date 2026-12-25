@@ -10,10 +10,10 @@ body{margin:0;font-family:Segoe UI,system-ui,sans-serif;background:#fff;color:#1
 .side{width:280px;flex:0 0 280px;background:#f7f7f8;border-right:1px solid #e5e7eb;padding:16px 12px;display:flex;flex-direction:column;gap:4px}
 .logo{font-size:19px;font-weight:800;padding:4px 10px 12px}
 .logo span{background:linear-gradient(90deg,#2563eb,#9333ea,#db2777);-webkit-background-clip:text;background-clip:text;color:transparent}
-.side button{display:flex;justify-content:space-between;align-items:center;width:100%;text-align:left;background:transparent;border:0;color:#1f2937;padding:10px 12px;border-radius:12px;font-size:15px;cursor:pointer}
+.side button{display:flex;justify-content:flex-start;gap:10px;align-items:center;width:100%;text-align:left;background:transparent;border:0;color:#1f2937;padding:10px 12px;border-radius:12px;font-size:15px;cursor:pointer}
 .side button:hover{background:#ececf1}
 .side button.active{background:#e0e7ff;font-weight:700}
-.side .kbd{color:#9ca3af;font-size:12px}
+.side .kbd{color:#9ca3af;font-size:12px;margin-left:auto}
 .search{width:100%;border:1px solid #e5e7eb;background:#fff;border-radius:12px;padding:10px 12px;font-size:14px;margin:2px 0 8px}
 .sec{color:#6b7280;font-size:12px;font-weight:700;padding:16px 12px 6px}
 #history{overflow-y:auto;min-height:0}
