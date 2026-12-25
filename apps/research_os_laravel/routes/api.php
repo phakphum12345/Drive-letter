@@ -42,7 +42,7 @@ $rosProxy = static function (string $path) {
     $qs = request()->getQueryString();
     if ($qs) { $url .= '?' . $qs; }
     $http = \Illuminate\Support\Facades\Http::acceptJson()->timeout(320);
-    $session = $_COOKIE['research_os_session'] ?? (env('RESEARCH_OS_SESSION') ?: getenv('RESEARCH_OS_SESSION') ?: null);
+    $session = (env('RESEARCH_OS_SESSION') ?: getenv('RESEARCH_OS_SESSION') ?: null) ?? ($_COOKIE['research_os_session'] ?? null);
     if ($session) {
         $http = $http->withHeaders(['X-Research-OS-Session' => $session]);
     }
