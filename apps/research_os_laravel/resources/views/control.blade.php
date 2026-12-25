@@ -318,6 +318,19 @@ function addMsg(text,who){
  requestAnimationFrame(()=>log.scrollTop=log.scrollHeight);
  return d;
 }
+function renderToolCard(el,r){
+ const res=((r.metadata||{}).tool_results||{})['schedule.generate']||{};
+ const pv=(r.metadata||{}).preview||{};
+ el.innerHTML='<div style="border:1px solid #e5e7eb;border-radius:14px;padding:12px 14px;background:#f9fafb">'
+ +'<b>schedule.generate</b> '+(res.completed?'OK':'-')
+ +'<div>assignments: '+(res.assignments_created??'-')+' | conflicts: '+((res.conflicts||[]).length)
+ +' | uncovered: '+((res.uncovered_requirements||[]).length)+'</div>'
+ +'<div>preview: '+(pv.preview_id||'-')+' ('+(pv.status||'-')+')</div>'
+ +(pv.preview_id&&pv.status==='pending'?'<button id="pv-confirm" style="margin-top:8px">Confirm preview</button>':'')
+ +'</div>';
+ const btn=el.querySelector('#pv-confirm');
+ if(btn)btn.onclick=async()=>{btn.disabled=true;try{const c=await post('/api/owner/schedule/previews/'+pv.preview_id+'/confirm',{});btn.textContent='Confirmed: '+(c.status||'ok');show(c)}catch(e){btn.disabled=false;toast('confirm failed: '+e,true)}};
+}
 async function generate(){
  const b=document.getElementById('btn-gen'),st=document.getElementById('gen-status');
  const input=document.getElementById('prompt');const text=input.value.trim();if(!text)return;input.value='';input.dispatchEvent(new Event('input',{bubbles:true}));input.focus();
@@ -328,9 +341,16 @@ async function generate(){
  addMsg(text,'me');const pending=addMsg('โมเดลกำลังคิด…','ai');pending.classList.add('pending');
  b.disabled=true;st.textContent='รอโมเดลตอบ…';const t0=Date.now();
  try{
+  if(text.startsWith('/schedule')){
+   const input=JSON.parse(text.slice(9).trim()||'{}');
+   const r=await post('/api/v1/emulator/run',{tool:'schedule.generate',input});
+   pending.classList.remove('pending');renderToolCard(pending,r);
+   st.textContent='tool done '+((Date.now()-t0)/1000).toFixed(1)+'s';show(r);
+  }else{
   const r=await post('/api/v1/platform/tools',{tool:'generate',input:{prompt:sendText}});
   pending.classList.remove('pending');pending.textContent=(r.result&&r.result.text)||JSON.stringify(r);
   st.textContent='ใช้เวลา '+((Date.now()-t0)/1000).toFixed(1)+' วิ';show(r);
+  }
  }catch(e){pending.classList.remove('pending');pending.textContent='error: '+e;st.textContent='';if(!input.value)input.value=text}
  b.disabled=false;
 }

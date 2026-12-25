@@ -38,7 +38,7 @@ Route::prefix('v1')->group(function () use ($health, $ready): void {
 
 $rosProxy = static function (string $path) {
     $url = 'http://127.0.0.1:8787' . $path;
-    $http = \Illuminate\Support\Facades\Http::acceptJson()->timeout(15);
+    $http = \Illuminate\Support\Facades\Http::acceptJson()->timeout(320);
     $session = $_COOKIE['research_os_session'] ?? null;
     if ($session) {
         $http = $http->withHeaders(['X-Research-OS-Session' => $session]);
@@ -57,3 +57,11 @@ Route::match(['GET', 'POST'], '/v1/google-workspace/oauth/{action}', function (s
 
 Route::get('/v1/google-workspace/dashboard', fn () => $rosProxy('/v1/google-workspace/dashboard'));
 Route::get('/v1/auth/status', fn () => $rosProxy('/v1/auth/status'));
+
+Route::get('/v1/emulator/tools', fn () => $rosProxy('/v1/emulator/tools'));
+Route::post('/v1/emulator/run', fn () => $rosProxy('/v1/emulator/run'));
+Route::match(['GET', 'POST'], '/owner/schedule/previews/{id}/{action?}', function (string $id, ?string $action = null) use ($rosProxy) {
+    abort_unless(preg_match('/^[A-Za-z0-9_-]+$/', $id), 404);
+    abort_unless($action === null || $action === 'confirm', 404);
+    return $rosProxy('/owner/schedule/previews/' . $id . ($action ? '/' . $action : ''));
+});

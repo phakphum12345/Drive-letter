@@ -21,6 +21,10 @@ from urllib.parse import parse_qs, urlencode, urlsplit
 
 from api_auth import extract_session_token, require_session
 from developer_identity import IdentityAssertionError
+try:
+    from .tool_emulator import list_tools as emulator_tools, to_owner_chat as emulator_to_owner_chat
+except ImportError:
+    from tool_emulator import list_tools as emulator_tools, to_owner_chat as emulator_to_owner_chat
 from developer_identity_gateway import mint_developer_assertion
 from auth_session import clear_cookie_header, revoke_session, verify_session
 from conversation_store import (
@@ -384,7 +388,7 @@ class ResearchOSHandler(BaseHTTPRequestHandler):
             method=method,
         )
         try:
-            proxy_timeout = float(os.getenv("RESEARCH_OS_FRIEND_PROXY_TIMEOUT", "300")) if path == "/v1/launch-desk/run" else 35
+            proxy_timeout = float(os.getenv("RESEARCH_OS_FRIEND_PROXY_TIMEOUT", "300")) if path in ("/v1/launch-desk/run", "/owner/chat") else 35
             with urllib.request.urlopen(request, timeout=proxy_timeout) as response:
                 if response.headers.get_content_type() == "text/event-stream":
                     self.send_response(response.status)
@@ -538,6 +542,9 @@ class ResearchOSHandler(BaseHTTPRequestHandler):
                     self._send(status, payload)
                 except RuntimeError:
                     self._send(HTTPStatus.SERVICE_UNAVAILABLE, {"error": "cloud_local_storage_not_configured"})
+                return
+            if path == "/v1/emulator/tools":
+                self._send(HTTPStatus.OK, emulator_tools())
                 return
             if path.startswith("/owner/"):
                 self._proxy_friend("GET", path)
@@ -855,6 +862,13 @@ class ResearchOSHandler(BaseHTTPRequestHandler):
                     self._send(status, payload)
                 except RuntimeError:
                     self._send(HTTPStatus.SERVICE_UNAVAILABLE, {"error": "cloud_local_storage_not_configured"})
+                return
+            if path == "/v1/emulator/run":
+                chat_body = emulator_to_owner_chat(body)
+                if chat_body is None:
+                    self._send(HTTPStatus.BAD_REQUEST, {"error": "unknown_tool", "tool": body.get("tool")})
+                    return
+                self._proxy_friend("POST", "/owner/chat", chat_body)
                 return
             if path.startswith("/owner/") or path == "/v1/launch-desk/run":
                 self._proxy_friend("POST", path, body)
