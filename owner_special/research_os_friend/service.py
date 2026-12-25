@@ -4,6 +4,7 @@ import json
 import os
 import re
 import threading
+import traceback
 from dataclasses import asdict
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
@@ -213,7 +214,8 @@ class OwnerFriendService:
                 except (ValueError, KeyError, json.JSONDecodeError) as exc:
                     self._send_json(400, {"error": "bad_request", "message": str(exc)})
                 except Exception as exc:
-                    self._send_json(500, {"error": "internal_error", "type": type(exc).__name__})
+                    traceback.print_exc()
+                    self._send_json(500, {"error": "internal_error", "type": type(exc).__name__, "message": str(exc)[:500]})
 
             def do_POST(self) -> None:
                 path = urlparse(self.path).path
@@ -318,7 +320,8 @@ class OwnerFriendService:
                 except (ValueError, KeyError, json.JSONDecodeError) as exc:
                     self._send_json(400, {"error": "bad_request", "message": str(exc)})
                 except Exception as exc:
-                    self._send_json(500, {"error": "internal_error", "type": type(exc).__name__})
+                    traceback.print_exc()
+                    self._send_json(500, {"error": "internal_error", "type": type(exc).__name__, "message": str(exc)[:500]})
 
         return Handler
 
