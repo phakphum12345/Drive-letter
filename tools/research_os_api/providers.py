@@ -254,7 +254,13 @@ def build_provider(name: str | None = None) -> AIProvider:
             "direct-provider route is disabled; AI execution must enter the canonical Friend Resource Control boundary"
         )
     selected = (name or os.getenv("RESEARCH_OS_PROVIDER", "mock")).lower()
+    cloud_mode = (
+        os.getenv("RENDER", "").strip().casefold() == "true"
+        or os.getenv("RESEARCH_OS_RUNTIME_MODE", "").strip().casefold() == "cloud"
+    )
     if selected == "mock":
+        if cloud_mode:
+            raise ProviderError("mock provider is test-only and disabled in cloud mode")
         return MockProvider()
     if selected == "local":
         # Keep readiness and execution on the same Ollama-specific variables.
