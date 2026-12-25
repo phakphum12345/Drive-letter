@@ -72,3 +72,4 @@ Route::match(['GET', 'POST'], '/owner/schedule/previews/{id}/{action?}', functio
 Route::get('/v1/github/accounts', fn () => $rosProxy('/v1/github/accounts'));
 Route::get('/v1/github/repositories', fn () => $rosProxy('/v1/github/repositories'));
 Route::get('/v1/github/dashboard', fn () => $rosProxy('/v1/github/dashboard'));
+Route::get('/v1/jobs', fn () => $rosProxy('/api/v1/jobs'));

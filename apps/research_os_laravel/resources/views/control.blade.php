@@ -599,4 +599,14 @@ async function ghDash(repo){
   side.insertBefore(btn,side.firstChild);
  }
 })();
+
+async function emuLoad(btn){const el=document.getElementById('emu-list');el.textContent='...';
+ try{const r=await (await fetch('/api/v1/emulator/tools')).json();
+ el.innerHTML=(r.tools||[]).map(t=>'<div class="row"><b>'+t.name+'</b><span class="sub" style="margin:0">'+(t.description||'')+'</span></div>').join('')||'none';
+ }catch(e){el.textContent='error: '+e}}
+async function jobsLoad(btn){const el=document.getElementById('jobs-list');el.textContent='...';
+ try{const r=await (await fetch('/api/v1/jobs')).json();const jobs=r.jobs||[];
+ el.innerHTML=jobs.length?jobs.map(j=>'<div class="row"><b>'+(j.job_id||j.id||'')+'</b><span class="sub" style="margin:0">'+(j.status||'')+' '+(j.kind||j.type||'')+'</span></div>').join(''):'<span class="sub">count: '+(r.count??0)+'</span>';
+ show(r);
+ }catch(e){el.textContent='error: '+e}}
 </script>
