@@ -248,7 +248,7 @@ document.addEventListener('keydown',e=>{
  if(e.ctrlKey&&e.shiftKey&&(e.key==='O'||e.key==='o')){e.preventDefault();newChat()}
 });
 document.querySelectorAll('.nav button').forEach(b=>b.onclick=()=>go(b.dataset.panel));
-async function api(p,o){const r=await fetch(p,o);const t=await r.text();try{return JSON.parse(t)}catch(e){return t}}
+async function api(p,o){const r=await fetch(p,o);const t=await r.text();let d;try{d=JSON.parse(t)}catch(e){d=t}if(!r.ok)throw new Error("HTTP "+r.status+" "+(typeof d==="string"?d:JSON.stringify(d)).slice(0,200));return d}
 function post(p,b){return api(p,{method:'POST',headers:{'Content-Type':'application/json','X-Actor':(document.getElementById('f-actor')||{}).value||'owner'},body:JSON.stringify(b)})}
 async function run(btn,label,fn){
  if(btn)btn.disabled=true;
