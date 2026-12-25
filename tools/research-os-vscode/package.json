@@ -1,0 +1,87 @@
+{
+	"name": "research-os",
+	"displayName": "Research OS",
+	"description": "Research OS agent in VS Code: chat, read/write files, run commands with approval. Local llama-16k.",
+	"version": "0.2.0",
+	"publisher": "phakphum",
+	"engines": {
+		"vscode": "^1.85.0"
+	},
+	"categories": [
+		"AI",
+		"Chat"
+	],
+	"activationEvents": [
+		"onView:researchos.chat",
+		"onCommand:researchos.openChat"
+	],
+	"main": "./extension.js",
+	"contributes": {
+		"configuration": {
+			"title": "Research OS",
+			"properties": {
+				"researchos.baseUrl": {
+					"type": "string",
+					"default": "http://127.0.0.1:8010",
+					"description": "Laravel Research OS base URL"
+				},
+				"researchos.actor": {
+					"type": "string",
+					"default": "owner",
+					"description": "X-Actor header"
+				}
+			}
+		},
+		"viewsContainers": {
+			"activitybar": [
+				{
+					"id": "researchos",
+					"title": "Research OS",
+					"icon": "icon.svg"
+				}
+			]
+		},
+		"views": {
+			"researchos": [
+				{
+					"type": "webview",
+					"id": "researchos.chat",
+					"name": "AI Chat"
+				}
+			]
+		},
+		"commands": [
+			{
+				"command": "researchos.openChat",
+				"title": "Research OS: Open Chat"
+			},
+			{
+				"command": "researchos.newChat",
+				"title": "Research OS: New Chat"
+			},
+			{
+				"command": "researchos.refreshStatus",
+				"title": "Research OS: Refresh Status"
+			}
+		],
+		"menus": {
+			"view/title": [
+				{
+					"command": "researchos.newChat",
+					"when": "view == researchos.chat",
+					"group": "navigation"
+				},
+				{
+					"command": "researchos.refreshStatus",
+					"when": "view == researchos.chat",
+					"group": "navigation"
+				}
+			]
+		}
+	},
+	"__metadata": {
+		"installedTimestamp": 1798120278687,
+		"targetPlatform": "undefined",
+		"size": 20325
+	}
+}
