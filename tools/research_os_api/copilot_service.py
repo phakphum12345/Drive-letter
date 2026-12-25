@@ -151,10 +151,9 @@ def _snapshot_file(raw_path: str) -> dict[str, Any]:
     if not resolved.is_file():
         raise ValueError(f"context file does not exist: {relative}")
     size = resolved.stat().st_size
-    if size > MAX_CONTEXT_FILE_BYTES:
-        raise ValueError(f"context file exceeds {MAX_CONTEXT_FILE_BYTES} byte limit: {relative}")
-    data = resolved.read_bytes()
-    return {"path":relative,"content":data.decode("utf-8", errors="replace"),"truncated":False,"size":len(data)}
+    with resolved.open("rb") as handle:
+        data = handle.read(MAX_CONTEXT_FILE_BYTES)
+    return {"path":relative,"content":data.decode("utf-8", errors="replace"),"truncated":size > len(data),"size":len(data)}
 
 
 def _git_branch() -> str:
