@@ -110,7 +110,7 @@ pre{background:#0b1120;color:#e2e8f0;border-radius:16px;padding:16px;overflow:au
 <button data-panel="system">&#128421; <span class="lbl">System</span></button>
 <button data-panel="knowledge">&#128218; <span class="lbl">Knowledge</span></button>
 <button data-panel="control">&#127899; <span class="lbl">Control</span></button>
-<button data-panel="?entity-copilot?canonical_name=Copilot?">&#129302; <span class="lbl">?entity-Copilot?canonical_name=Copilot?</span></button>
+<button data-panel="copilot">&#129302; <span class="lbl">Copilot</span></button>
 <button data-panel="output">📋 <span class="lbl">Output / Log</span></button>
 </nav>
 <div class="sec">History</div>
@@ -238,8 +238,8 @@ pre{background:#0b1120;color:#e2e8f0;border-radius:16px;padding:16px;overflow:au
 <h1>Knowledge</h1><p class="sub">Memory search / Artifacts / Graph</p><div class="card"><div class="row"><input id="mem-q" placeholder="research" style="flex:1"><button class="act" onclick="memSearch(this)">ค้น</button><button class="act" onclick="knowLoad(this)">โหลด artifacts</button></div><div id="know-list" style="margin-top:12px"></div></div></section>
 <section class="panel" id="panel-control">
 <h1>Control Center</h1><p class="sub">Packages / Audits / Google Workspace</p><div class="card"><button class="act" onclick="ctlLoad(this)">โหลด Control</button><div id="ctl-list" style="margin-top:12px"></div></div></section>
-<section class="panel" id="panel-?entity-copilot?canonical_name=Copilot?">
-<h1>?entity-Copilot?canonical_name=Copilot?</h1><p class="sub">Chat with repository context</p><div class="card"><div class="row"><input id="cop-q" placeholder="Ask about this repo" style="flex:1"><button class="act" onclick="copChat(this)">ส่ง</button></div><div id="cop-list" style="margin-top:12px;white-space:pre-wrap"></div></div></section>
+<section class="panel" id="panel-copilot">
+<h1>Copilot</h1><p class="sub">Chat with repository context</p><div class="card"><div class="row"><input id="cop-q" placeholder="Ask about this repo" style="flex:1"><button class="act" onclick="copChat(this)">ส่ง</button></div><div id="cop-list" style="margin-top:12px;white-space:pre-wrap"></div></div></section>
 <section class="panel" id="panel-output">
 <h1>Output / Log</h1><p class="sub">ผลลัพธ์ดิบล่าสุดจากทุกปุ่มที่กด</p>
 <pre id="out">พร้อมใช้งาน</pre>
