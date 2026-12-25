@@ -106,7 +106,7 @@ pre{background:#0b1120;color:#e2e8f0;border-radius:16px;padding:16px;overflow:au
 <button data-panel="dash">📊 <span class="lbl">Dashboard</span></button>
 <button data-panel="tools">🧰 <span class="lbl">Tools</span></button>
 <button data-panel="platform">⚙️ <span class="lbl">Platform</span></button>
-<button data-panel="github">?? <span class="lbl">github</span></button>
+<button data-panel="github">&#128025; <span class="lbl">GitHub</span></button>
 <button data-panel="output">📋 <span class="lbl">Output / Log</span></button>
 </nav>
 <div class="sec">History</div>
