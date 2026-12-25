@@ -114,6 +114,7 @@ pre{background:#0b1120;color:#e2e8f0;border-radius:16px;padding:16px;overflow:au
 <button data-panel="launch">&#128640; <span class="lbl">Launch Desk</span></button>
 <button data-panel="conversations">&#128172; <span class="lbl">Conversations</span></button>
 <button data-panel="plugins">&#129513; <span class="lbl">Plugins</span></button>
+<button data-panel="ailab">&#129514; <span class="lbl">AI Lab</span></button>
 <button data-panel="output">📋 <span class="lbl">Output / Log</span></button>
 </nav>
 <div class="sec">History</div>
@@ -249,6 +250,8 @@ pre{background:#0b1120;color:#e2e8f0;border-radius:16px;padding:16px;overflow:au
 <h1>Conversations</h1><p class="sub">Cloud sessions</p><div class="card"><button class="act" onclick="convLoad(this)">โหลด sessions</button><div id="conv-list" style="margin-top:12px"></div></div></section>
 <section class="panel" id="panel-plugins">
 <h1>Plugins</h1><p class="sub">Google Workspace services / AI connections</p><div class="card"><div class="row"><button class="act" onclick="plugLoad(this)">โหลด plugins</button><button class="act" onclick="plugSave(this)">บันทึก services</button></div><div id="plug-list" style="margin-top:12px"></div></div></section>
+<section class="panel" id="panel-ailab">
+<h1>AI Lab</h1><p class="sub">Generate / Answer with memory / Memory commit / Analyze / Checkpoints</p><div class="card"><div class="row"><input id="lab-q" placeholder="prompt / question / text" style="flex:1"></div><div class="row" style="margin-top:8px;flex-wrap:wrap;gap:8px"><button class="act" onclick="labRun(this,'generate')">Generate</button><button class="act" onclick="labRun(this,'answer')">Answer+memory</button><button class="act" onclick="labRun(this,'commit')">Memory commit</button><button class="act" onclick="labRun(this,'analyze')">Analyze</button><button class="act" onclick="labRun(this,'checkpoints')">โหลด checkpoints</button><button class="act" onclick="labRun(this,'health')">Owner health</button></div><div id="lab-list" style="margin-top:12px;white-space:pre-wrap"></div></div></section>
 <section class="panel" id="panel-output">
 <h1>Output / Log</h1><p class="sub">ผลลัพธ์ดิบล่าสุดจากทุกปุ่มที่กด</p>
 <pre id="out">พร้อมใช้งาน</pre>
@@ -701,5 +704,17 @@ async function plugSave(btn){const el=document.getElementById('plug-list');
  const enabled=[...el.querySelectorAll('input[data-service]:checked')].map(i=>i.dataset.service);
  try{const r=await (await fetch('/api/v1/google-workspace/services',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({enabled_services:enabled})})).json();
  show(r);plugLoad(btn);
+ }catch(e){el.textContent='error: '+e}}
+
+async function labRun(btn,mode){const el=document.getElementById('lab-list');const q=document.getElementById('lab-q').value.trim();el.textContent='...';
+ const post=(u,b)=>fetch(u,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(b)}).then(r=>r.text());
+ try{let t='';
+ if(mode==='generate')t=await post('/api/v1/ai/generate',{prompt:q,mode:'standard'});
+ else if(mode==='answer')t=await post('/api/v1/ai/answer-with-memory',{question:q});
+ else if(mode==='commit')t=await post('/api/v1/memory/commit',{text:q,title:q.slice(0,60)});
+ else if(mode==='analyze')t=await post('/api/v1/conversations/analyze',{text:q});
+ else if(mode==='checkpoints')t=await (await fetch('/api/v1/platform/work-checkpoints')).text();
+ else if(mode==='health')t=await (await fetch('/api/owner/health')).text();
+ try{const j=JSON.parse(t);el.textContent=j.text||j.answer||JSON.stringify(j,null,2)}catch(e){el.textContent=t.slice(0,3000)}
  }catch(e){el.textContent='error: '+e}}
 </script>
