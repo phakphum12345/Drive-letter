@@ -271,6 +271,7 @@ function toast(msg,err){addHistory(msg);const t=document.getElementById('toast')
 const TITLES={chat:'AI Chat',dash:'Dashboard',tools:'Tools',platform:'Platform',output:'Output / Log'};
 let navStack=['chat'],navIdx=0;
 function go(name,push=true){
+ const _m=document.querySelector('.main');if(_m)_m.scrollTop=0;window.scrollTo(0,0);
  document.querySelectorAll('.panel').forEach(p=>p.classList.toggle('active',p.id==='panel-'+name));
  document.querySelectorAll('.nav button').forEach(b=>b.classList.toggle('active',b.dataset.panel===name));
  document.getElementById('top-title').textContent=TITLES[name]||name;
