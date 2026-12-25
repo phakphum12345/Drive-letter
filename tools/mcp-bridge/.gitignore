@@ -1,0 +1,6 @@
+.adapter_token
+*.log
+*.pid
+*.db
+*.jsonl
+__pycache__/
