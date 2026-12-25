@@ -822,6 +822,18 @@ class AgentTaskQueue:
         return asdict(task)
 
 
-# Register a fresh, isolated V2 completion crew before the shared runtime starts.
+# Register the V2 completion crew without constructing the process runtime at import time.
 register_completion_crew(ROUTER.registry)
-RUNTIME = AgentTaskQueue()
+
+_RUNTIME_LOCK = threading.RLock()
+RUNTIME: AgentTaskQueue | None = None
+
+
+def get_runtime() -> AgentTaskQueue:
+    """Lazily construct the shared V2 runtime on the first explicit use."""
+    global RUNTIME
+    if RUNTIME is None:
+        with _RUNTIME_LOCK:
+            if RUNTIME is None:
+                RUNTIME = AgentTaskQueue()
+    return RUNTIME

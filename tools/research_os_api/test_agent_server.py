@@ -11,6 +11,7 @@ import urllib.request
 from http.server import ThreadingHTTPServer
 from pathlib import Path
 
+import agent_orchestrator
 import agent_server
 from agent_runtime import AgentTaskQueue, SharedContextStore
 from agent_orchestrator import AgentOrchestrator
@@ -81,6 +82,7 @@ def _test_executor(task, context):
 class AgentServerTests(unittest.TestCase):
     def setUp(self) -> None:
         self.original = agent_server.ORCHESTRATOR
+        self.original_legacy_orchestrator = agent_orchestrator.ORCHESTRATOR
         self.original_secret = os.environ.get("RESEARCH_OS_SESSION_SECRET")
         os.environ["RESEARCH_OS_SESSION_SECRET"] = "test-only-agent-server-session-secret"
         self.session = issue_session({"sub": "agent-test-user", "email": "agent-test@example.test", "role": "owner"})
@@ -103,6 +105,9 @@ class AgentServerTests(unittest.TestCase):
         self.server.server_close()
         self.thread.join(timeout=2)
         agent_server.ORCHESTRATOR = self.original
+        if agent_orchestrator.ORCHESTRATOR is not self.original_legacy_orchestrator:
+            agent_orchestrator.close_legacy_orchestrator()
+            agent_orchestrator.ORCHESTRATOR = self.original_legacy_orchestrator
         if self.original_secret is None:
             os.environ.pop("RESEARCH_OS_SESSION_SECRET", None)
         else:
@@ -178,10 +183,8 @@ class AgentServerTests(unittest.TestCase):
             "RESEARCH_OS_RUNTIME_MODE": "local",
             "RESEARCH_OS_ORCHESTRATION_BACKEND": "json",
         }, clear=False):
-            self.assertIs(
-                agent_server._configured_orchestrator(),
-                agent_server._LEGACY_ORCHESTRATOR,
-            )
+            configured = agent_server._configured_orchestrator()
+            self.assertIs(configured, agent_orchestrator.ORCHESTRATOR)
 
     def test_local_database_backend_factory_uses_configured_data_root(self) -> None:
         from unittest.mock import patch
