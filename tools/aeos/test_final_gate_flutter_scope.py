@@ -1,10 +1,12 @@
-"""Contract tests for exact-SHA Flutter scope skip evidence."""
+"""Contract tests for exact-SHA Flutter scope classification and unconditional validation."""
 from pathlib import Path
 import unittest
 
 
 ROOT = Path(__file__).resolve().parents[2]
 WORKFLOW = ROOT / ".github" / "workflows" / "research-os-final-gate.yml"
+RESEARCH_GATE_WORKFLOW = ROOT / ".github" / "workflows" / "research-os-gate.yml"
+RESEARCH_CI_WORKFLOW = ROOT / ".github" / "workflows" / "research-os-ci.yml"
 VERIFIER = ROOT / "tools" / "aeos" / "verify_pr_checks.py"
 
 
@@ -12,6 +14,8 @@ class FinalGateFlutterScopeTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         cls.workflow = WORKFLOW.read_text(encoding="utf-8")
+        cls.research_gate = RESEARCH_GATE_WORKFLOW.read_text(encoding="utf-8")
+        cls.research_ci = RESEARCH_CI_WORKFLOW.read_text(encoding="utf-8")
         cls.verifier = VERIFIER.read_text(encoding="utf-8")
         start = cls.workflow.index("  detect-flutter-scope:\n")
         end = cls.workflow.index("  python-gate:\n", start)
@@ -27,18 +31,54 @@ class FinalGateFlutterScopeTests(unittest.TestCase):
         self.assertIn(".github/actions/flutter-setup/", self.workflow)
         self.assertIn("research-os-final-gate|v3-candidate|v3-clean-core", self.workflow)
 
-    def test_scope_detector_records_skip_as_a_decision_not_a_pass(self):
-        self.assertIn("name: Decide whether legacy Flutter Windows validation is relevant", self.scope_job)
+    def test_scope_classifier_records_relevance_without_waiving_validation(self):
+        self.assertIn("name: Classify legacy Flutter Windows scope", self.scope_job)
         self.assertIn("outputs:", self.scope_job)
         self.assertIn("run_flutter:", self.scope_job)
-        self.assertIn("LEGACY_FLUTTER_WINDOWS=SKIP_UNRELATED_CHANGES", self.scope_job)
-        self.assertIn("SKIP_LEGACY_FLUTTER:", self.scope_job)
+        self.assertIn("LEGACY_FLUTTER_WINDOWS=SCOPE_NOT_RELEVANT_BUT_VALIDATED", self.scope_job)
+        self.assertNotIn("SKIP_LEGACY_FLUTTER:", self.scope_job)
+        self.assertNotIn("SKIPPED_BY_MANUAL_INPUT", self.scope_job)
         self.assertNotIn("SCOPE_WAIVER=VERIFIED", self.scope_job)
 
-    def test_flutter_job_is_skipped_only_when_scope_says_not_relevant(self):
+    def test_flutter_job_runs_after_scope_classification_even_when_scope_is_not_relevant(self):
         header = self.flutter_job.split("    steps:\n", 1)[0]
-        self.assertIn("needs: detect-flutter-scope", header)
-        self.assertIn("if: needs.detect-flutter-scope.outputs.run_flutter == 'true'", header)
+        self.assertIn("needs: [detect-flutter-scope, python-gate]", header)
+        self.assertIn("needs.detect-flutter-scope.result == 'success'", header)
+        self.assertNotIn("outputs.run_flutter == 'true'", header)
+
+    def test_apple_validation_runs_even_when_scope_is_not_relevant(self):
+        start = self.research_gate.index("  apple-quality:\n")
+        end = self.research_gate.index("  gate:\n", start)
+        apple_job = self.research_gate[start:end]
+        header = apple_job.split("    steps:\n", 1)[0]
+        self.assertIn("needs: [python-quality, detect-apple-scope]", header)
+        self.assertIn("needs.detect-apple-scope.result == 'success'", header)
+        self.assertIn("needs.python-quality.result == 'success'", header)
+        self.assertNotIn("outputs.run_apple == 'true'", header)
+
+        gate_start = self.research_gate.index("  gate:\n")
+        gate = self.research_gate[gate_start:]
+        self.assertIn("needs.apple-quality.result", gate)
+        self.assertIn('test "${{ needs.apple-quality.result }}" = success', gate)
+        self.assertNotIn("= skipped", gate)
+
+    def test_image_publish_policy_job_finishes_without_publishing_pull_requests(self):
+        start = self.research_ci.index("  push-image:\n")
+        push_job = self.research_ci[start:]
+        header = push_job.split("    steps:\n", 1)[0]
+        self.assertIn("needs.build-and-test-image.result == 'success'", header)
+        self.assertIn("needs.registry-credentials.result == 'success'", header)
+        self.assertIn("if: ${{ github.event_name == 'pull_request' }}", push_job)
+        self.assertIn("IMAGE_PUBLISH=NOT_APPLICABLE_FOR_PULL_REQUEST", push_job)
+
+        publish_guard = "if: ${{ github.event_name == 'push' && needs.registry-credentials.outputs.available == 'true' }}"
+        login_start = push_job.index("      - name: Log in to registry")
+        publish_start = push_job.index("      - name: Build and push image")
+        login_block = push_job[login_start:publish_start]
+        publish_block = push_job[publish_start:]
+        self.assertIn(publish_guard, login_block)
+        self.assertIn(publish_guard, publish_block)
+        self.assertIn("push: true", publish_block)
 
     def test_verifier_requires_trusted_exact_sha_scope_proof(self):
         self.assertIn("def prove_flutter_scope_skip(", self.verifier)
