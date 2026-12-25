@@ -108,6 +108,7 @@ pre{background:#0b1120;color:#e2e8f0;border-radius:16px;padding:16px;overflow:au
 <button data-panel="platform">⚙️ <span class="lbl">Platform</span></button>
 <button data-panel="github">&#128025; <span class="lbl">GitHub</span></button>
 <button data-panel="system">&#128421; <span class="lbl">System</span></button>
+<button data-panel="knowledge">&#128218; <span class="lbl">Knowledge</span></button>
 <button data-panel="output">📋 <span class="lbl">Output / Log</span></button>
 </nav>
 <div class="sec">History</div>
@@ -231,6 +232,8 @@ pre{background:#0b1120;color:#e2e8f0;border-radius:16px;padding:16px;overflow:au
 </section>
 <section class="panel" id="panel-system">
 <h1>System</h1><p class="sub">Projects / Providers / Metrics</p><div class="card"><button class="act" onclick="sysLoad(this)">โหลด System</button><div id="sys-list" style="margin-top:12px"></div></div></section>
+<section class="panel" id="panel-knowledge">
+<h1>Knowledge</h1><p class="sub">Memory search / Artifacts / Graph</p><div class="card"><div class="row"><input id="mem-q" placeholder="research" style="flex:1"><button class="act" onclick="memSearch(this)">ค้น</button><button class="act" onclick="knowLoad(this)">โหลด artifacts</button></div><div id="know-list" style="margin-top:12px"></div></div></section>
 <section class="panel" id="panel-output">
 <h1>Output / Log</h1><p class="sub">ผลลัพธ์ดิบล่าสุดจากทุกปุ่มที่กด</p>
 <pre id="out">พร้อมใช้งาน</pre>
@@ -628,5 +631,15 @@ async function sysLoad(btn){const el=document.getElementById('sys-list');el.text
  h+='<div class="row"><b>requests</b><span class="sub" style="margin:0">'+(m.requests_total??0)+' | avg '+Math.round((m.duration_ms||{}).average||0)+'ms | max '+Math.round((m.duration_ms||{}).max||0)+'ms</span></div>';
  h+='<div class="row"><b>status</b><span class="sub" style="margin:0">'+Object.entries(m.responses_by_status||{}).map(([k,v])=>k+':'+v).join(' ')+'</span></div>';
  el.innerHTML=h;
+ }catch(e){el.textContent='error: '+e}}
+
+async function memSearch(btn){const el=document.getElementById('know-list');const q=document.getElementById('mem-q').value.trim()||'research';el.textContent='...';
+ try{const r=await (await fetch('/api/v1/memory/search?limit=10&q='+encodeURIComponent(q))).json();
+ el.innerHTML='<h3>Memory hits: '+(r.count??0)+'</h3>'+(r.hits||[]).map(x=>'<div class="row"><b>'+x.title+'</b><span class="sub" style="margin:0">'+x.artifact_id+' | score '+x.score+' | '+x.status+'</span></div>').join('');
+ }catch(e){el.textContent='error: '+e}}
+async function knowLoad(btn){const el=document.getElementById('know-list');el.textContent='...';
+ try{const [a,g]=await Promise.all(['/api/v1/knowledge/artifacts','/api/v1/knowledge/graph'].map(u=>fetch(u).then(r=>r.json())));
+ el.innerHTML='<h3>Artifacts: '+(a.artifacts||[]).length+' | Graph nodes: '+(g.nodes||[]).length+' edges: '+(g.edges||[]).length+'</h3>'
+ +(a.artifacts||[]).map(x=>'<div class="row"><b>'+x.title+'</b><span class="sub" style="margin:0">'+x.artifact_id+' | '+x.status+'</span></div>').join('');
  }catch(e){el.textContent='error: '+e}}
 </script>

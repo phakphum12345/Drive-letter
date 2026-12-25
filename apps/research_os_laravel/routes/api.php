@@ -77,3 +77,6 @@ Route::get('/v1/projects', fn () => $rosProxy('/v1/projects'));
 Route::get('/v1/providers', fn () => $rosProxy('/v1/providers'));
 Route::get('/v1/observability/metrics', fn () => $rosProxy('/v1/observability/metrics'));
 Route::get('/v1/ai/connections', fn () => $rosProxy('/v1/ai/connections'));
+Route::get('/v1/memory/search', fn () => $rosProxy('/v1/memory/search'));
+Route::get('/v1/knowledge/artifacts', fn () => $rosProxy('/v1/knowledge/artifacts'));
+Route::get('/v1/knowledge/graph', fn () => $rosProxy('/v1/knowledge/graph'));
