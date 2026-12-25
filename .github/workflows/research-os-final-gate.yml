@@ -12,12 +12,6 @@ on:
     branches:
       - main
   workflow_dispatch:
-    inputs:
-      skip_legacy_flutter_windows:
-        description: "Skip the legacy V3 Flutter Windows compatibility job for this manual run"
-        required: false
-        default: false
-        type: boolean
 
 permissions:
   contents: read
@@ -29,7 +23,7 @@ concurrency:
 
 jobs:
   detect-flutter-scope:
-    name: Decide whether legacy Flutter Windows validation is relevant
+    name: Classify legacy Flutter Windows scope
     runs-on: ubuntu-latest
     timeout-minutes: 5
     outputs:
@@ -48,17 +42,11 @@ jobs:
           PR_HEAD_SHA: ${{ github.event.pull_request.head.sha }}
           PUSH_BEFORE_SHA: ${{ github.event.before }}
           TARGET_SHA: ${{ github.sha }}
-          SKIP_LEGACY_FLUTTER: ${{ inputs.skip_legacy_flutter_windows }}
         run: |
           set -euo pipefail
           if [[ "$EVENT_NAME" == "workflow_dispatch" ]]; then
-            if [[ "$SKIP_LEGACY_FLUTTER" == "true" ]]; then
-              echo "run_flutter=false" >> "$GITHUB_OUTPUT"
-              echo "LEGACY_FLUTTER_WINDOWS=SKIPPED_BY_MANUAL_INPUT"
-            else
-              echo "run_flutter=true" >> "$GITHUB_OUTPUT"
-              echo "LEGACY_FLUTTER_WINDOWS=RUN_MANUAL_VALIDATION"
-            fi
+            echo "run_flutter=true" >> "$GITHUB_OUTPUT"
+            echo "LEGACY_FLUTTER_WINDOWS=RUN_MANUAL_VALIDATION"
             exit 0
           fi
 
@@ -83,7 +71,7 @@ jobs:
             echo "LEGACY_FLUTTER_WINDOWS=RUN_RELEVANT_CHANGES"
           else
             echo "run_flutter=false" >> "$GITHUB_OUTPUT"
-            echo "LEGACY_FLUTTER_WINDOWS=SKIP_UNRELATED_CHANGES"
+            echo "LEGACY_FLUTTER_WINDOWS=SCOPE_NOT_RELEVANT_BUT_VALIDATED"
           fi
 
   python-gate:
@@ -125,10 +113,10 @@ jobs:
 
   flutter-gate:
     name: Flutter Windows build analyze test
-    needs: detect-flutter-scope
-    if: needs.detect-flutter-scope.outputs.run_flutter == 'true'
+    needs: [detect-flutter-scope, python-gate]
+    if: ${{ needs.detect-flutter-scope.result == 'success' && needs.python-gate.result == 'success' }}
     runs-on: windows-latest
-    timeout-minutes: 20
+    timeout-minutes: 45
     steps:
       - name: Checkout exact revision
         uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5

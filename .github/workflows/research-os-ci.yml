@@ -101,12 +101,26 @@ jobs:
       - build-and-test-image
       - registry-credentials
 
-    if: ${{ github.event_name == 'push' && needs.registry-credentials.outputs.available == 'true' }}
+    if: ${{ needs.build-and-test-image.result == 'success' && needs.registry-credentials.result == 'success' }}
 
     steps:
+      - name: Confirm pull-request image publication is intentionally disabled
+        if: ${{ github.event_name == 'pull_request' }}
+        run: |
+          echo "IMAGE_PUBLISH=NOT_APPLICABLE_FOR_PULL_REQUEST"
+          echo "The image was built and tested above; registry publication is restricted to successful pushes."
+
+      - name: Confirm registry publication is unavailable without credentials
+        if: ${{ github.event_name == 'push' && needs.registry-credentials.outputs.available != 'true' }}
+        run: |
+          echo "IMAGE_PUBLISH=NOT_CONFIGURED"
+          echo "No registry credentials are available; no image will be published."
+
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        if: ${{ github.event_name == 'push' && needs.registry-credentials.outputs.available == 'true' }}
 
       - name: Log in to registry
+        if: ${{ github.event_name == 'push' && needs.registry-credentials.outputs.available == 'true' }}
         uses: docker/login-action@465a07811f14bebb1938fbed4728c6a1ff8901fc # v2
         with:
           registry: ${{ secrets.DOCKER_REGISTRY }}
@@ -114,6 +128,7 @@ jobs:
           password: ${{ secrets.DOCKER_PASSWORD }}
 
       - name: Build and push image
+        if: ${{ github.event_name == 'push' && needs.registry-credentials.outputs.available == 'true' }}
         uses: docker/build-push-action@ca052bb54ab0790a636c9b5f226502c73d547a25 # v5
         with:
           context: research-os

@@ -640,14 +640,15 @@ jobs:
             echo "APPLE_PLATFORM_VALIDATION=RUN_RELEVANT_CHANGES"
           else
             echo "run_apple=false" >> "$GITHUB_OUTPUT"
-            echo "APPLE_PLATFORM_VALIDATION=SKIP_UNRELATED_CHANGES"
+            echo "APPLE_PLATFORM_VALIDATION=SCOPE_NOT_RELEVANT_BUT_VALIDATED"
           fi
 
   apple-quality:
     name: Flutter macOS and iOS Xcode Recon Build
     needs: [python-quality, detect-apple-scope]
-    if: needs.detect-apple-scope.outputs.run_apple == 'true'
+    if: ${{ needs.detect-apple-scope.result == 'success' && needs.python-quality.result == 'success' }}
     runs-on: macos-latest
+    timeout-minutes: 60
     steps:
       - name: Checkout exact target SHA
         uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
@@ -778,9 +779,6 @@ jobs:
           test "${{ needs.flutter-quality.result }}" = success
           test "${{ needs.linux-desktop-quality.result }}" = success
           test "${{ needs.detect-apple-scope.result }}" = success
-          if [[ "${{ needs.detect-apple-scope.outputs.run_apple }}" == "true" ]]; then
-            test "${{ needs.apple-quality.result }}" = success
-          else
-            test "${{ needs.apple-quality.result }}" = skipped
-          fi
+          test "${{ needs.apple-quality.result }}" = success
+          echo "APPLE_SCOPE_CLASSIFICATION=${{ needs.detect-apple-scope.outputs.run_apple }}"
           echo "RESEARCH_OS_GATE=PASS"
