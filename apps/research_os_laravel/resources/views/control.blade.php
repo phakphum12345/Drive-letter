@@ -220,9 +220,9 @@ pre{background:#0b1120;color:#e2e8f0;border-radius:16px;padding:16px;overflow:au
 </div></section>
 
 <section class="panel" id="panel-github">
-<h1>GitHub</h1><p class="sub">???????? repositories ??? backend ??????</p>
+<h1>GitHub</h1><p class="sub">บัญชีและ repositories จาก backend โดยตรง</p>
 <div class="card">
-<div class="row"><button class="act" onclick="ghLoad(this)">???? repositories</button><span class="sub" id="gh-account" style="margin:0"></span></div>
+<div class="row"><button class="act" onclick="ghLoad(this)">โหลด repositories</button><span class="sub" id="gh-account" style="margin:0"></span></div>
 <div id="gh-list" style="margin-top:12px"></div>
 <pre id="gh-detail" style="display:none"></pre>
 </div>
@@ -523,17 +523,17 @@ async function ghLoad(btn){
  try{
   const acc=await (await fetch('/api/v1/github/accounts')).json();
   const a=(acc.accounts||[])[0];
-  document.getElementById('gh-account').textContent=a?('?????: '+a.login):'????????????????????';
+  document.getElementById('gh-account').textContent=a?('บัญชี: '+a.login):'ยังไม่ได้เชื่อมบัญชี';
   const r=await (await fetch('/api/v1/github/repositories')).json();
   const repos=r.repositories||[];
   document.getElementById('gh-list').innerHTML='<div class="sub">'+repos.length+' repositories (??????????????? dashboard)</div>'
    +repos.map(x=>'<div style="padding:7px 2px;border-bottom:1px solid rgba(128,128,128,.15);cursor:pointer;overflow-wrap:anywhere" onclick="ghDash(\''+x.full_name+'\')"><b>'+x.full_name+'</b> '+(x.private?'??':'')+' <span class="sub">'+(x.default_branch||'')+'</span></div>').join('');
   show(r);
- }catch(e){toast('???? GitHub ?????????: '+e,true)}
+ }catch(e){toast('โหลด GitHub ไม่สำเร็จ: '+e,true)}
  btn.disabled=false;
 }
 async function ghDash(repo){
- const el=document.getElementById('gh-detail');el.style.display='block';el.textContent='????????? '+repo+' ?';
+ const el=document.getElementById('gh-detail');el.style.display='block';el.textContent='กำลังโหลด '+repo+' …';
  try{
   const d=await (await fetch('/api/v1/github/dashboard?repository='+encodeURIComponent(repo))).json();
   el.textContent=JSON.stringify(d,null,2);show(d);
