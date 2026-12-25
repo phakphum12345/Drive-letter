@@ -52,6 +52,17 @@ class ManagementHTTPAuthorizationTests(unittest.TestCase):
             self.assertEqual("owner_required", payload["error"])
         self.assertEqual([], self.service.calls)
 
+    def test_usage_and_cost_views_do_not_claim_empty_projection_is_ready(self):
+        headers = {"principal": {"user_id": "owner-1", "role": "OWNER"}}
+        for path in ("/platform/v1/usage", "/platform/v1/costs"):
+            with self.subTest(path=path):
+                status, payload = self.http.dispatch("GET", path, headers)
+                self.assertEqual(503, status)
+                self.assertEqual("NOT_CONFIGURED", payload["status"])
+                self.assertEqual("runtime_ledger_projection_unavailable", payload["error"])
+                self.assertEqual([], payload["items"])
+        self.assertEqual([], self.service.calls)
+
     def test_owner_can_read_management_inventory_and_audit(self):
         headers = {"principal": {"user_id": "owner-1", "email": "owner@example.test", "role": "OWNER"}}
         status, projects = self.http.dispatch("GET", "/platform/v1/projects", headers)

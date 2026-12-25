@@ -125,10 +125,17 @@ class ManagementHTTP:
         # Standard resource collection/item operations.
         resource = RESOURCE_BY_SEGMENT.get(parts[0])
         if resource is None:
-            if parts[0] == "usage":
-                return 200, {"items": [], "count": 0, "source": "runtime-ledger-projection", "status": "READY"}
-            if parts[0] == "costs":
-                return 200, {"items": [], "count": 0, "source": "runtime-ledger-projection", "status": "READY"}
+            if parts[0] in {"usage", "costs"}:
+                # Do not present an empty placeholder as a healthy ledger
+                # projection. The canonical ResourceControlPlane ledger is
+                # not yet connected to this management read model.
+                return 503, {
+                    "items": [],
+                    "count": 0,
+                    "source": "runtime-ledger-projection",
+                    "status": "NOT_CONFIGURED",
+                    "error": "runtime_ledger_projection_unavailable",
+                }
             if parts[0] == "audit":
                 items = self.service.store.audit()
                 return 200, {"items": items, "count": len(items), "source": "management-audit"}
