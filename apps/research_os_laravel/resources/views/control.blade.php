@@ -400,7 +400,7 @@ const hist=document.getElementById('history');hist.style.display='none';
 sec.insertAdjacentHTML('afterend','<div id="ros-pinned"></div><div class="sec ros-extra">โปรเจกต์</div><button class="ros-extra" id="ros-project">📁 <span class="lbl">Research OS Project 001</span></button><div class="sec ros-extra">ล่าสุด</div><div id="ros-recent" class="ros-extra"></div>');
 document.getElementById('ros-project').onclick=()=>go('dash');
 const fly=document.getElementById('ros-fly');
-document.getElementById('ros-more-btn').onclick=e=>{e.stopPropagation();fly.classList.toggle('open')};
+document.getElementById('ros-more-btn').onclick=e=>{e.stopPropagation();const r=e.currentTarget.getBoundingClientRect();fly.style.left=(r.right+8)+'px';fly.style.top=r.top+'px';fly.classList.toggle('open')};
 fly.onclick=e=>{const a=e.target.dataset.act;if(!a)return;fly.classList.remove('open');
  if(a==='schedule'){go('platform');toast('ตั้งเวลาผ่าน Workflow: เลือก command แล้วกด Dispatch')}
  if(a==='data')go('output');
@@ -529,6 +529,9 @@ document.querySelectorAll('.ros-setnav button').forEach(b=>{
 .side .profile{position:sticky;bottom:0;background:#f7f7f8;padding-top:10px;margin-top:auto;z-index:5}
 .ros-collapse-btn{align-self:flex-end;width:auto!important;padding:8px 12px!important;font-size:16px}
 .side.collapsed .ros-collapse-btn{align-self:center}
+.ros-fly{position:fixed;z-index:60}
+.ros-open-btn{display:none}
+@media(max-width:820px){.ros-open-btn{display:block}}
 </style>
 <script>
 /* ros-side-scroll-v1 */
@@ -536,6 +539,10 @@ document.querySelectorAll('.ros-setnav button').forEach(b=>{
  const side=document.querySelector('.side');
  const btn=document.querySelector('.main button[onclick="toggleSide()"]');
  if(side && btn){
+  const openBtn=btn.cloneNode(true);
+  openBtn.classList.add('ros-open-btn');
+  const topbar=document.querySelector('.topbar');
+  if(topbar)topbar.insertBefore(openBtn,topbar.firstChild);
   btn.classList.add('ros-collapse-btn');
   side.insertBefore(btn,side.firstChild);
  }

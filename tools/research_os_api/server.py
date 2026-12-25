@@ -682,7 +682,8 @@ class ResearchOSHandler(BaseHTTPRequestHandler):
                     })
                     self._redirect(location, cookie)
                 else:
-                    self._send_html(HTTPStatus.OK, f"<html><body><h2>Signed in to Research OS</h2><p>{email}</p><p>You can close this window.</p></body></html>")
+                    app_url = (os.environ.get("RESEARCH_OS_APP_URL") or "http://127.0.0.1:8010/").strip()
+                    self._redirect(app_url, cookie)
                 return
             for provider in ("microsoft", "github"):
                 if path == f"/v1/auth/{provider}/callback":

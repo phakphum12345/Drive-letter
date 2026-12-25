@@ -36,13 +36,24 @@ Route::prefix('v1')->group(function () use ($health, $ready): void {
 });
 
 
-Route::match(['GET', 'POST'], '/v1/google-workspace/oauth/{action}', function (string $action) {
-    abort_unless(in_array($action, ['status', 'start', 'disconnect'], true), 404);
-    $url = 'http://127.0.0.1:8787/v1/google-workspace/oauth/' . $action;
+$rosProxy = static function (string $path) {
+    $url = 'http://127.0.0.1:8787' . $path;
     $http = \Illuminate\Support\Facades\Http::acceptJson()->timeout(15);
+    $session = $_COOKIE['research_os_session'] ?? null;
+    if ($session) {
+        $http = $http->withHeaders(['X-Research-OS-Session' => $session]);
+    }
     $response = request()->isMethod('GET')
         ? $http->get($url)
         : $http->withBody(request()->getContent() ?: '{}', 'application/json')->send('POST', $url);
     return response($response->body(), $response->status())
         ->header('Content-Type', 'application/json');
+};
+
+Route::match(['GET', 'POST'], '/v1/google-workspace/oauth/{action}', function (string $action) use ($rosProxy) {
+    abort_unless(in_array($action, ['status', 'start', 'disconnect'], true), 404);
+    return $rosProxy('/v1/google-workspace/oauth/' . $action);
 });
+
+Route::get('/v1/google-workspace/dashboard', fn () => $rosProxy('/v1/google-workspace/dashboard'));
+Route::get('/v1/auth/status', fn () => $rosProxy('/v1/auth/status'));
