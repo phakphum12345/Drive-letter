@@ -32,7 +32,7 @@ h1{font-size:30px;font-weight:700;text-align:center;margin:6vh 0 8px}
 .sub{color:#6b7280;text-align:center;margin:0 0 22px}
 .panel:not(#panel-chat) .sub{text-align:left}
 .chatlog{flex:1;min-height:0;overflow-y:auto;display:flex;flex-direction:column;gap:12px;padding:8px 2px}
-.msg{padding:12px 16px;border-radius:20px;line-height:1.65;white-space:pre-wrap;max-width:78%;font-size:15.5px}
+.msg{padding:12px 16px;border-radius:20px;line-height:1.65;white-space:pre-wrap;max-width:78%;font-size:15.5px;overflow-wrap:anywhere;word-break:break-word;min-width:0}
 .msg.me{align-self:flex-end;background:#f0f0f2;color:#111827;border-radius:20px}
 .msg.ai{align-self:flex-start;background:transparent;padding:4px 2px;max-width:100%}
 /* composer แคปซูล */
@@ -45,7 +45,7 @@ h1{font-size:30px;font-weight:700;text-align:center;margin:6vh 0 8px}
 .iconbtn:hover{background:#f3f4f6}
 .modepill{border:1px solid #e5e7eb;background:#fff;border-radius:999px;padding:9px 16px;font-size:14px;cursor:pointer}
 .modepill:hover{background:#f3f4f6}
-.msgwrap{display:flex;flex-direction:column}
+.msgwrap{display:flex;flex-direction:column;max-width:100%;min-width:0}
 .msgwrap.me{align-items:flex-end}.msgwrap.ai{align-items:flex-start}
 .msgmeta{display:flex;gap:2px;align-items:center;color:#9ca3af;font-size:12.5px;padding:2px 4px}
 .msgmeta button{border:0;background:transparent;cursor:pointer;color:#6b7280;font-size:14px;padding:5px 7px;border-radius:8px}

@@ -37,9 +37,10 @@ Route::prefix('v1')->group(function () use ($health, $ready): void {
 
 
 $rosProxy = static function (string $path) {
+    set_time_limit(320);
     $url = 'http://127.0.0.1:8787' . $path;
     $http = \Illuminate\Support\Facades\Http::acceptJson()->timeout(320);
-    $session = $_COOKIE['research_os_session'] ?? null;
+    $session = $_COOKIE['research_os_session'] ?? (env('RESEARCH_OS_SESSION') ?: getenv('RESEARCH_OS_SESSION') ?: null);
     if ($session) {
         $http = $http->withHeaders(['X-Research-OS-Session' => $session]);
     }
