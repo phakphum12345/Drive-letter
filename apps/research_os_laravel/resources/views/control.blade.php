@@ -91,6 +91,7 @@ pre{background:#0b1120;color:#e2e8f0;border-radius:16px;padding:16px;overflow:au
 .side.collapsed .profile{text-align:center}
 @media(max-width:820px){.side{display:none}.side.open{display:flex;position:fixed;z-index:20;height:100dvh;box-shadow:0 0 40px rgba(0,0,0,.2)}}
 
+.menu{min-width:250px}.menu button{width:100%!important;height:auto!important;white-space:nowrap;line-height:1.45;text-align:left}/*menu-fix*/
 </style></head><body>
 <div class="app">
 <aside class="side">
