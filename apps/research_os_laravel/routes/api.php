@@ -85,3 +85,4 @@ Route::get('/v1/control-center/audits', fn () => $rosProxy('/v1/control-center/a
 Route::get('/v1/conversations/cloud', fn () => $rosProxy('/v1/conversations/cloud'));
 Route::get('/v1/copilot/context', fn () => $rosProxy('/v1/copilot/context'));
 Route::post('/v1/copilot/chat', fn () => $rosProxy('/v1/copilot/chat'));
+Route::post('/v1/launch-desk/run', fn () => $rosProxy('/v1/launch-desk/run'));

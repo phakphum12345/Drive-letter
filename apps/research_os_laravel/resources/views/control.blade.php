@@ -111,6 +111,7 @@ pre{background:#0b1120;color:#e2e8f0;border-radius:16px;padding:16px;overflow:au
 <button data-panel="knowledge">&#128218; <span class="lbl">Knowledge</span></button>
 <button data-panel="control">&#127899; <span class="lbl">Control</span></button>
 <button data-panel="copilot">&#129302; <span class="lbl">Copilot</span></button>
+<button data-panel="launch">&#128640; <span class="lbl">Launch Desk</span></button>
 <button data-panel="output">📋 <span class="lbl">Output / Log</span></button>
 </nav>
 <div class="sec">History</div>
@@ -240,6 +241,8 @@ pre{background:#0b1120;color:#e2e8f0;border-radius:16px;padding:16px;overflow:au
 <h1>Control Center</h1><p class="sub">Packages / Audits / Google Workspace</p><div class="card"><button class="act" onclick="ctlLoad(this)">โหลด Control</button><div id="ctl-list" style="margin-top:12px"></div></div></section>
 <section class="panel" id="panel-copilot">
 <h1>Copilot</h1><p class="sub">Chat with repository context</p><div class="card"><div class="row"><input id="cop-q" placeholder="Ask about this repo" style="flex:1"><button class="act" onclick="copChat(this)">ส่ง</button></div><div id="cop-list" style="margin-top:12px;white-space:pre-wrap"></div></div></section>
+<section class="panel" id="panel-launch">
+<h1>Launch Desk</h1><p class="sub">Launch readiness plan</p><div class="card"><div class="row"><input id="launch-q" placeholder="Describe the launch" style="flex:1"><button class="act" onclick="launchRun(this)">ส่ง</button></div><div id="launch-list" style="margin-top:12px;white-space:pre-wrap"></div></div></section>
 <section class="panel" id="panel-output">
 <h1>Output / Log</h1><p class="sub">ผลลัพธ์ดิบล่าสุดจากทุกปุ่มที่กด</p>
 <pre id="out">พร้อมใช้งาน</pre>
@@ -664,5 +667,15 @@ async function ctlLoad(btn){const el=document.getElementById('ctl-list');el.text
 async function copChat(btn){const el=document.getElementById('cop-list');const q=document.getElementById('cop-q').value.trim();if(!q)return;el.textContent='...';
  try{const r=await (await fetch('/api/v1/copilot/chat',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({message:q})})).json();
  el.textContent=(r.reply||r.text||JSON.stringify(r,null,2));
+ }catch(e){el.textContent='error: '+e}}
+
+async function launchRun(btn){const el=document.getElementById('launch-list');const q=document.getElementById('launch-q').value.trim();if(!q)return;el.textContent='...';
+ try{const t=await (await fetch('/api/v1/launch-desk/run',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({text:q})})).text();
+ let plan=null;for(const line of t.split('\n')){if(line.startsWith('data:')){try{const j=JSON.parse(line.slice(5));if(j.plan)plan=j.plan}catch(e){}}}
+ if(!plan){el.textContent=t.slice(0,2000);return}
+ el.innerHTML='<h3>Readiness: '+plan.readiness_score+'/100</h3>'
+ +(plan.readiness||[]).map(x=>'<div class="row"><b>'+x.area+'</b><span class="sub" style="margin:0">'+x.score+' | '+x.status+' | '+x.next_action+'</span></div>').join('')
+ +'<h3>Owner checklist</h3>'+(plan.owner_checklist||[]).map(x=>'<div class="row"><span>'+x+'</span></div>').join('')
+ +'<h3>Launch copy</h3><p>'+(plan.launch_copy||'')+'</p>';
  }catch(e){el.textContent='error: '+e}}
 </script>
