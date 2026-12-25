@@ -180,6 +180,8 @@ jobs:
           Copy-Item "tools\research_os_service\publish\*" "$package\tools\research_os_service\publish" -Recurse -Force
           New-Item -ItemType Directory -Force -Path "$package\tools\research_os_api" | Out-Null
           Copy-Item "tools\research_os_api\*.py" "$package\tools\research_os_api" -Force
+          Copy-Item "tools\research_os_api\api_platform" "$package\tools\research_os_api\api_platform" -Recurse -Force
+          Copy-Item "contracts" "$package\contracts" -Recurse -Force
           New-Item -ItemType Directory -Force -Path "$package\tools\research_curator" | Out-Null
           Copy-Item "tools\research_curator\*" "$package\tools\research_curator" -Recurse -Force
           New-Item -ItemType Directory -Force -Path "$package\apps\research_os_web" | Out-Null
