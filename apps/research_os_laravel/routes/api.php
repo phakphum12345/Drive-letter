@@ -39,6 +39,8 @@ Route::prefix('v1')->group(function () use ($health, $ready): void {
 $rosProxy = static function (string $path) {
     set_time_limit(320);
     $url = 'http://127.0.0.1:8787' . $path;
+    $qs = request()->getQueryString();
+    if ($qs) { $url .= '?' . $qs; }
     $http = \Illuminate\Support\Facades\Http::acceptJson()->timeout(320);
     $session = $_COOKIE['research_os_session'] ?? (env('RESEARCH_OS_SESSION') ?: getenv('RESEARCH_OS_SESSION') ?: null);
     if ($session) {
@@ -66,3 +68,7 @@ Route::match(['GET', 'POST'], '/owner/schedule/previews/{id}/{action?}', functio
     abort_unless($action === null || $action === 'confirm', 404);
     return $rosProxy('/owner/schedule/previews/' . $id . ($action ? '/' . $action : ''));
 });
+
+Route::get('/v1/github/accounts', fn () => $rosProxy('/v1/github/accounts'));
+Route::get('/v1/github/repositories', fn () => $rosProxy('/v1/github/repositories'));
+Route::get('/v1/github/dashboard', fn () => $rosProxy('/v1/github/dashboard'));
