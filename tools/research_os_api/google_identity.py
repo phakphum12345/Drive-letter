@@ -78,16 +78,17 @@ class GoogleIdentityBroker(GoogleOAuthBroker):
         explicit = (
             os.environ.get("RESEARCH_OS_GOOGLE_IDENTITY_REDIRECT_URI") or ""
         ).strip()
-        if explicit:
-            return explicit
-
         public_base = (
             os.environ.get("RESEARCH_OS_API_BASE_URL")
             or os.environ.get("RESEARCH_OS_PUBLIC_BASE_URL")
             or ""
         ).strip().rstrip("/")
+        if explicit and "127.0.0.1" not in explicit and "localhost" not in explicit:
+            return explicit
         if public_base:
             return f"{public_base}/v1/auth/google/callback"
+        if explicit:
+            return explicit
 
         port = int(os.environ.get("RESEARCH_OS_API_PORT", "0"))
         return f"http://127.0.0.1:{port}/v1/auth/google/callback"
