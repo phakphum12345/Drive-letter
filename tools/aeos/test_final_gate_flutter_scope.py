@@ -50,21 +50,35 @@ class FinalGateFlutterScopeTests(unittest.TestCase):
         start = self.research_gate.index("  apple-quality:\n")
         end = self.research_gate.index("  gate:\n", start)
         apple_job = self.research_gate[start:end]
-        header = apple_job.split("    steps:\\n", 1)[0]
+        header = apple_job.split("    steps:\n", 1)[0]
+        self.assertIn("needs: [python-quality, detect-apple-scope]", header)
         self.assertIn("needs.detect-apple-scope.result == 'success'", header)
+        self.assertIn("needs.python-quality.result == 'success'", header)
         self.assertNotIn("outputs.run_apple == 'true'", header)
-        gate_start = self.research_gate.index("  gate:\\n")
+
+        gate_start = self.research_gate.index("  gate:\n")
         gate = self.research_gate[gate_start:]
         self.assertIn("needs.apple-quality.result", gate)
+        self.assertIn('test "${{ needs.apple-quality.result }}" = success', gate)
         self.assertNotIn("= skipped", gate)
 
     def test_image_publish_policy_job_finishes_without_publishing_pull_requests(self):
         start = self.research_ci.index("  push-image:\n")
         push_job = self.research_ci[start:]
-        header = push_job.split("    steps:\\n", 1)[0]
-        self.assertNotIn("github.event_name == 'push'", header)
+        header = push_job.split("    steps:\n", 1)[0]
+        self.assertIn("needs.build-and-test-image.result == 'success'", header)
+        self.assertIn("needs.registry-credentials.result == 'success'", header)
+        self.assertIn("if: ${{ github.event_name == 'pull_request' }}", push_job)
         self.assertIn("IMAGE_PUBLISH=NOT_APPLICABLE_FOR_PULL_REQUEST", push_job)
-        self.assertIn("github.event_name == 'push' && needs.registry-credentials.outputs.available == 'true'", push_job)
+
+        publish_guard = "if: ${{ github.event_name == 'push' && needs.registry-credentials.outputs.available == 'true' }}"
+        login_start = push_job.index("      - name: Log in to registry")
+        publish_start = push_job.index("      - name: Build and push image")
+        login_block = push_job[login_start:publish_start]
+        publish_block = push_job[publish_start:]
+        self.assertIn(publish_guard, login_block)
+        self.assertIn(publish_guard, publish_block)
+        self.assertIn("push: true", publish_block)
 
     def test_verifier_requires_trusted_exact_sha_scope_proof(self):
         self.assertIn("def prove_flutter_scope_skip(", self.verifier)
