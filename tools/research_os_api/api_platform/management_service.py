@@ -9,6 +9,7 @@ import json
 import os
 import tempfile
 import threading
+import uuid
 from dataclasses import asdict, fields, replace
 from datetime import datetime, timezone
 from enum import Enum
@@ -288,6 +289,10 @@ class ManagementService:
             raise ValueError("unknown management resource")
         if resource == "api_keys":
             raise ValueError("API keys require the credential lifecycle service")
+        payload = dict(payload)
+        id_field = ID_FIELDS[resource]
+        if resource != "portals" and not str(payload.get(id_field) or "").strip():
+            payload[id_field] = f"{resource[:-1] if resource.endswith('s') else resource}-{uuid.uuid4().hex[:16]}"
         obj = _decode(resource, payload)
         self._add_typed(resource, obj)
         return self._persist(resource, obj, actor=actor, action="create")
