@@ -128,3 +128,25 @@ Existing `owner_special/tests/test_friend_persistence.py` continues to cover per
 3. `identity_storage.storage_key()` is a deterministic identity-to-path helper, not a persistence store by itself. `PersistentToolEvidenceSink` delegates to `SQLiteEvidenceStore`, not a separate store.
 4. No retention schedule, encrypted backup destination, key owner, hosted mount identity, restore approver or measured RPO/RTO was inferred from source. These remain `UNKNOWN/BLOCKED` until an owner-approved staging drill produces exact evidence.
 5. This source audit does not authorize a Render configuration change, service restart, database/disk creation, production migration, Owner Friend export, backup or restore.
+
+
+## API Management and Resource Control Plane state audit — 2026-12-24
+
+- Audited source at main SHA `4ca6c082a21a2937b0d2e8f1712371d8ac07e0c1`.
+- Method: read-only inspection of the API Management service, API-key store, ResourceControlPlane, quota, budget and policy implementations. No provider credentials, production environment variables, hosted databases, Render services or user records were read.
+- This section records source-defined persistence boundaries; it does not claim that the JSON files are mounted on durable hosted storage.
+
+| Store / state | Source-defined location | Owner / contents | Retention and recovery disposition |
+|---|---|---|---|
+| API Management registry and audit | `RESEARCH_OS_API_MANAGEMENT_DATA_DIR/management.json` (default `research/data/api_management/management.json`); `JsonManagementStore` | Organization, project, application, API/version/endpoint, scope, plan/entitlement, route/webhook/product/portal metadata and management audit events | Metadata mutation and its audit event share one atomic JSON replacement. No general TTL, tenant-partition guarantee, hosted durable mount or backup/restore proof was found. Treat as local JSON persistence only until #143 hosted storage acceptance. |
+| API-key credential records | `RESEARCH_OS_API_KEY_STORE` (default sibling `api_keys.json` for ManagementService) | Principal ID, key ID, digest, fingerprint, scopes, expiry and revocation metadata; raw key material is not stored | Separate file from management metadata. The API-key store uses atomic file replacement for rotation, but cross-file metadata/audit consistency must be explicitly recovered. Rotation recovery is being implemented in PR #188; create/revoke cross-file recovery remains open. No hosted mount, encryption/key ownership, retention pruning or restore evidence is established. |
+| Resource Control Plane principal registry | Process memory: `ResourceControlPlane._principals` | Principal entitlement and budget-limit registration | Lost on process restart; no durable owner/tenant source or cross-process synchronization is implemented in this facade. Do not treat registered principals as hosted entitlement persistence. |
+| Resource Control Plane usage ledger and evidence chain | Process memory: `ResourceControlPlane._ledger`, `_evidence`, `_evidence_root` | Measured provider usage/cost records and hash-linked execution evidence | Hash-linked within the process lifetime only. No durable commit, restart recovery, multi-replica consistency, retention/compaction or backup integration was found. Hosted governed execution cannot claim durable metering/evidence until #143/#149 persistence work is accepted. |
+| Quota, budget reservations and policy rules | Existing in-memory `ResourceGovernance`, `BudgetLedger` and `PolicyEngine` instances | Per-principal quota windows, budget limits/reservations and policy rules | Process-local state; reservations, usage counters, budget commitments and policy configuration do not establish cross-process enforcement or restart durability. Reuse these canonical primitives, but do not advertise durable/cloud quota or budget enforcement before a persistent implementation and concurrency tests are accepted. |
+
+### Required disposition
+
+1. The API Management JSON registry and API-key JSON file are distinct persistence boundaries; an atomic replace of one file does not make a multi-file lifecycle transaction atomic.
+2. ResourceControlPlane usage/evidence and quota/budget/policy state are process-local today. A successful provider call in a disposable unit test is not evidence of durable hosted metering or shared quota enforcement.
+3. Do not add a second registry, quota engine, budget ledger, policy engine or evidence store. #149 must define and implement the durable boundary around these existing canonical primitives, using the shared storage design from #143.
+4. No provider call, secret, Render configuration, deployment, paid resource, production database, user data or Owner Friend data was changed by this source audit.
