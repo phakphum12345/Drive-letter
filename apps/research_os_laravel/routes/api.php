@@ -80,3 +80,7 @@ Route::get('/v1/ai/connections', fn () => $rosProxy('/v1/ai/connections'));
 Route::get('/v1/memory/search', fn () => $rosProxy('/v1/memory/search'));
 Route::get('/v1/knowledge/artifacts', fn () => $rosProxy('/v1/knowledge/artifacts'));
 Route::get('/v1/knowledge/graph', fn () => $rosProxy('/v1/knowledge/graph'));
+Route::get('/v1/control-center/packages', fn () => $rosProxy('/v1/control-center/packages'));
+Route::get('/v1/control-center/audits', fn () => $rosProxy('/v1/control-center/audits'));
+Route::get('/v1/conversations/cloud', fn () => $rosProxy('/v1/conversations/cloud'));
+Route::get('/v1/copilot/context', fn () => $rosProxy('/v1/copilot/context'));

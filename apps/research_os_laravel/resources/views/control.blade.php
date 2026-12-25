@@ -109,6 +109,7 @@ pre{background:#0b1120;color:#e2e8f0;border-radius:16px;padding:16px;overflow:au
 <button data-panel="github">&#128025; <span class="lbl">GitHub</span></button>
 <button data-panel="system">&#128421; <span class="lbl">System</span></button>
 <button data-panel="knowledge">&#128218; <span class="lbl">Knowledge</span></button>
+<button data-panel="control">&#127899; <span class="lbl">Control</span></button>
 <button data-panel="output">📋 <span class="lbl">Output / Log</span></button>
 </nav>
 <div class="sec">History</div>
@@ -234,6 +235,8 @@ pre{background:#0b1120;color:#e2e8f0;border-radius:16px;padding:16px;overflow:au
 <h1>System</h1><p class="sub">Projects / Providers / Metrics</p><div class="card"><button class="act" onclick="sysLoad(this)">โหลด System</button><div id="sys-list" style="margin-top:12px"></div></div></section>
 <section class="panel" id="panel-knowledge">
 <h1>Knowledge</h1><p class="sub">Memory search / Artifacts / Graph</p><div class="card"><div class="row"><input id="mem-q" placeholder="research" style="flex:1"><button class="act" onclick="memSearch(this)">ค้น</button><button class="act" onclick="knowLoad(this)">โหลด artifacts</button></div><div id="know-list" style="margin-top:12px"></div></div></section>
+<section class="panel" id="panel-control">
+<h1>Control Center</h1><p class="sub">Packages / Audits / Google Workspace</p><div class="card"><button class="act" onclick="ctlLoad(this)">โหลด Control</button><div id="ctl-list" style="margin-top:12px"></div></div></section>
 <section class="panel" id="panel-output">
 <h1>Output / Log</h1><p class="sub">ผลลัพธ์ดิบล่าสุดจากทุกปุ่มที่กด</p>
 <pre id="out">พร้อมใช้งาน</pre>
@@ -641,5 +644,17 @@ async function knowLoad(btn){const el=document.getElementById('know-list');el.te
  try{const [a,g]=await Promise.all(['/api/v1/knowledge/artifacts','/api/v1/knowledge/graph'].map(u=>fetch(u).then(r=>r.json())));
  el.innerHTML='<h3>Artifacts: '+(a.artifacts||[]).length+' | Graph nodes: '+(g.nodes||[]).length+' edges: '+(g.edges||[]).length+'</h3>'
  +(a.artifacts||[]).map(x=>'<div class="row"><b>'+x.title+'</b><span class="sub" style="margin:0">'+x.artifact_id+' | '+x.status+'</span></div>').join('');
+ }catch(e){el.textContent='error: '+e}}
+
+async function ctlLoad(btn){const el=document.getElementById('ctl-list');el.textContent='...';
+ try{
+ const [pk,au,gw]=await Promise.all(['/api/v1/control-center/packages','/api/v1/control-center/audits','/api/v1/google-workspace/dashboard'].map(u=>fetch(u).then(r=>r.json())));
+ let h='<h3>Packages: '+(pk.count??0)+' ('+(pk.status||'')+')</h3>';
+ h+=(pk.packages||[]).map(x=>'<div class="row"><b>'+x.name+'</b><span class="sub" style="margin:0">'+x.function_status+' | '+x.page_status+' | risk '+x.risk+'</span></div>').join('');
+ h+='<h3>Audits: '+(au.count??0)+'</h3>';
+ h+=(au.audits||[]).map(x=>'<div class="row"><b>'+x.audit_id+'</b><span class="sub" style="margin:0">'+x.status+' | '+x.source+'</span></div>').join('');
+ h+='<h3>Google Workspace: '+(gw.connected_count??0)+'/'+(gw.total_count??0)+' connected</h3>';
+ h+=(gw.services||[]).map(x=>'<div class="row"><b>'+x.service+'</b><span class="sub" style="margin:0">'+x.state+'</span></div>').join('');
+ el.innerHTML=h;
  }catch(e){el.textContent='error: '+e}}
 </script>
