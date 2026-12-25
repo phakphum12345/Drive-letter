@@ -107,6 +107,7 @@ pre{background:#0b1120;color:#e2e8f0;border-radius:16px;padding:16px;overflow:au
 <button data-panel="tools">🧰 <span class="lbl">Tools</span></button>
 <button data-panel="platform">⚙️ <span class="lbl">Platform</span></button>
 <button data-panel="github">&#128025; <span class="lbl">GitHub</span></button>
+<button data-panel="system">&#128421; <span class="lbl">System</span></button>
 <button data-panel="output">📋 <span class="lbl">Output / Log</span></button>
 </nav>
 <div class="sec">History</div>
@@ -228,6 +229,8 @@ pre{background:#0b1120;color:#e2e8f0;border-radius:16px;padding:16px;overflow:au
 <pre id="gh-detail" style="display:none"></pre>
 </div>
 </section>
+<section class="panel" id="panel-system">
+<h1>System</h1><p class="sub">Projects / Providers / Metrics</p><div class="card"><button class="act" onclick="sysLoad(this)">โหลด System</button><div id="sys-list" style="margin-top:12px"></div></div></section>
 <section class="panel" id="panel-output">
 <h1>Output / Log</h1><p class="sub">ผลลัพธ์ดิบล่าสุดจากทุกปุ่มที่กด</p>
 <pre id="out">พร้อมใช้งาน</pre>
@@ -609,5 +612,21 @@ async function jobsLoad(btn){const el=document.getElementById('jobs-list');el.te
  try{const r=await (await fetch('/api/v1/jobs')).json();const jobs=r.jobs||[];
  el.innerHTML=jobs.length?jobs.map(j=>'<div class="row"><b>'+(j.job_id||j.id||'')+'</b><span class="sub" style="margin:0">'+(j.status||'')+' '+(j.kind||j.type||'')+'</span></div>').join(''):'<span class="sub">count: '+(r.count??0)+'</span>';
  show(r);
+ }catch(e){el.textContent='error: '+e}}
+
+async function sysLoad(btn){const el=document.getElementById('sys-list');el.textContent='...';
+ try{
+ const [pr,pv,mt,cn]=await Promise.all(['/api/v1/projects','/api/v1/providers','/api/v1/observability/metrics','/api/v1/ai/connections'].map(u=>fetch(u).then(r=>r.json())));
+ let h='<h3>Projects ('+(pr.configured_count??0)+')</h3>';
+ h+=(pr.projects||[]).map(x=>'<div class="row"><b>'+x.display_name+'</b><span class="sub" style="margin:0">'+x.project_id+' v'+x.version+' | '+(x.capabilities||[]).join(', ')+'</span></div>').join('');
+ h+='<h3>Providers (active: '+pv.active+')</h3>';
+ h+=(pv.providers||[]).map(x=>'<div class="row"><b>'+x+'</b></div>').join('');
+ h+='<h3>AI connections</h3>';
+ h+=(cn.providers||[]).map(x=>'<div class="row"><b>'+x.label+'</b><span class="sub" style="margin:0">'+x.state+'</span></div>').join('');
+ const m=mt.metrics||{};
+ h+='<h3>Metrics</h3><div class="row"><b>uptime</b><span class="sub" style="margin:0">'+Math.round(mt.uptime_seconds||0)+'s</span></div>';
+ h+='<div class="row"><b>requests</b><span class="sub" style="margin:0">'+(m.requests_total??0)+' | avg '+Math.round((m.duration_ms||{}).average||0)+'ms | max '+Math.round((m.duration_ms||{}).max||0)+'ms</span></div>';
+ h+='<div class="row"><b>status</b><span class="sub" style="margin:0">'+Object.entries(m.responses_by_status||{}).map(([k,v])=>k+':'+v).join(' ')+'</span></div>';
+ el.innerHTML=h;
  }catch(e){el.textContent='error: '+e}}
 </script>

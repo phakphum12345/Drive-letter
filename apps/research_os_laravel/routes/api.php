@@ -73,3 +73,7 @@ Route::get('/v1/github/accounts', fn () => $rosProxy('/v1/github/accounts'));
 Route::get('/v1/github/repositories', fn () => $rosProxy('/v1/github/repositories'));
 Route::get('/v1/github/dashboard', fn () => $rosProxy('/v1/github/dashboard'));
 Route::get('/v1/jobs', fn () => $rosProxy('/api/v1/jobs'));
+Route::get('/v1/projects', fn () => $rosProxy('/v1/projects'));
+Route::get('/v1/providers', fn () => $rosProxy('/v1/providers'));
+Route::get('/v1/observability/metrics', fn () => $rosProxy('/v1/observability/metrics'));
+Route::get('/v1/ai/connections', fn () => $rosProxy('/v1/ai/connections'));
