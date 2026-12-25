@@ -522,3 +522,22 @@ document.querySelectorAll('.ros-setnav button').forEach(b=>{
  });
 })();
 </script>
+<style>
+/* ros-side-scroll-v1 */
+.side{overflow-y:auto;overflow-x:hidden}
+.side>*{flex-shrink:0}
+.side .profile{position:sticky;bottom:0;background:#f7f7f8;padding-top:10px;margin-top:auto;z-index:5}
+.ros-collapse-btn{align-self:flex-end;width:auto!important;padding:8px 12px!important;font-size:16px}
+.side.collapsed .ros-collapse-btn{align-self:center}
+</style>
+<script>
+/* ros-side-scroll-v1 */
+(function(){
+ const side=document.querySelector('.side');
+ const btn=document.querySelector('.main button[onclick="toggleSide()"]');
+ if(side && btn){
+  btn.classList.add('ros-collapse-btn');
+  side.insertBefore(btn,side.firstChild);
+ }
+})();
+</script>
