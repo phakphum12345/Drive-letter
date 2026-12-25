@@ -113,6 +113,7 @@ pre{background:#0b1120;color:#e2e8f0;border-radius:16px;padding:16px;overflow:au
 <button data-panel="copilot">&#129302; <span class="lbl">Copilot</span></button>
 <button data-panel="launch">&#128640; <span class="lbl">Launch Desk</span></button>
 <button data-panel="conversations">&#128172; <span class="lbl">Conversations</span></button>
+<button data-panel="plugins">&#129513; <span class="lbl">Plugins</span></button>
 <button data-panel="output">📋 <span class="lbl">Output / Log</span></button>
 </nav>
 <div class="sec">History</div>
@@ -246,6 +247,8 @@ pre{background:#0b1120;color:#e2e8f0;border-radius:16px;padding:16px;overflow:au
 <h1>Launch Desk</h1><p class="sub">Launch readiness plan</p><div class="card"><div class="row"><input id="launch-q" placeholder="Describe the launch" style="flex:1"><button class="act" onclick="launchRun(this)">ส่ง</button></div><div id="launch-list" style="margin-top:12px;white-space:pre-wrap"></div></div></section>
 <section class="panel" id="panel-conversations">
 <h1>Conversations</h1><p class="sub">Cloud sessions</p><div class="card"><button class="act" onclick="convLoad(this)">โหลด sessions</button><div id="conv-list" style="margin-top:12px"></div></div></section>
+<section class="panel" id="panel-plugins">
+<h1>Plugins</h1><p class="sub">Google Workspace services / AI connections</p><div class="card"><div class="row"><button class="act" onclick="plugLoad(this)">โหลด plugins</button><button class="act" onclick="plugSave(this)">บันทึก services</button></div><div id="plug-list" style="margin-top:12px"></div></div></section>
 <section class="panel" id="panel-output">
 <h1>Output / Log</h1><p class="sub">ผลลัพธ์ดิบล่าสุดจากทุกปุ่มที่กด</p>
 <pre id="out">พร้อมใช้งาน</pre>
@@ -685,5 +688,18 @@ async function launchRun(btn){const el=document.getElementById('launch-list');co
 async function convLoad(btn){const el=document.getElementById('conv-list');el.textContent='...';
  try{const r=await (await fetch('/api/v1/conversations/cloud')).json();
  el.innerHTML='<h3>Sessions: '+(r.count??0)+'</h3>'+(r.sessions||[]).map(x=>'<div class="row"><b>'+(x.title||x.session_id||x.id||'')+'</b><span class="sub" style="margin:0">'+(x.updated_at||x.created_at||'')+'</span></div>').join('');
+ }catch(e){el.textContent='error: '+e}}
+
+async function plugLoad(btn){const el=document.getElementById('plug-list');el.textContent='...';
+ try{const [gw,cn]=await Promise.all(['/api/v1/google-workspace/dashboard','/api/v1/ai/connections'].map(u=>fetch(u).then(r=>r.json())));
+ let h='<h3>Google Workspace: '+(gw.connected_count??0)+'/'+(gw.total_count??0)+' connected</h3>';
+ h+=(gw.services||[]).map(x=>'<div class="row"><label><input type="checkbox" data-service="'+x.service+'"'+(x.enabled?' checked':'')+'> <b>'+x.service+'</b></label><span class="sub" style="margin:0">'+x.state+'</span></div>').join('');
+ h+='<h3>AI connections</h3>'+(cn.providers||[]).map(x=>'<div class="row"><b>'+x.label+'</b><span class="sub" style="margin:0">'+x.state+'</span></div>').join('');
+ el.innerHTML=h;
+ }catch(e){el.textContent='error: '+e}}
+async function plugSave(btn){const el=document.getElementById('plug-list');
+ const enabled=[...el.querySelectorAll('input[data-service]:checked')].map(i=>i.dataset.service);
+ try{const r=await (await fetch('/api/v1/google-workspace/services',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({enabled_services:enabled})})).json();
+ show(r);plugLoad(btn);
  }catch(e){el.textContent='error: '+e}}
 </script>

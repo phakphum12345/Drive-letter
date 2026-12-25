@@ -90,3 +90,5 @@ Route::get('/v1/conversations/cloud', fn () => $rosProxy('/v1/conversations/clou
 Route::get('/v1/copilot/context', fn () => $rosProxy('/v1/copilot/context'));
 Route::post('/v1/copilot/chat', fn () => $rosProxy('/v1/copilot/chat'));
 Route::post('/v1/launch-desk/run', fn () => $rosProxy('/v1/launch-desk/run'));
+Route::post('/v1/google-workspace/services', fn () => $rosProxy('/v1/google-workspace/services'));
+Route::get('/v1/auth/providers', fn () => $rosProxy('/v1/auth/providers'));
