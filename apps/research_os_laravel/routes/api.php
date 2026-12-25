@@ -46,6 +46,10 @@ $rosProxy = static function (string $path) {
     if ($session) {
         $http = $http->withHeaders(['X-Research-OS-Session' => $session]);
     }
+    $syncKey = env('RESEARCH_OS_SYNC_KEY') ?: getenv('RESEARCH_OS_SYNC_KEY') ?: null;
+    if ($syncKey) {
+        $http = $http->withHeaders(['X-Research-OS-Sync-Key' => $syncKey]);
+    }
     $response = request()->isMethod('GET')
         ? $http->get($url)
         : $http->withBody(request()->getContent() ?: '{}', 'application/json')->send('POST', $url);

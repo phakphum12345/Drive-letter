@@ -112,6 +112,7 @@ pre{background:#0b1120;color:#e2e8f0;border-radius:16px;padding:16px;overflow:au
 <button data-panel="control">&#127899; <span class="lbl">Control</span></button>
 <button data-panel="copilot">&#129302; <span class="lbl">Copilot</span></button>
 <button data-panel="launch">&#128640; <span class="lbl">Launch Desk</span></button>
+<button data-panel="conversations">&#128172; <span class="lbl">Conversations</span></button>
 <button data-panel="output">📋 <span class="lbl">Output / Log</span></button>
 </nav>
 <div class="sec">History</div>
@@ -243,6 +244,8 @@ pre{background:#0b1120;color:#e2e8f0;border-radius:16px;padding:16px;overflow:au
 <h1>Copilot</h1><p class="sub">Chat with repository context</p><div class="card"><div class="row"><input id="cop-q" placeholder="Ask about this repo" style="flex:1"><button class="act" onclick="copChat(this)">ส่ง</button></div><div id="cop-list" style="margin-top:12px;white-space:pre-wrap"></div></div></section>
 <section class="panel" id="panel-launch">
 <h1>Launch Desk</h1><p class="sub">Launch readiness plan</p><div class="card"><div class="row"><input id="launch-q" placeholder="Describe the launch" style="flex:1"><button class="act" onclick="launchRun(this)">ส่ง</button></div><div id="launch-list" style="margin-top:12px;white-space:pre-wrap"></div></div></section>
+<section class="panel" id="panel-conversations">
+<h1>Conversations</h1><p class="sub">Cloud sessions</p><div class="card"><button class="act" onclick="convLoad(this)">โหลด sessions</button><div id="conv-list" style="margin-top:12px"></div></div></section>
 <section class="panel" id="panel-output">
 <h1>Output / Log</h1><p class="sub">ผลลัพธ์ดิบล่าสุดจากทุกปุ่มที่กด</p>
 <pre id="out">พร้อมใช้งาน</pre>
@@ -677,5 +680,10 @@ async function launchRun(btn){const el=document.getElementById('launch-list');co
  +(plan.readiness||[]).map(x=>'<div class="row"><b>'+x.area+'</b><span class="sub" style="margin:0">'+x.score+' | '+x.status+' | '+x.next_action+'</span></div>').join('')
  +'<h3>Owner checklist</h3>'+(plan.owner_checklist||[]).map(x=>'<div class="row"><span>'+x+'</span></div>').join('')
  +'<h3>Launch copy</h3><p>'+(plan.launch_copy||'')+'</p>';
+ }catch(e){el.textContent='error: '+e}}
+
+async function convLoad(btn){const el=document.getElementById('conv-list');el.textContent='...';
+ try{const r=await (await fetch('/api/v1/conversations/cloud')).json();
+ el.innerHTML='<h3>Sessions: '+(r.count??0)+'</h3>'+(r.sessions||[]).map(x=>'<div class="row"><b>'+(x.title||x.session_id||x.id||'')+'</b><span class="sub" style="margin:0">'+(x.updated_at||x.created_at||'')+'</span></div>').join('');
  }catch(e){el.textContent='error: '+e}}
 </script>
