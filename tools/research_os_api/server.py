@@ -384,7 +384,8 @@ class ResearchOSHandler(BaseHTTPRequestHandler):
             method=method,
         )
         try:
-            with urllib.request.urlopen(request, timeout=35) as response:
+            proxy_timeout = float(os.getenv("RESEARCH_OS_FRIEND_PROXY_TIMEOUT", "300")) if path == "/v1/launch-desk/run" else 35
+            with urllib.request.urlopen(request, timeout=proxy_timeout) as response:
                 if response.headers.get_content_type() == "text/event-stream":
                     self.send_response(response.status)
                     self.send_header("Content-Type", "text/event-stream; charset=utf-8")

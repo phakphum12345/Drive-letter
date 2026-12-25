@@ -57,23 +57,28 @@ def stream_launch_desk(*, text: str, api_key: str, base_url: str, model: str, em
 
     async def run() -> str:
         from agents import Agent, OpenAIProvider, RunConfig, Runner, set_tracing_disabled
+        from openai import AsyncOpenAI
         set_tracing_disabled(disabled=True)
-        provider = OpenAIProvider(api_key=api_key, base_url=base_url, use_responses=True)
+        client = AsyncOpenAI(api_key=api_key, base_url=base_url)
+        provider = OpenAIProvider(openai_client=client, use_responses=True)
         agent = Agent(name="Launch Desk", instructions=INSTRUCTIONS, tools=_sdk_tools(), model=model)
         result = Runner.run_streamed(agent, text, run_config=RunConfig(model_provider=provider, model=model), max_turns=8)
         called: set[str] = set()
-        async for event in result.stream_events():
-            payload = _event_payload(event)
-            if payload is not None:
-                if payload.get("type") == "tool_event" and payload.get("phase") == "called":
-                    called.add(str(payload.get("tool")))
-                emit(payload)
-        if result.run_loop_exception is not None:
-            raise result.run_loop_exception
-        missing = [name for name in REQUIRED_TOOLS if name not in called]
-        if missing:
-            raise RuntimeError(f"launch_desk_required_tools_not_called: {','.join(missing)}")
-        return str(result.final_output or "")
+        try:
+            async for event in result.stream_events():
+                payload = _event_payload(event)
+                if payload is not None:
+                    if payload.get("type") == "tool_event" and payload.get("phase") == "called":
+                        called.add(str(payload.get("tool")))
+                    emit(payload)
+            if result.run_loop_exception is not None:
+                raise result.run_loop_exception
+            missing = [name for name in REQUIRED_TOOLS if name not in called]
+            if missing:
+                raise RuntimeError(f"launch_desk_required_tools_not_called: {','.join(missing)}")
+            return str(result.final_output or "")
+        finally:
+            await client.close()
 
     model_text = asyncio.run(run())
     final = {"type": "final", "model_text": model_text, "plan": plan.to_dict()}
