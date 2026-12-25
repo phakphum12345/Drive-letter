@@ -153,7 +153,7 @@ def _friend_chat(
         method="POST",
     )
     try:
-        with urllib.request.urlopen(request, timeout=30) as response:
+        with urllib.request.urlopen(request, timeout=float(os.getenv("RESEARCH_OS_FRIEND_TIMEOUT", "180"))) as response:
             value = json.loads(response.read().decode("utf-8"))
     except urllib.error.HTTPError as exc:
         detail = exc.read().decode("utf-8", errors="replace")

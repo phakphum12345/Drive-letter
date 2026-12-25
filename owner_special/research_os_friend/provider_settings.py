@@ -6,7 +6,7 @@ import os
 import urllib.error
 import urllib.request
 from ctypes import wintypes
-from dataclasses import asdict, dataclass
+from dataclasses import asdict, dataclass, field
 from decimal import Decimal, InvalidOperation
 from pathlib import Path
 from typing import Protocol
@@ -150,7 +150,7 @@ class OpenAICompatibleProvider:
     model: str
     api_key: str
     transport: JsonTransport
-    timeout: float = 20.0
+    timeout: float = field(default_factory=lambda: float(os.getenv("RESEARCH_OS_PROVIDER_TIMEOUT", "120")))
     name: str = "openai-compatible"
     local: bool = False
 
@@ -304,7 +304,8 @@ class ProviderManager:
         key = self.secret_store.read()
         if not config.enabled or not key or not config.base_url or not config.model:
             return None
-        return OpenAICompatibleProvider(config.base_url, config.model, key, self.transport)
+        host = (urlparse(config.base_url).hostname or "").lower()
+        return OpenAICompatibleProvider(config.base_url, config.model, key, self.transport, local=host in {"127.0.0.1", "localhost", "::1"})
 
     def test(self) -> dict[str, object]:
         provider = self.provider()
