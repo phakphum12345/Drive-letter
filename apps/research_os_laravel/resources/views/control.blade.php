@@ -369,6 +369,7 @@ refresh();
 .ros-item .ros-mini{flex:0 0 auto;width:auto!important;padding:4px 6px!important;font-size:12px;opacity:.55}
 .ros-item .ros-mini:hover{opacity:1}
 .ros-empty{font-size:13px;color:#9ca3af;padding:4px 12px}
+.side.collapsed .ros-empty,.side.collapsed .ros-extra,.side.collapsed #ros-pinned{display:none}
 .profile{position:relative;cursor:pointer}
 .ros-pmenu{position:absolute;left:0;bottom:calc(100% + 8px);background:#fff;border:1px solid #e5e7eb;border-radius:14px;box-shadow:0 12px 36px rgba(0,0,0,.14);padding:6px;min-width:250px;display:none;z-index:40}
 .ros-pmenu.open{display:block}
