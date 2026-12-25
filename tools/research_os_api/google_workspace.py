@@ -29,10 +29,10 @@ DEFAULT_SCOPES = {
     "gmail": ("https://www.googleapis.com/auth/gmail.modify",),
     "contacts": ("https://www.googleapis.com/auth/contacts",),
     "tasks": ("https://www.googleapis.com/auth/tasks",),
-    "keep": ("https://www.googleapis.com/auth/keep",),
-    "meet": ("https://www.googleapis.com/auth/meetings.space.created",),
+    "keep": (),
+    "meet": (),
     "forms": ("https://www.googleapis.com/auth/forms.body.readonly", "https://www.googleapis.com/auth/forms.responses.readonly"),
-    "chat": ("https://www.googleapis.com/auth/chat.spaces.readonly", "https://www.googleapis.com/auth/chat.messages.readonly"),
+    "chat": (),
 }
 
 

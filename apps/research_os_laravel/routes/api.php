@@ -35,3 +35,14 @@ Route::prefix('v1')->group(function () use ($health, $ready): void {
     Route::post('/platform/version/check', [VersionController::class, 'check']);
 });
 
+
+Route::match(['GET', 'POST'], '/v1/google-workspace/oauth/{action}', function (string $action) {
+    abort_unless(in_array($action, ['status', 'start', 'disconnect'], true), 404);
+    $url = 'http://127.0.0.1:8787/v1/google-workspace/oauth/' . $action;
+    $http = \Illuminate\Support\Facades\Http::acceptJson()->timeout(15);
+    $response = request()->isMethod('GET')
+        ? $http->get($url)
+        : $http->withBody(request()->getContent() ?: '{}', 'application/json')->send('POST', $url);
+    return response($response->body(), $response->status())
+        ->header('Content-Type', 'application/json');
+});

@@ -1,4 +1,4 @@
-﻿import json, uuid, urllib.request, urllib.error
+import json, uuid, urllib.request, urllib.error
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from datetime import datetime, timezone
@@ -46,6 +46,13 @@ def snapshot():
             "research_os": health, "providers": providers,
             "projects": projects, "adapter_models": models}
 
+SYSTEM_PROMPT = """คุณคือผู้ช่วย AI ในแอป Research OS ตอบเป็นภาษาไทย ตรงคำถาม สั้นและชัดเจน ถ้าไม่รู้ให้บอกว่าไม่รู้ ห้ามแต่งชื่อเต็มหรือข้อเท็จจริงขึ้นเอง
+คลังคำศัพท์ของแอป:
+- ปักหมุดแชต คือการตรึงแชตไว้ด้านบนสุดของรายการใน sidebar ใต้หัวข้อ Pinned เพื่อให้หาเจอง่าย ไม่ใช่การแชร์และไม่ใช่สติกเกอร์
+- Recent คือรายการแชตล่าสุด Projects คือรายการโครงการ
+- MCP ย่อมาจาก Model Context Protocol เป็นโปรโตคอลมาตรฐานให้โมเดล AI เชื่อมต่อเครื่องมือและข้อมูลภายนอกผ่านเซิร์ฟเวอร์ MCP
+- Research OS API อยู่พอร์ต 8787 adapter 8788 platform shim 8795 Laravel UI 8010 Ollama 11434
+- 【entity-Google Workspace¦canonical_name=Google Workspace】 เชื่อมบัญชีแล้ว ใช้ Drive Docs Sheets Calendar Gmail Contacts Tasks และ Forms ได้ ส่วน Keep Meet Chat ใช้กับบัญชี Gmail ธรรมดาไม่ได้"""
 def generate(inp):
     prompt = ""
     if isinstance(inp, dict):
@@ -55,8 +62,10 @@ def generate(inp):
         messages = None
     if not messages:
         messages = [{"role": "user", "content": prompt}]
+    if not any(isinstance(m, dict) and m.get("role") == "system" for m in messages):
+        messages = [{"role": "system", "content": SYSTEM_PROMPT}] + list(messages)
     status, body = fetch(ADAPTER + "/v1/chat/completions",
-        {"model": "llama-16k:latest", "messages": messages},
+        {"model": "scb10x/typhoon2.5-qwen3-4b", "messages": messages, "temperature": 0.2, "options": {"num_ctx": 4096, "num_predict": 512}},
         {"Authorization": "Bearer " + TOKEN})
     text = ""
     try:

@@ -92,6 +92,9 @@ pre{background:#0b1120;color:#e2e8f0;border-radius:16px;padding:16px;overflow:au
 @media(max-width:820px){.side{display:none}.side.open{display:flex;position:fixed;z-index:20;height:100dvh;box-shadow:0 0 40px rgba(0,0,0,.2)}}
 
 .menu{min-width:250px}.menu button{width:100%!important;height:auto!important;white-space:nowrap;line-height:1.45;text-align:left}/*menu-fix*/
+.msg.pending{display:flex;align-items:center;gap:10px}
+.msg.pending::before{content:'';width:18px;height:18px;flex:0 0 auto;border-radius:50%;border:3px solid rgba(148,163,184,.35);border-top-color:#38bdf8;animation:ros-spin .8s linear infinite}
+@keyframes ros-spin{to{transform:rotate(360deg)}}
 </style></head><body>
 <div class="app">
 <aside class="side">
@@ -107,7 +110,7 @@ pre{background:#0b1120;color:#e2e8f0;border-radius:16px;padding:16px;overflow:au
 </nav>
 <div class="sec">History</div>
 <div id="history"></div>
-<div class="profile"><span class="dot" id="d-os"></span><b>owner</b><div class="sub">Laravel 8010 · shim 8795 · OS 8787 · adapter 8788<br><span id="s-model">llama-16k local</span></div></div>
+<div class="profile"><span class="dot" id="d-os"></span><b>owner</b><div class="sub">Laravel 8010 · shim 8795 · OS 8787 · adapter 8788<br><span id="s-model">Typhoon2.5-Qwen3-4B local</span></div></div>
 </aside>
 
 <main class="main">
@@ -317,18 +320,18 @@ function addMsg(text,who){
 }
 async function generate(){
  const b=document.getElementById('btn-gen'),st=document.getElementById('gen-status');
- const text=document.getElementById('prompt').value.trim();if(!text)return;
+ const input=document.getElementById('prompt');const text=input.value.trim();if(!text)return;input.value='';input.dispatchEvent(new Event('input',{bubbles:true}));input.focus();
  lastPrompt=text;
  if(document.getElementById('chat-title').textContent==='แชทใหม่')document.getElementById('chat-title').textContent=text.slice(0,32);
  const sendText=(mode==='instant'?text+'\n(ตอบสั้น ตรงประเด็น)':text+'\n(ตอบละเอียด มีขั้นตอน)')+(attachedText?'\n\n--- ไฟล์แนบ ---\n'+attachedText:'');
  clearAttach();
- addMsg(text,'me');const pending=addMsg('โมเดลกำลังคิด…','ai');
+ addMsg(text,'me');const pending=addMsg('โมเดลกำลังคิด…','ai');pending.classList.add('pending');
  b.disabled=true;st.textContent='รอโมเดลตอบ…';const t0=Date.now();
  try{
   const r=await post('/api/v1/platform/tools',{tool:'generate',input:{prompt:sendText}});
-  pending.textContent=(r.result&&r.result.text)||JSON.stringify(r);
+  pending.classList.remove('pending');pending.textContent=(r.result&&r.result.text)||JSON.stringify(r);
   st.textContent='ใช้เวลา '+((Date.now()-t0)/1000).toFixed(1)+' วิ';show(r);
- }catch(e){pending.textContent='error: '+e;st.textContent=''}
+ }catch(e){pending.classList.remove('pending');pending.textContent='error: '+e;st.textContent='';if(!input.value)input.value=text}
  b.disabled=false;
 }
 document.getElementById('prompt').addEventListener('keydown',e=>{if(e.key==='Enter'&&(e.ctrlKey||e.metaKey))generate()});
@@ -354,4 +357,134 @@ function filterNav(q){document.querySelectorAll('.nav button,.hist').forEach(b=>
 addMsg('สวัสดีครับ พิมพ์ข้อความด้านล่างได้เลย หรือกดชิปคำสั่ง','ai');
 refresh();
 </script>
-</body></html>
+<style>
+/* ros-sidebar-v2 */
+.ros-more{position:relative}
+.ros-fly{position:absolute;left:calc(100% + 8px);top:0;background:#fff;border:1px solid #e5e7eb;border-radius:14px;box-shadow:0 12px 36px rgba(0,0,0,.14);padding:6px;min-width:240px;display:none;z-index:40}
+.ros-fly.open{display:block}
+.ros-fly button,.ros-pmenu button{display:block;width:100%!important;height:auto!important;text-align:left;border:0;background:transparent;padding:10px 12px;border-radius:10px;font-size:14.5px;cursor:pointer;white-space:nowrap}
+.ros-fly button:hover,.ros-pmenu button:hover{background:#f3f4f6}
+.ros-item{display:flex;align-items:center;gap:2px}
+.ros-item .ros-title{flex:1;text-align:left;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.ros-item .ros-mini{flex:0 0 auto;width:auto!important;padding:4px 6px!important;font-size:12px;opacity:.55}
+.ros-item .ros-mini:hover{opacity:1}
+.ros-empty{font-size:13px;color:#9ca3af;padding:4px 12px}
+.profile{position:relative;cursor:pointer}
+.ros-pmenu{position:absolute;left:0;bottom:calc(100% + 8px);background:#fff;border:1px solid #e5e7eb;border-radius:14px;box-shadow:0 12px 36px rgba(0,0,0,.14);padding:6px;min-width:250px;display:none;z-index:40}
+.ros-pmenu.open{display:block}
+.ros-overlay{position:fixed;inset:0;background:rgba(0,0,0,.35);display:none;z-index:60;align-items:center;justify-content:center}
+.ros-overlay.open{display:flex}
+.ros-settings{background:#fff;border-radius:18px;width:min(760px,92vw);height:min(520px,88vh);display:flex;overflow:hidden}
+.ros-setnav{width:210px;flex:0 0 210px;border-right:1px solid #e5e7eb;padding:16px 10px;overflow-y:auto}
+.ros-setnav button{display:block;width:100%;text-align:left;border:0;background:transparent;padding:10px 12px;border-radius:10px;font-size:14.5px;cursor:pointer}
+.ros-setnav button.active{background:#f3f4f6;font-weight:700}
+.ros-setbody{flex:1;padding:22px;overflow-y:auto}
+.ros-setbody h2{margin:0 0 14px;font-size:18px}
+.ros-row{display:flex;justify-content:space-between;align-items:center;gap:14px;padding:12px 0;border-bottom:1px solid #f3f4f6;font-size:14.5px}
+.ros-row .sub{color:#6b7280;font-size:13px}
+</style>
+<script>
+/* ros-sidebar-v2 */
+(function(){
+const side=document.querySelector('.side'),nav=document.querySelector('.nav');
+const more=document.createElement('div');more.className='ros-more';
+more.innerHTML='<button id="ros-more-btn">••• <span class="lbl">เพิ่มเติม</span></button><div class="ros-fly" id="ros-fly">'
++'<button data-act="schedule">🕐 ตั้งเวลาไว้</button>'
++'<button data-act="data">🗄 Data / Output</button>'
++'<button data-act="insight">🔍 การหาข้อมูลเชิงลึก</button>'
++'<button data-act="custom">🎛 ปรับแต่งแถบด้านข้าง</button></div>';
+nav.after(more);
+const sec=document.querySelector('.sec');sec.textContent='ปักหมุด';
+const hist=document.getElementById('history');hist.style.display='none';
+sec.insertAdjacentHTML('afterend','<div id="ros-pinned"></div><div class="sec ros-extra">โปรเจกต์</div><button class="ros-extra" id="ros-project">📁 <span class="lbl">Research OS Project 001</span></button><div class="sec ros-extra">ล่าสุด</div><div id="ros-recent" class="ros-extra"></div>');
+document.getElementById('ros-project').onclick=()=>go('dash');
+const fly=document.getElementById('ros-fly');
+document.getElementById('ros-more-btn').onclick=e=>{e.stopPropagation();fly.classList.toggle('open')};
+fly.onclick=e=>{const a=e.target.dataset.act;if(!a)return;fly.classList.remove('open');
+ if(a==='schedule'){go('platform');toast('ตั้งเวลาผ่าน Workflow: เลือก command แล้วกด Dispatch')}
+ if(a==='data')go('output');
+ if(a==='insight'){showOps(null);go('output')}
+ if(a==='custom'){document.querySelectorAll('.ros-extra').forEach(el=>el.style.display=el.style.display==='none'?'':'none');toast('สลับการแสดงโปรเจกต์/ล่าสุดแล้ว')}};
+const KEY='ros_chats';
+const load=()=>{try{return JSON.parse(localStorage.getItem(KEY))||[]}catch(e){return[]}};
+const store=c=>localStorage.setItem(KEY,JSON.stringify(c.slice(0,20)));
+let curId=null;
+function render(){
+ const chats=load();
+ const item=c=>'<div class="ros-item"><button class="ros-title" data-act="open" data-id="'+c.id+'">'+c.title.replace(/</g,'&lt;')+'</button><button class="ros-mini" data-act="pin" data-id="'+c.id+'" title="ปักหมุด">📌</button><button class="ros-mini" data-act="del" data-id="'+c.id+'" title="ลบ">✕</button></div>';
+ const pin=chats.filter(c=>c.pinned),rec=chats.filter(c=>!c.pinned);
+ document.getElementById('ros-pinned').innerHTML=pin.length?pin.map(item).join(''):'<div class="ros-empty">ยังไม่มีแชทที่ปักหมุด</div>';
+ document.getElementById('ros-recent').innerHTML=rec.length?rec.map(item).join(''):'<div class="ros-empty">ยังไม่มีประวัติแชท</div>';
+}
+function saveChat(){
+ const msgs=[...document.querySelectorAll('#chatlog .msg')].map(m=>({who:m.classList.contains('me')?'me':'ai',text:m.textContent}));
+ if(!msgs.some(m=>m.who==='me'))return;
+ const title=document.getElementById('chat-title').textContent||'แชท';
+ let chats=load();const old=chats.find(c=>c.id===curId);
+ if(old){old.title=title;old.msgs=msgs;old.at=Date.now()}
+ else{curId=Date.now();chats.unshift({id:curId,title,msgs,pinned:false,at:curId})}
+ chats.sort((a,b)=>b.at-a.at);store(chats);render();
+}
+side.addEventListener('click',e=>{
+ const b=e.target.closest('[data-act]');if(!b||!b.dataset.id)return;
+ let chats=load();const c=chats.find(x=>x.id==b.dataset.id);if(!c)return;
+ if(b.dataset.act==='pin'){c.pinned=!c.pinned;store(chats);render()}
+ if(b.dataset.act==='del'){store(chats.filter(x=>x.id!=b.dataset.id));if(curId==b.dataset.id)curId=null;render();toast('ลบแชทแล้ว')}
+ if(b.dataset.act==='open'){saveChat();clearChat();curId=c.id;c.msgs.forEach(m=>addMsg(m.text,m.who));document.getElementById('chat-title').textContent=c.title;go('chat')}
+});
+const _gen=generate;generate=async function(){await _gen();saveChat()};
+const _new=newChat;newChat=function(){saveChat();curId=null;_new()};
+const prof=document.querySelector('.profile');
+const pm=document.createElement('div');pm.className='ros-pmenu';
+pm.innerHTML='<button data-p="profile">👤 โปรไฟล์</button><button data-p="settings">⚙ การตั้งค่า</button><button data-p="help">❓ วิธีใช้</button><button data-p="clear">🧹 ล้างข้อมูลในเครื่อง</button>';
+prof.appendChild(pm);
+prof.onclick=e=>{if(e.target.closest('.ros-pmenu'))return;pm.classList.toggle('open')};
+pm.onclick=e=>{const a=e.target.dataset.p;if(!a)return;pm.classList.remove('open');
+ if(a==='profile'){fnIdentity(null);go('output')}
+ if(a==='settings')document.getElementById('ros-overlay').classList.add('open');
+ if(a==='help')toast('Ctrl+Enter ส่งข้อความ · Ctrl+Shift+O แชทใหม่ · Alt+←/→ ย้อนกลับ/ไปข้างหน้า');
+ if(a==='clear'){localStorage.removeItem(KEY);curId=null;render();toast('ล้างประวัติแชทในเครื่องแล้ว')}};
+document.addEventListener('click',e=>{if(!e.target.closest('.ros-more'))fly.classList.remove('open');if(!e.target.closest('.profile'))pm.classList.remove('open')});
+const ov=document.createElement('div');ov.className='ros-overlay';ov.id='ros-overlay';
+ov.innerHTML='<div class="ros-settings"><div class="ros-setnav"><button class="active" data-s="general">⚙ การตั้งค่าทั่วไป</button><button data-s="account">👤 บัญชี</button><button data-s="display">🎨 การแสดงผล</button><button data-s="about">ℹ เกี่ยวกับระบบ</button></div><div class="ros-setbody" id="ros-setbody"></div></div>';
+document.body.appendChild(ov);
+ov.onclick=e=>{if(e.target===ov)ov.classList.remove('open')};
+const pages={
+ general:'<h2>การตั้งค่าทั่วไป</h2><div class="ros-row"><div>โหมดตอบ<div class="sub">Instant ตอบสั้น / ละเอียด ตอบเต็มขั้นตอน</div></div><button class="ghost" onclick="toggleMode()">สลับโหมด</button></div><div class="ros-row"><div>ส่งออกแชทปัจจุบัน<div class="sub">บันทึกเป็นไฟล์ .txt</div></div><button class="ghost" onclick="exportChat()">ส่งออก</button></div>',
+ account:'<h2>บัญชี</h2><div class="ros-row"><div>Actor<div class="sub">ตัวตนที่ใช้เรียก API</div></div><b>owner</b></div><div class="ros-row"><div>โปรเจกต์<div class="sub">project-001</div></div><b>Research OS Project 001</b></div><div class="ros-row"><div>โมเดล<div class="sub">local ผ่าน adapter 8788</div></div><b>'+document.getElementById('s-model').textContent+'</b></div>',
+ display:'<h2>การแสดงผล</h2><div class="ros-row"><div>ขนาดตัวอักษร<div class="sub">ปรับทั้งหน้า</div></div><input type="range" min="13" max="19" value="15" style="width:160px" oninput="document.body.style.fontSize=this.value+\'px\'"></div><div class="ros-row"><div>แถบด้านข้าง<div class="sub">พับ/ขยาย</div></div><button class="ghost" onclick="toggleSide()">สลับ</button></div>',
+ about:'<h2>เกี่ยวกับระบบ</h2><div class="ros-row"><div>Laravel</div><b>8010</b></div><div class="ros-row"><div>Platform shim</div><b>8795</b></div><div class="ros-row"><div>Research OS API</div><b>8787</b></div><div class="ros-row"><div>Adapter</div><b>8788</b></div><div class="ros-row"><div>Ollama</div><b>11434</b></div>'};
+const body=document.getElementById('ros-setbody');body.innerHTML=pages.general;
+ov.querySelectorAll('.ros-setnav button').forEach(b=>b.onclick=()=>{ov.querySelectorAll('.ros-setnav button').forEach(x=>x.classList.toggle('active',x===b));body.innerHTML=pages[b.dataset.s]});
+render();
+})();
+</script><script>
+/* ros-google-v1 */
+(function(){
+const G='/api/v1/google-workspace/oauth';
+async function gStatus(el){
+ try{const r=await fetch(G+'/status');const d=await r.json();
+  el.innerHTML=d.connected?('เชื่อมแล้ว: <b>'+((d.account||{}).email||'Google account')+'</b> <button class="ghost" id="ros-g-disc">ตัดการเชื่อม</button>')
+   :'ยังไม่ได้เชื่อมบัญชี <button class="act" id="ros-g-conn">เพิ่มบัญชี Google</button>';
+  const c=document.getElementById('ros-g-conn'),x=document.getElementById('ros-g-disc');
+  if(c)c.onclick=async()=>{c.disabled=true;c.textContent='กำลังเปิด Google…';
+   try{const rr=await fetch(G+'/start',{method:'POST',headers:{'Content-Type':'application/json'},body:'{}'});const dd=await rr.json();
+    if(dd.authorization_url)location.href=dd.authorization_url;else throw new Error('no authorization_url')}
+   catch(e){toast('เริ่มเชื่อม Google ไม่สำเร็จ: '+e,true);c.disabled=false;c.textContent='เพิ่มบัญชี Google'}};
+  if(x)x.onclick=async()=>{if(!confirm('ตัดการเชื่อม Google Workspace? token ใน backend จะถูกลบ'))return;
+   await fetch(G+'/disconnect',{method:'POST',headers:{'Content-Type':'application/json'},body:'{}'});
+   toast('ตัดการเชื่อม Google แล้ว');gStatus(el);refresh()};
+ }catch(e){el.textContent='เช็กสถานะ Google ไม่ได้: '+e}
+}
+document.querySelectorAll('.ros-setnav button').forEach(b=>{
+ if(b.dataset.s!=='account')return;
+ b.addEventListener('click',()=>{
+  const body=document.getElementById('ros-setbody');
+  if(document.getElementById('ros-g-row'))return;
+  const row=document.createElement('div');row.className='ros-row';row.id='ros-g-row';
+  row.innerHTML='<div>Google Workspace<div class="sub">Gmail · Drive · Calendar · Contacts</div></div><div id="ros-g-state">กำลังเช็ก…</div>';
+  body.appendChild(row);gStatus(document.getElementById('ros-g-state'));
+ });
+});
+})();
+</script></body></html>
