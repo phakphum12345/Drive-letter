@@ -188,6 +188,7 @@ pre{background:#0b1120;color:#e2e8f0;border-radius:16px;padding:16px;overflow:au
 <input id="tool-input" value="hello from UI">
 <button class="act" onclick="callTool(this)">Invoke tool</button>
 </div></section>
+<div class="card" style="margin-top:12px"><h3>&#129520; Emulator tools</h3><button class="act" onclick="emuLoad(this)">โหลด tools</button><div id="emu-list" style="margin-top:12px"></div></div><div class="card" style="margin-top:12px"><h3>&#9881; งานเบื้องหลัง (Jobs)</h3><button class="act" onclick="jobsLoad(this)">โหลด jobs</button><div id="jobs-list" style="margin-top:12px"></div></div>
 
 <section class="panel" id="panel-platform">
 <h1>Platform</h1><p class="sub">ฟังก์ชันครบทุกตัว เลือกจากรายการแล้วกดปุ่ม</p>
