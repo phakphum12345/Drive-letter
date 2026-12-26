@@ -97,7 +97,7 @@ pre{background:#0b1120;color:#e2e8f0;border-radius:16px;padding:16px;overflow:au
 @keyframes ros-spin{to{transform:rotate(360deg)}}
 .main{max-width:none!important;width:100%;padding:0!important}.wrap{max-width:none!important;width:100%}.panel{display:none!important}.panel.active{display:flex!important;flex-direction:column;flex:1;min-height:0;overflow-y:auto;padding:20px 28px}#panel-github{overflow:hidden!important}#gh-detail{flex:1;min-height:0}#gh-list{flex:0 1 auto;max-height:38%;overflow-y:auto}/* ros-scroll-fix-v4 */
 #panel-github{overflow-y:scroll!important;height:100%!important}
-#gh-detail{height:340px!important;max-height:340px!important;overflow-y:scroll!important;overflow-x:hidden!important}
+#gh-detail{height:190px!important;max-height:190px!important;overflow-y:scroll!important;overflow-x:hidden!important}
 #panel-github::-webkit-scrollbar,#gh-detail::-webkit-scrollbar{width:12px}
 #panel-github::-webkit-scrollbar-thumb{background:#c4c9d1;border-radius:8px}
 #gh-detail::-webkit-scrollbar-thumb{background:#475569;border-radius:8px}
@@ -755,7 +755,7 @@ pre{max-height:60vh}
 </style>
 <style>/* ros-scroll-fix-v3 */
 .panel.active{overflow-y:scroll!important}
-#gh-detail{height:340px!important;max-height:340px!important;overflow-y:scroll!important;overflow-x:hidden!important}
+#gh-detail{height:190px!important;max-height:190px!important;overflow-y:scroll!important;overflow-x:hidden!important}
 .panel.active::-webkit-scrollbar,#gh-detail::-webkit-scrollbar{width:12px}
 .panel.active::-webkit-scrollbar-thumb{background:#c4c9d1;border-radius:8px}
 #gh-detail::-webkit-scrollbar-thumb{background:#475569;border-radius:8px}
