@@ -92,6 +92,7 @@ Route::post('/v1/copilot/chat', fn () => $rosProxy('/v1/copilot/chat'));
 Route::post('/v1/launch-desk/run', fn () => $rosProxy('/v1/launch-desk/run'));
 Route::post('/v1/google-workspace/services', fn () => $rosProxy('/v1/google-workspace/services'));
 Route::get('/v1/auth/providers', fn () => $rosProxy('/v1/auth/providers'));
+Route::post('/v1/auth/providers/login', fn () => $rosProxy('/v1/auth/providers/login'));
 Route::post('/v1/ai/generate', fn () => $rosProxy('/v1/ai/generate'));
 Route::post('/v1/ai/answer-with-memory', fn () => $rosProxy('/v1/ai/answer-with-memory'));
 Route::post('/v1/memory/commit', fn () => $rosProxy('/v1/memory/commit'));
