@@ -555,8 +555,8 @@ async function ghLoad(btn){
   document.getElementById('gh-account').textContent=a?('บัญชี: '+a.login):'ยังไม่ได้เชื่อมบัญชี';
   const r=await (await fetch('/api/v1/github/repositories')).json();
   const repos=r.repositories||[];
-  document.getElementById('gh-list').innerHTML='<div class="sub">'+repos.length+' repositories (??????????????? dashboard)</div>'
-   +repos.map(x=>'<div style="padding:7px 2px;border-bottom:1px solid rgba(128,128,128,.15);cursor:pointer;overflow-wrap:anywhere" onclick="ghDash(\''+x.full_name+'\')"><b>'+x.full_name+'</b> '+(x.private?'??':'')+' <span class="sub">'+(x.default_branch||'')+'</span></div>').join('');
+  document.getElementById('gh-list').innerHTML='<div class="sub">'+repos.length+' repositories (click name = dashboard)</div>'
+   +repos.map(x=>'<div style="padding:7px 2px;border-bottom:1px solid rgba(128,128,128,.15);cursor:pointer;overflow-wrap:anywhere" onclick="ghDash(\''+x.full_name+'\')"><b>'+x.full_name+'</b> '+(x.private?' (private)':'')+' <span class="sub">'+(x.default_branch||'')+'</span></div>').join('');
   show(r);
  }catch(e){toast('โหลด GitHub ไม่สำเร็จ: '+e,true)}
  btn.disabled=false;
@@ -565,7 +565,7 @@ async function ghDash(repo){
  const el=document.getElementById('gh-detail');el.style.display='block';el.textContent='กำลังโหลด '+repo+' …';
  try{
   const d=await (await fetch('/api/v1/github/dashboard?repository='+encodeURIComponent(repo))).json();
-  el.textContent=[d.repository,'branch: '+d.default_branch+'  |  '+d.visibility+'  |  issues: '+d.open_issues_count+'  |  forks: '+d.forks_count+'  |  watchers: '+d.watchers_count,'updated: '+d.updated_at,d.url,'','commits ??????:'].concat((d.commits||[]).map(c=>'  '+c.sha+'  '+(c.date||'').slice(0,10)+'  '+c.author+'  '+c.message)).join('\n');show(d);
+  el.textContent=[d.repository,'branch: '+d.default_branch+'  |  '+d.visibility+'  |  issues: '+d.open_issues_count+'  |  forks: '+d.forks_count+'  |  watchers: '+d.watchers_count,'updated: '+d.updated_at,d.url,'','recent commits:'].concat((d.commits||[]).map(c=>'  '+c.sha+'  '+(c.date||'').slice(0,10)+'  '+c.author+'  '+c.message)).join('\n');show(d);
  }catch(e){el.textContent='error: '+e}
 }
 </script>
@@ -743,4 +743,7 @@ async function accSignout(btn){if(!confirm('Sign out?'))return;const el=document
 .panel.active{overflow-y:auto!important;max-height:100%!important}
 #gh-detail{max-height:45vh!important;overflow:auto!important}
 pre{max-height:60vh}
+</style>
+<style>/* ros-scroll-fix-v2 */
+#gh-detail{overflow:visible!important;max-height:none!important}
 </style>
