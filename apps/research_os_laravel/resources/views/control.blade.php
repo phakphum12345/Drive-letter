@@ -385,7 +385,7 @@ async function generate(){
    pending.classList.remove('pending');renderToolCard(pending,r);
    st.textContent='tool done '+((Date.now()-t0)/1000).toFixed(1)+'s';show(r);
   }else{
-  const r=await post('/api/v1/platform/tools',{tool:'generate',input:{prompt:sendText}});
+  const r=await post('/api/v1/platform/tools',{tool:'generate',input:{prompt:'\u0e15\u0e2d\u0e1a\u0e40\u0e1b\u0e47\u0e19\u0e20\u0e32\u0e29\u0e32\u0e44\u0e17\u0e22\u0e40\u0e2a\u0e21\u0e2d\n\n'+sendText}});
   pending.classList.remove('pending');pending.textContent=(r.result&&r.result.text)||JSON.stringify(r);
   st.textContent='ใช้เวลา '+((Date.now()-t0)/1000).toFixed(1)+' วิ';show(r);
   }
