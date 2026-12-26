@@ -743,22 +743,3 @@ async function accSignout(btn){if(!confirm('Sign out?'))return;const el=document
  el.textContent=JSON.stringify(r,null,2);
  }catch(e){el.textContent='error: '+e}}
 </script>
-<style>/* ros-scroll-fix-v1 */
-.main{min-height:0!important;overflow:hidden!important}
-.wrap{min-height:0!important;overflow:hidden!important}
-.panel.active{overflow-y:auto!important;max-height:100%!important}
-#gh-detail{max-height:45vh!important;overflow:auto!important}
-pre{max-height:60vh}
-</style>
-<style>/* ros-scroll-fix-v2 */
-#gh-detail{overflow:visible!important;max-height:none!important}
-</style>
-<style>/* ros-scroll-fix-v3 */
-.panel.active{overflow-y:scroll!important}
-#gh-detail{height:190px!important;max-height:190px!important;overflow-y:scroll!important;overflow-x:hidden!important}
-.panel.active::-webkit-scrollbar,#gh-detail::-webkit-scrollbar{width:12px}
-.panel.active::-webkit-scrollbar-thumb{background:#c4c9d1;border-radius:8px}
-#gh-detail::-webkit-scrollbar-thumb{background:#475569;border-radius:8px}
-.panel.active::-webkit-scrollbar-track{background:#f1f3f5}
-#gh-detail::-webkit-scrollbar-track{background:#0b1120}
-</style>
