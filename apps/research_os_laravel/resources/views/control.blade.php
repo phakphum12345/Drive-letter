@@ -715,7 +715,7 @@ async function labRun(btn,mode){const el=document.getElementById('lab-list');con
  try{let t='';
  if(mode==='generate')t=await post('/api/v1/ai/generate',{prompt:q,mode:'standard'});
  else if(mode==='answer')t=await post('/api/v1/ai/answer-with-memory',{question:q});
- else if(mode==='commit')t=await post('/api/v1/memory/commit',{text:q,title:q.slice(0,60),confirm:true});
+ else if(mode==='commit')t=await post('/api/v1/memory/commit',{conversation:q,confirm:true});
  else if(mode==='analyze')t=await post('/api/v1/conversations/analyze',{conversation:q});
  else if(mode==='checkpoints')t=await (await fetch('/api/v1/platform/work-checkpoints')).text();
  else if(mode==='health')t=await (await fetch('/api/owner/health')).text();
