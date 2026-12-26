@@ -95,7 +95,7 @@ pre{background:#0b1120;color:#e2e8f0;border-radius:16px;padding:16px;overflow:au
 .msg.pending{display:flex;align-items:center;gap:10px}
 .msg.pending::before{content:'';width:18px;height:18px;flex:0 0 auto;border-radius:50%;border:3px solid rgba(148,163,184,.35);border-top-color:#38bdf8;animation:ros-spin .8s linear infinite}
 @keyframes ros-spin{to{transform:rotate(360deg)}}
-.main{max-width:none!important;width:100%;padding:0!important}.wrap{max-width:none!important;width:100%}.panel{display:none!important}.panel.active{display:flex!important;flex-direction:column;flex:1;min-height:0;overflow-y:auto;padding:20px 28px}#gh-detail{flex:1;min-height:300px}#gh-list{flex:0 1 auto;max-height:38%;overflow-y:auto}</style></head><body>
+.main{max-width:none!important;width:100%;padding:0!important}.wrap{max-width:none!important;width:100%}.panel{display:none!important}.panel.active{display:flex!important;flex-direction:column;flex:1;min-height:0;overflow-y:auto;padding:20px 28px}#panel-github{overflow:hidden!important}#gh-detail{flex:1;min-height:0}#gh-list{flex:0 1 auto;max-height:38%;overflow-y:auto}</style></head><body>
 <div class="app">
 <aside class="side">
 <div class="logo">Research OS <span>Control</span></div>
@@ -273,6 +273,7 @@ let navStack=['chat'],navIdx=0;
 function go(name,push=true){
  const _m=document.querySelector('.main');if(_m)_m.scrollTop=0;window.scrollTo(0,0);
  document.querySelectorAll('.panel').forEach(p=>p.classList.toggle('active',p.id==='panel-'+name));
+ const _p=document.getElementById('panel-'+name);if(_p)_p.scrollTop=0;const _w=document.querySelector('.wrap');if(_w)_w.scrollTop=0;
  document.querySelectorAll('.nav button').forEach(b=>b.classList.toggle('active',b.dataset.panel===name));
  document.getElementById('top-title').textContent=TITLES[name]||name;
  if(push&&navStack[navIdx]!==name){navStack=navStack.slice(0,navIdx+1);navStack.push(name);navIdx++}
