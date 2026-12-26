@@ -95,7 +95,7 @@ pre{background:#0b1120;color:#e2e8f0;border-radius:16px;padding:16px;overflow:au
 .msg.pending{display:flex;align-items:center;gap:10px}
 .msg.pending::before{content:'';width:18px;height:18px;flex:0 0 auto;border-radius:50%;border:3px solid rgba(148,163,184,.35);border-top-color:#38bdf8;animation:ros-spin .8s linear infinite}
 @keyframes ros-spin{to{transform:rotate(360deg)}}
-.main{max-width:none!important;width:100%}.panel{display:none!important}.panel.active{display:block!important}#panel-chat.active{display:flex!important}</style></head><body>
+.main{max-width:none!important;width:100%;padding:0!important}.wrap{max-width:none!important;width:100%}.panel{display:none!important}.panel.active{display:flex!important;flex-direction:column;flex:1;min-height:0;overflow-y:auto;padding:20px 28px}#gh-detail{flex:1;min-height:300px}#gh-list{flex:0 1 auto;max-height:38%;overflow-y:auto}</style></head><body>
 <div class="app">
 <aside class="side">
 <div class="logo">Research OS <span>Control</span></div>
