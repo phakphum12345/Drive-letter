@@ -747,3 +747,12 @@ pre{max-height:60vh}
 <style>/* ros-scroll-fix-v2 */
 #gh-detail{overflow:visible!important;max-height:none!important}
 </style>
+<style>/* ros-scroll-fix-v3 */
+.panel.active{overflow-y:scroll!important}
+#gh-detail{height:340px!important;max-height:340px!important;overflow-y:scroll!important;overflow-x:hidden!important}
+.panel.active::-webkit-scrollbar,#gh-detail::-webkit-scrollbar{width:12px}
+.panel.active::-webkit-scrollbar-thumb{background:#c4c9d1;border-radius:8px}
+#gh-detail::-webkit-scrollbar-thumb{background:#475569;border-radius:8px}
+.panel.active::-webkit-scrollbar-track{background:#f1f3f5}
+#gh-detail::-webkit-scrollbar-track{background:#0b1120}
+</style>
