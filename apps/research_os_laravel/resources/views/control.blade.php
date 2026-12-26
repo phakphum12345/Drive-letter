@@ -737,3 +737,10 @@ async function accSignout(btn){if(!confirm('Sign out?'))return;const el=document
  el.textContent=JSON.stringify(r,null,2);
  }catch(e){el.textContent='error: '+e}}
 </script>
+<style>/* ros-scroll-fix-v1 */
+.main{min-height:0!important;overflow:hidden!important}
+.wrap{min-height:0!important;overflow:hidden!important}
+.panel.active{overflow-y:auto!important;max-height:100%!important}
+#gh-detail{max-height:45vh!important;overflow:auto!important}
+pre{max-height:60vh}
+</style>
