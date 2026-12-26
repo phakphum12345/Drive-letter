@@ -567,12 +567,23 @@ async function ghLoad(btn){
  }catch(e){toast('โหลด GitHub ไม่สำเร็จ: '+e,true)}
  btn.disabled=false;
 }
-async function ghDash(repo){
+async function ghDash(repo){window.ghRepo=repo;
  const el=document.getElementById('gh-detail');el.style.display='block';el.textContent='กำลังโหลด '+repo+' …';
  try{
   const d=await (await fetch('/api/v1/github/dashboard?repository='+encodeURIComponent(repo))).json();
   el.textContent=[d.repository,'branch: '+d.default_branch+'  |  '+d.visibility+'  |  issues: '+d.open_issues_count+'  |  forks: '+d.forks_count+'  |  watchers: '+d.watchers_count,'updated: '+d.updated_at,d.url,'','recent commits:'].concat((d.commits||[]).map(c=>'  '+c.sha+'  '+(c.date||'').slice(0,10)+'  '+c.author+'  '+c.message)).join('\n');show(d);
  }catch(e){el.textContent='error: '+e}
+}
+
+async function ghAgent(btn){
+ const q=document.getElementById('gh-agent-q').value.trim();if(!q)return;
+ const el=document.getElementById('gh-detail');el.style.display='block';
+ el.textContent='agent ????????????? '+(window.ghRepo||'repo')+' ...';
+ btn.disabled=true;
+ try{const r=await (await fetch('/api/v1/copilot/chat',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({message:'Repository: '+(window.ghRepo||'')+'\n??????: '+q+'\n???????????/??????????????????? ?????????????'})})).json();
+ el.textContent=(r.reply||r.text||JSON.stringify(r,null,2));show(r);
+ }catch(e){el.textContent='error: '+e}
+ btn.disabled=false;
 }
 </script>
 </body></html>
