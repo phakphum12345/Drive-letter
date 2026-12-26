@@ -23,7 +23,7 @@ body{margin:0;font-family:Segoe UI,system-ui,sans-serif;background:#fff;color:#1
 .dot{display:inline-block;width:9px;height:9px;border-radius:50%;background:#9ca3af;margin-right:7px}
 .dot.ok{background:#16a34a}.dot.bad{background:#dc2626}
 /* main กลางจอ */
-.main{flex:1;display:flex;flex-direction:column;min-width:0}
+.main{flex:1;padding:26px 28px 28px;min-height:100vh;display:flex;flex-direction:column}
 .wrap{width:100%;max-width:820px;margin:0 auto;padding:0 20px;display:flex;flex-direction:column;flex:1;min-height:0}
 .panel{display:none;flex:1;min-height:0;flex-direction:column;overflow-y:auto;padding:28px 0 24px}
 .panel.active{display:flex}
