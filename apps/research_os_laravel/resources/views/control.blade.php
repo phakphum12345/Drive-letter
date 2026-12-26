@@ -238,7 +238,7 @@ pre{background:#0b1120;color:#e2e8f0;border-radius:16px;padding:16px;overflow:au
 <h1>GitHub</h1><p class="sub">บัญชีและ repositories จาก backend โดยตรง</p>
 <div class="card">
 <div class="row"><button class="act" onclick="ghLoad(this)">โหลด repositories</button><span class="sub" id="gh-account" style="margin:0"></span></div>
-<pre id="gh-detail" style="flex:1;min-height:320px;margin-top:12px">จอแสดงผล: คลิก repository ด้านล่างเพื่อดูรายละเอียด</pre>
+<pre id="gh-detail" style="flex:1;min-height:320px;margin-top:12px">จอแสดงผล: คลิก repository ด้านล่างเพื่อดูรายละเอียด</pre><div class="row" style="margin-top:10px"><input id="gh-agent-q" placeholder="สั่ง agent" style="flex:1;margin:0"><button class="act" onclick="ghAgent(this)">ส่งให้ agent</button></div>
 <div id="gh-list" style="margin-top:12px"></div>
 </div>
 </section>
