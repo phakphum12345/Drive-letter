@@ -565,7 +565,7 @@ async function ghDash(repo){
  const el=document.getElementById('gh-detail');el.style.display='block';el.textContent='กำลังโหลด '+repo+' …';
  try{
   const d=await (await fetch('/api/v1/github/dashboard?repository='+encodeURIComponent(repo))).json();
-  el.textContent=JSON.stringify(d,null,2);show(d);
+  el.textContent=[d.repository,'branch: '+d.default_branch+'  |  '+d.visibility+'  |  issues: '+d.open_issues_count+'  |  forks: '+d.forks_count+'  |  watchers: '+d.watchers_count,'updated: '+d.updated_at,d.url,'','commits ??????:'].concat((d.commits||[]).map(c=>'  '+c.sha+'  '+(c.date||'').slice(0,10)+'  '+c.author+'  '+c.message)).join('\n');show(d);
  }catch(e){el.textContent='error: '+e}
 }
 </script>
