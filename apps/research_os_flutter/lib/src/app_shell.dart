@@ -77,7 +77,7 @@ class _ResearchOSAppShellState extends State<ResearchOSAppShell> {
               widget.onThemeModeChanged ?? (ThemeMode value) {},
           onApiBaseUrlChanged: widget.onApiBaseUrlChanged,
         ),
-        DeveloperAccessPage(),
+        DeveloperAccessPage(apiClient: widget.apiClient),
         BrainSkillsPage(apiClient: widget.apiClient),
         GoogleLoginPage(apiClient: widget.apiClient),
         FriendConnectPage(apiClient: widget.apiClient),

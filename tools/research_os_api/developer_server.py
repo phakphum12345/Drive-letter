@@ -321,7 +321,7 @@ class DeveloperPlatformHandler(BaseHTTPRequestHandler):
 
 def main() -> int:
     host = os.environ.get("RESEARCH_OS_DEVELOPER_HOST", "127.0.0.1")
-    port = int(os.environ.get("RESEARCH_OS_DEVELOPER_PORT", "8790"))
+    port = int(os.environ.get("RESEARCH_OS_DEVELOPER_PORT", "8791"))
     server = ThreadingHTTPServer((host, port), DeveloperPlatformHandler)
     print(f"Research OS Developer Platform API listening on http://{host}:{port}")
     try:

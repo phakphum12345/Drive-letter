@@ -5,7 +5,7 @@ class ApiEndpointStore {
 
   static const _storageKey = 'research_os_api_base_url_v1';
   static const localDefault = 'http://127.0.0.1:8787';
-  static const developerDefault = 'http://127.0.0.1:8790';
+  static const developerDefault = 'http://127.0.0.1:8791';
   static const tailscaleDefault = 'https://phakphumwir.tail4b06c9.ts.net';
 
   // Connection names remain internal; PORT labels are user-facing.
@@ -121,7 +121,8 @@ class ApiEndpointStore {
     // Preserve custom and Local choices, but migrate a previously saved
     // hosted Render default to the supported Tailscale Serve endpoint.
     final savedUri = Uri.tryParse(normalized);
-    if (savedUri != null && savedUri.host.toLowerCase().endsWith('.onrender.com')) {
+    if (normalized == 'http://127.0.0.1:8790' ||
+        (savedUri != null && savedUri.host.toLowerCase().endsWith('.onrender.com'))) {
       final migrated = normalize(tailscaleDefault);
       await prefs.setString(_storageKey, migrated);
       return migrated;

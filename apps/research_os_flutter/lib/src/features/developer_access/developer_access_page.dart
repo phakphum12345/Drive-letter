@@ -1,11 +1,19 @@
 import 'package:material_ui/material_ui.dart';
 
 import '../../api/developer_access_api_client.dart';
+import '../../api/research_os_api_client.dart';
 import 'flutter_code_tool_page.dart';
 
 class DeveloperAccessPage extends StatefulWidget {
-  DeveloperAccessPage({DeveloperAccessApiClient? client, super.key})
-      : client = client ?? DeveloperAccessApiClient();
+  DeveloperAccessPage({
+    DeveloperAccessApiClient? client,
+    ResearchOSApiClient? apiClient,
+    super.key,
+  }) : client = client ??
+            DeveloperAccessApiClient(
+              baseUrl: apiClient?.baseUrl,
+              sessionTokenProvider: () => apiClient?.sessionToken,
+            );
 
   final DeveloperAccessApiClient client;
 

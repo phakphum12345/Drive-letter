@@ -13,16 +13,28 @@ class DeveloperAccessApiException implements Exception {
 }
 
 class DeveloperAccessApiClient {
-  DeveloperAccessApiClient({String? baseUrl, http.Client? client})
-      : baseUrl = baseUrl ??
+  DeveloperAccessApiClient({
+    String? baseUrl,
+    http.Client? client,
+    this.sessionTokenProvider,
+  })  : baseUrl = baseUrl ??
             const String.fromEnvironment(
               'RESEARCH_OS_DEVELOPER_API_BASE_URL',
-              defaultValue: 'http://127.0.0.1:8790',
+              defaultValue: 'https://phakphumwir.tail4b06c9.ts.net',
             ),
         _client = client ?? http.Client();
 
   final String baseUrl;
   final http.Client _client;
+  final String? Function()? sessionTokenProvider;
+
+  Map<String, String> _headers([Map<String, String>? extra]) {
+    final token = sessionTokenProvider?.call()?.trim();
+    return <String, String>{
+      if (token != null && token.isNotEmpty) 'X-Research-OS-Session': token,
+      ...?extra,
+    };
+  }
 
   Uri _uri(String path) => Uri.parse('$baseUrl$path');
 
@@ -35,7 +47,7 @@ class DeveloperAccessApiClient {
         if (status != null && status.trim().isNotEmpty) 'status': status.trim(),
       },
     );
-    return _request(() => _client.get(uri));
+    return _request(() => _client.get(uri, headers: _headers()));
   }
 
   Future<Map<String, dynamic>> getCodeProjects() => _get('/v2/developer/code/projects');
@@ -50,7 +62,7 @@ class DeveloperAccessApiClient {
         if (query.trim().isNotEmpty) 'q': query.trim(),
       },
     );
-    return _request(() => _client.get(uri));
+    return _request(() => _client.get(uri, headers: _headers()));
   }
 
   Future<Map<String, dynamic>> readCodeFile(
@@ -60,7 +72,7 @@ class DeveloperAccessApiClient {
     final uri = _uri('/v2/developer/code/file/${Uri.encodeComponent(path)}').replace(
       queryParameters: <String, String>{'project': project},
     );
-    return _request(() => _client.get(uri));
+    return _request(() => _client.get(uri, headers: _headers()));
   }
 
   Future<Map<String, dynamic>> previewCodeChange({
@@ -93,7 +105,7 @@ class DeveloperAccessApiClient {
     final uri = _uri('/v2/developer/grants').replace(
       queryParameters: const <String, String>{'view': 'owner'},
     );
-    return _request(() => _client.get(uri));
+    return _request(() => _client.get(uri, headers: _headers()));
   }
 
   Future<Map<String, dynamic>> approveRequest(
@@ -128,7 +140,7 @@ class DeveloperAccessApiClient {
       );
 
   Future<Map<String, dynamic>> _get(String path) {
-    return _request(() => _client.get(_uri(path)));
+    return _request(() => _client.get(_uri(path), headers: _headers()));
   }
 
   Future<Map<String, dynamic>> _post(
@@ -138,7 +150,7 @@ class DeveloperAccessApiClient {
     return _request(
       () => _client.post(
         _uri(path),
-        headers: const <String, String>{'Content-Type': 'application/json'},
+        headers: _headers(const <String, String>{'Content-Type': 'application/json'}),
         body: jsonEncode(payload),
       ),
     );

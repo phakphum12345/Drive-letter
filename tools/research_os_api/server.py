@@ -9,7 +9,9 @@ import html
 import json
 import mimetypes
 import os
+import secrets
 import sys
+import threading
 import time
 import urllib.error
 import urllib.request
@@ -126,6 +128,7 @@ def _load_module(name: str, path: Path):
 
 FRIEND_BASE_URL = os.getenv("RESEARCH_OS_FRIEND_URL", "http://127.0.0.1:8790").rstrip("/")
 FRIEND_OWNER_ID = os.getenv("RESEARCH_OS_FRIEND_OWNER", "owner")
+DEVELOPER_BASE_URL = os.getenv("RESEARCH_OS_DEVELOPER_URL", "http://127.0.0.1:8791").rstrip("/")
 
 
 def _friend_chat(
@@ -364,6 +367,43 @@ class ResearchOSHandler(BaseHTTPRequestHandler):
             return None
         return identity
 
+
+    def _proxy_developer(self, method: str, body: dict[str, Any] | None = None) -> None:
+        """Proxy Developer Platform paths, minting the identity assertion server-side."""
+        path = urlsplit(self.path).path
+        public = path in ("/v2/developer/auth/config", "/v2/developer/trial") or path.startswith("/v2/developer/trial/")
+        headers = {"Accept": "application/json"}
+        if not public:
+            try:
+                principal = verify_session(extract_session_token(self.headers))
+            except ValueError:
+                self._send(HTTPStatus.UNAUTHORIZED, {"error": "invalid_session", "detail": "A valid Research OS session is required."})
+                return
+            try:
+                assertion = mint_developer_assertion(principal)
+            except IdentityAssertionError as exc:
+                self._send(HTTPStatus.SERVICE_UNAVAILABLE, {"error": "developer_identity_unavailable", "detail": str(exc)})
+                return
+            headers.update(assertion["headers"])
+        payload = None
+        if body is not None:
+            payload = json.dumps(body, ensure_ascii=False).encode("utf-8")
+            headers["Content-Type"] = "application/json"
+        request = urllib.request.Request(f"{DEVELOPER_BASE_URL}{self.path}", data=payload, headers=headers, method=method)
+        try:
+            with urllib.request.urlopen(request, timeout=35) as response:
+                status, raw = response.status, response.read()
+        except urllib.error.HTTPError as exc:
+            status, raw = exc.code, exc.read()
+        except urllib.error.URLError as exc:
+            self._send(HTTPStatus.BAD_GATEWAY, {"error": "developer_service_unavailable", "detail": str(exc.reason)})
+            return
+        try:
+            result = json.loads(raw.decode("utf-8")) if raw else {}
+        except (UnicodeDecodeError, json.JSONDecodeError):
+            status, result = HTTPStatus.BAD_GATEWAY, {"error": "invalid_developer_response"}
+        self._send(status, result)
+
     def _proxy_friend(self, method: str, path: str, body: dict[str, Any] | None = None) -> None:
         """Proxy Friend paths using only server-derived Owner/profile/session scope."""
         headers = {"Accept": self.headers.get("Accept", "application/json")}
@@ -548,6 +588,9 @@ class ResearchOSHandler(BaseHTTPRequestHandler):
                 return
             if path.startswith("/owner/"):
                 self._proxy_friend("GET", path)
+                return
+            if path.startswith("/v2/developer/"):
+                self._proxy_developer("GET")
                 return
             if path.startswith("/platform/v1"):
                 status, payload = _management_http().dispatch("GET", self.path, self.headers)
@@ -872,6 +915,9 @@ class ResearchOSHandler(BaseHTTPRequestHandler):
                 return
             if path.startswith("/owner/") or path == "/v1/launch-desk/run":
                 self._proxy_friend("POST", path, body)
+                return
+            if path.startswith("/v2/developer/"):
+                self._proxy_developer("POST", body)
                 return
             if path.startswith("/platform/v1"):
                 status, payload = _management_http().dispatch("POST", self.path, self.headers, body)
@@ -1204,6 +1250,16 @@ def main() -> int:
     parser.add_argument("--port", type=int, default=int(os.getenv("RESEARCH_OS_API_PORT", "0")))
 
     args = parser.parse_args()
+    if not os.getenv("RESEARCH_OS_IDENTITY_PROXY_SECRET", "").strip():
+        os.environ["RESEARCH_OS_IDENTITY_PROXY_SECRET"] = secrets.token_urlsafe(48)
+    try:
+        from developer_server import DeveloperPlatformHandler
+        dev_port = int(os.getenv("RESEARCH_OS_DEVELOPER_PORT", "8791"))
+        dev_server = ThreadingHTTPServer(("127.0.0.1", dev_port), DeveloperPlatformHandler)
+        threading.Thread(target=dev_server.serve_forever, name="developer-platform", daemon=True).start()
+        print(f"Research OS Developer Platform listening on http://127.0.0.1:{dev_port}", flush=True)
+    except Exception as exc:
+        print(f"Developer Platform unavailable: {exc}", flush=True)
     server = ThreadingHTTPServer((args.host, args.port), ResearchOSHandler)
     actual_port = int(server.server_address[1])
     os.environ["RESEARCH_OS_API_PORT"] = str(actual_port)

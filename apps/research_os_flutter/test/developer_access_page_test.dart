@@ -118,7 +118,7 @@ void main() {
       MaterialApp(
         home: DeveloperAccessPage(
           client: DeveloperAccessApiClient(
-            baseUrl: 'http://127.0.0.1:8790',
+            baseUrl: 'https://phakphumwir.tail4b06c9.ts.net',
             client: client,
           ),
         ),

@@ -36,6 +36,8 @@ class ResearchOSApiClient {
 
   void clearSession() => _sessionToken = null;
 
+  String? get sessionToken => _sessionToken;
+
   Future<Map<String, dynamic>> getAuthStatus() =>
       _getJson('/v1/auth/status');
 

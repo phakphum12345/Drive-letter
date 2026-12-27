@@ -40,10 +40,16 @@ class _LoginPageState extends State<LoginPage> {
   void initState() {
     super.initState();
     final currentProfile = ApiEndpointStore.profileForUrl(widget.apiClient.baseUrl);
-    _selectedPort = currentProfile == ApiEndpointStore.connectionOwnerSpecial
-        ? ApiEndpointStore.port2Label
-        : ApiEndpointStore.port1Label;
-    _startPairing();
+    _selectedPort = ApiEndpointStore.port1Label;
+    if (currentProfile == ApiEndpointStore.connectionOwnerSpecial) {
+      // PORT 2 (8790) is the Friend-internal service and has no pairing
+      // endpoint; migrate a previously saved selection back to PORT 1.
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) _selectPort(ApiEndpointStore.port1Label);
+      });
+    } else {
+      _startPairing();
+    }
   }
 
   @override
@@ -271,7 +277,6 @@ class _LoginPageState extends State<LoginPage> {
                           decoration: const InputDecoration(border: OutlineInputBorder()),
                           items: const <DropdownMenuItem<String>>[
                             DropdownMenuItem<String>(value: ApiEndpointStore.port1Label, child: Text(ApiEndpointStore.port1Label)),
-                            DropdownMenuItem<String>(value: ApiEndpointStore.port2Label, child: Text(ApiEndpointStore.port2Label)),
                           ],
                           onChanged: _refreshing ? null : (value) {
                             if (value != null) _selectPort(value);
