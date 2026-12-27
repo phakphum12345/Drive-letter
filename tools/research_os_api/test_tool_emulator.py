@@ -1,4 +1,4 @@
-﻿import sys, unittest
+import sys, unittest
 from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from tool_emulator import list_tools, to_owner_chat

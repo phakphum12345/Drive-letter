@@ -1,4 +1,4 @@
-﻿# Adapter API Server บนเครื่อง local แบบไม่ค้างหน้าต่าง
+# Adapter API Server บนเครื่อง local แบบไม่ค้างหน้าต่าง
 
 ## มันคืออะไร
 
