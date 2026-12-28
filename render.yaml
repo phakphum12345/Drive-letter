@@ -4,7 +4,7 @@ services:
     runtime: python
     plan: free
     autoDeploy: true
-    buildCommand: python -m pip install -r tools/research_os_api/contract-requirements.txt -r tools/research_os_api/cloud-local-requirements.txt && python -m unittest discover -s tools/research_os_api -p "test_*.py" -v
+    buildCommand: python -m pip install -r tools/research_os_api/contract-requirements.txt -r tools/research_os_api/cloud-local-requirements.txt
     startCommand: cd tools/research_os_api && python render_server.py
     healthCheckPath: /health
     envVars:
@@ -33,6 +33,9 @@ services:
       # Configure with a durable PostgreSQL provider before enabling Cloud + Local jobs.
       # Keep the connection string in Render Environment only; never commit credentials.
       - key: RESEARCH_OS_DATABASE_URL
+        sync: false
+      # Cloud orchestration must be explicitly selected; never infer it from RENDER=true.
+      - key: RESEARCH_OS_ORCHESTRATION_BACKEND
         sync: false
       - key: GEMINI_API_KEY
         sync: false

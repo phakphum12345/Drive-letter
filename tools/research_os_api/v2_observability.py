@@ -14,7 +14,7 @@ from pathlib import Path
 from typing import Any
 
 from agent_platform import REGISTRY
-from agent_runtime import RUNTIME
+from agent_runtime import get_runtime
 from provider_readiness import inspect_all
 
 _SECRET_MARKERS = ("key", "token", "secret", "password", "authorization", "credential")
@@ -141,7 +141,7 @@ def readiness_snapshot(data_dir: str | os.PathLike[str] | None = None) -> dict[s
         {"provider": active, "ready": False, "missing": ["unsupported_active_provider"]},
     )
     storage = storage_readiness(data_dir)
-    runtime = RUNTIME.dashboard()
+    runtime = get_runtime().dashboard()
     overall = bool(agents["ready"] and active_provider["ready"] and storage["ready"])
     return redact(
         {
@@ -194,7 +194,7 @@ def diagnostics_bundle(data_dir: str | os.PathLike[str] | None = None) -> dict[s
                 if key.startswith("RESEARCH_OS_")
             }
         ),
-        "recent_runtime_events": redact(RUNTIME.events.list(limit=50)),
+        "recent_runtime_events": redact(get_runtime().events.list(limit=50)),
     }
 
 
