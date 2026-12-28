@@ -646,7 +646,7 @@ jobs:
   apple-quality:
     name: Flutter macOS and iOS Xcode Recon Build
     needs: [python-quality, detect-apple-scope]
-    if: ${{ needs.detect-apple-scope.result == 'success' && needs.python-quality.result == 'success' }}
+    if: ${{ needs.detect-apple-scope.result == 'success' && needs.detect-apple-scope.outputs.run_apple == 'true' && needs.python-quality.result == 'success' }}
     runs-on: macos-latest
     timeout-minutes: 60
     steps:
@@ -779,6 +779,14 @@ jobs:
           test "${{ needs.flutter-quality.result }}" = success
           test "${{ needs.linux-desktop-quality.result }}" = success
           test "${{ needs.detect-apple-scope.result }}" = success
-          test "${{ needs.apple-quality.result }}" = success
+          apple_scope="${{ needs.detect-apple-scope.outputs.run_apple }}"
+          if test "$apple_scope" = true; then
+            test "${{ needs.apple-quality.result }}" = success
+          elif test "$apple_scope" = false; then
+            test "${{ needs.apple-quality.result }}" = skipped
+          else
+            echo "Unknown Apple scope classification: $apple_scope" >&2
+            exit 1
+          fi
           echo "APPLE_SCOPE_CLASSIFICATION=${{ needs.detect-apple-scope.outputs.run_apple }}"
           echo "RESEARCH_OS_GATE=PASS"
