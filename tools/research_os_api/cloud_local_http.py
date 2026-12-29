@@ -329,6 +329,10 @@ class CloudLocalHTTP:
         capabilities = body.get("capabilities")
         if capabilities is not None and not isinstance(capabilities, list):
             raise ValueError("capabilities must be an array")
+        if capabilities is not None and capabilities != identity["agent"].get("capabilities", []):
+            # Capability authority is granted by the owner-scoped enrollment
+            # flow, never by a device asserting more permissions in a heartbeat.
+            return self._response(403, error="agent_capability_update_requires_owner_authorization")
         candidate = dict(identity["agent"])
         if capabilities is not None:
             candidate["capabilities"] = capabilities

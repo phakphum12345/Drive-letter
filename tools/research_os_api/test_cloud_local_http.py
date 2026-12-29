@@ -336,6 +336,47 @@ class CloudLocalHTTPTests(unittest.TestCase):
         self.assertCountEqual(["job.started", "job.completed"], [item["event_type"] for item in evidence_list["evidence"]])
 
 
+    def test_agent_heartbeat_cannot_escalate_owner_approved_capabilities(self):
+        agent, agent_headers = self.enroll_agent(
+            capabilities=[{"name": "repository.inspect", "version": "1"}],
+            device_id="capability-bound-agent",
+        )
+        before = self.store.list_agents("user-a")
+        self.assertEqual(1, len(before))
+        status, rejected = self.request(
+            "POST", "/api/v1/agents/heartbeat", agent_headers,
+            {"capabilities": [
+                {"name": "repository.inspect", "version": "1"},
+                {"name": "filesystem.write", "version": "1"},
+                {"name": "admin.execute", "version": "1"},
+            ]},
+        )
+        self.assertEqual(403, status, rejected)
+        self.assertEqual("agent_capability_update_requires_owner_authorization", rejected["error"])
+        after = self.store.list_agents("user-a")
+        self.assertEqual(before, after)
+        self.assertEqual(
+            [{"name": "repository.inspect", "version": "1"}],
+            after[0]["capabilities"],
+        )
+
+    def test_owner_revocation_immediately_invalidates_agent_bearer(self):
+        agent, agent_headers = self.enroll_agent(device_id="revoked-agent")
+        status, revoked = self.request(
+            "POST", f"/api/v1/agents/{agent['agent_id']}/revoke", self.user_headers, {}
+        )
+        self.assertEqual(200, status, revoked)
+        status, heartbeat = self.request(
+            "POST", "/api/v1/agents/heartbeat", agent_headers, {}
+        )
+        self.assertEqual(401, status)
+        self.assertEqual("agent_authentication_required", heartbeat["error"])
+        status, claim = self.request(
+            "POST", "/api/v1/agents/claim", agent_headers, {}
+        )
+        self.assertEqual(401, status)
+        self.assertEqual("agent_authentication_required", claim["error"])
+
     def test_expired_agent_lease_is_explicitly_failed_and_audited_without_retry(self):
         base = datetime(2026, 11, 29, 8, 0, 0, tzinfo=timezone.utc)
         with patch.object(cloud_local_store_module, "_now", return_value=base):
