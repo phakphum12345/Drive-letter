@@ -115,17 +115,20 @@ class ManagementKeyLifecycleRecoveryTests(unittest.TestCase):
         created = self.service.create_api_key(self._create_payload("create-for-revoke"), actor="owner-1")
         key_id = created["key_id"]
         secret = created["raw_secret"]
-        write, failed = self._fail_management_write_once(
-            lambda state: (
-                bool(state.get("pending_key_lifecycles"))
-                and bool(state.get("resources", {}).get("api_keys", {}).get(key_id, {}).get("revoked_at"))
-            )
-        )
-        with patch.object(self.store, "_write", side_effect=write):
+        original_commit = self.store.commit_key_lifecycle
+        attempts = {"count": 0}
+
+        def fail_first_commit(*args, **kwargs):
+            attempts["count"] += 1
+            if attempts["count"] == 1:
+                raise OSError("injected management-store commit failure")
+            return original_commit(*args, **kwargs)
+
+        with patch.object(self.store, "commit_key_lifecycle", side_effect=fail_first_commit):
             with self.assertRaisesRegex(OSError, "injected management-store commit failure"):
                 self.service.revoke_api_key(key_id, actor="owner-1", operation_id="revoke-op-1")
 
-        self.assertTrue(failed["value"])
+        self.assertEqual(2, attempts["count"], "recovery must retry the atomic metadata/audit commit")
         self.assertIsNotNone(self.store.get("api_keys", key_id)["revoked_at"])
         self.assertIsNone(self.service.key_manager.verify(secret))
         self.assertEqual({}, self.store.pending_key_lifecycles())
@@ -178,7 +181,7 @@ class ManagementKeyLifecycleRecoveryTests(unittest.TestCase):
             with self.assertRaisesRegex(RuntimeError, "credential store unavailable"):
                 self.service.create_api_key(self._create_payload("create-not-committed"), actor="owner-1")
         self.assertEqual({}, self.store.pending_key_lifecycles())
-        self.assertEqual([], self.service.key_manager.list("principal-1"))
+        self.assertEqual((), self.service.key_manager.list("principal-1"))
         self.assertEqual([], self.store.list("api_keys"))
 
 
