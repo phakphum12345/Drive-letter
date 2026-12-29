@@ -1,4 +1,4 @@
-"""Contract tests for exact-SHA Flutter scope classification and unconditional validation."""
+"""Contract tests for exact-SHA Flutter scope classification and conditional validation."""
 from pathlib import Path
 import unittest
 
@@ -46,21 +46,27 @@ class FinalGateFlutterScopeTests(unittest.TestCase):
         self.assertIn("needs.detect-flutter-scope.result == 'success'", header)
         self.assertNotIn("outputs.run_flutter == 'true'", header)
 
-    def test_apple_validation_runs_even_when_scope_is_not_relevant(self):
+    def test_apple_validation_runs_only_for_explicitly_relevant_scope(self):
         start = self.research_gate.index("  apple-quality:\n")
         end = self.research_gate.index("  gate:\n", start)
         apple_job = self.research_gate[start:end]
         header = apple_job.split("    steps:\n", 1)[0]
         self.assertIn("needs: [python-quality, detect-apple-scope]", header)
         self.assertIn("needs.detect-apple-scope.result == 'success'", header)
+        self.assertIn("needs.detect-apple-scope.outputs.run_apple == 'true'", header)
         self.assertIn("needs.python-quality.result == 'success'", header)
-        self.assertNotIn("outputs.run_apple == 'true'", header)
 
         gate_start = self.research_gate.index("  gate:\n")
         gate = self.research_gate[gate_start:]
-        self.assertIn("needs.apple-quality.result", gate)
-        self.assertIn('test "${{ needs.apple-quality.result }}" = success', gate)
-        self.assertNotIn("= skipped", gate)
+        self.assertIn('apple_scope="${{ needs.detect-apple-scope.outputs.run_apple }}"', gate)
+        self.assertIn('apple_result="${{ needs.apple-quality.result }}"', gate)
+        self.assertIn('if [[ "$apple_scope" == "true" ]]; then', gate)
+        self.assertIn('test "$apple_result" = success', gate)
+        self.assertIn('elif [[ "$apple_scope" == "false" ]]; then', gate)
+        self.assertIn('test "$apple_result" = skipped', gate)
+        self.assertIn("Apple scope is missing or unknown", gate)
+        self.assertIn("cancelled/abandoned/unknown must never be accepted", gate)
+        self.assertNotIn('test "${{ needs.apple-quality.result }}" = success', gate)
 
     def test_image_publish_policy_job_finishes_without_publishing_pull_requests(self):
         start = self.research_ci.index("  push-image:\n")
