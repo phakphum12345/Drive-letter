@@ -14,6 +14,7 @@ from http.server import ThreadingHTTPServer
 from urllib.parse import parse_qs, urlsplit
 
 from agent_orchestrator import AgentOrchestrator, ORCHESTRATOR as _LEGACY_ORCHESTRATOR
+from agent_provider_executor import GovernedAgentProviderExecutor
 from agent_platform import REGISTRY
 from api_auth import require_session
 from file_acl import ACLAuthorizationError, FileACLStore
@@ -68,6 +69,30 @@ def _configured_orchestrator() -> AgentOrchestrator:
 
 
 ORCHESTRATOR = _configured_orchestrator()
+
+
+def _execution_readiness(orchestrator: AgentOrchestrator | None = None) -> dict[str, object]:
+    """Report governed execution configuration separately from agent discovery health.
+
+    A ready Agent definition or injected test callable is not proof that the
+    canonical ResourceControlPlane-backed provider executor is configured.
+    This endpoint intentionally does not perform a provider call or expose
+    provider credentials/health claims.
+    """
+    target = orchestrator or ORCHESTRATOR
+    runtime = getattr(target, "runtime", None)
+    executor = getattr(runtime, "executor", None)
+    configured = isinstance(executor, GovernedAgentProviderExecutor)
+    return {
+        "executor_configured": configured,
+        "execution_ready": False,
+        "state": (
+            "governed_executor_configured_unverified"
+            if configured else "governed_executor_not_configured"
+        ),
+        "provider_health": "not_checked",
+        "live_inference_verified": False,
+    }
 
 
 class AgentResearchOSHandler(ResearchOSHandler):
@@ -139,12 +164,24 @@ class AgentResearchOSHandler(ResearchOSHandler):
 
         if path == self._agents_prefix:
             agents = REGISTRY.list()
-            self._send(HTTPStatus.OK, {"agents": agents, "count": len(agents)})
+            execution = _execution_readiness(ORCHESTRATOR)
+            self._send(
+                HTTPStatus.OK,
+                {"agents": agents, "count": len(agents), "execution": execution},
+            )
             return
 
         if path == self._agents_prefix + "/readiness":
-            self._send(HTTPStatus.OK, REGISTRY.readiness())
-            return
+            readiness = REGISTRY.readiness()
+            registry_ready = bool(readiness.get("ready"))
+            execution = _execution_readiness(ORCHESTRATOR)
+            readiness["agent_registry_ready"] = registry_ready
+            readiness["execution_ready"] = bool(execution["execution_ready"])
+            readiness["execution"] = execution
+            # "ready" now means the complete governed execution path is
+            # configured, not merely that Agent definitions are healthy.
+            readiness["ready"] = registry_ready and bool(execution["execution_ready"])
+            return self._send(HTTPStatus.OK, readiness)
 
         if path == self._agents_prefix + "/discover":
             ready_raw = self._first_query_value(query, "ready_only")

@@ -133,10 +133,16 @@ class AgentServerTests(unittest.TestCase):
         ids = {agent["agent_id"] for agent in listed["agents"]}
         self.assertIn("developer", ids)
         self.assertIn("research", ids)
+        self.assertFalse(listed["execution"]["executor_configured"])
+        self.assertEqual(listed["execution"]["state"], "governed_executor_not_configured")
+        self.assertEqual(listed["execution"]["provider_health"], "not_checked")
 
         status, readiness = self.request("/v1/agents/readiness")
         self.assertEqual(status, 200)
-        self.assertTrue(readiness["ready"])
+        self.assertTrue(readiness["agent_registry_ready"])
+        self.assertFalse(readiness["execution_ready"])
+        self.assertFalse(readiness["ready"])
+        self.assertEqual(readiness["execution"]["state"], "governed_executor_not_configured")
         self.assertEqual(readiness["ready_count"], readiness["agent_count"])
 
         status, discovered = self.request("/v1/agents/discover?capability=debug")

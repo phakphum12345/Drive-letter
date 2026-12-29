@@ -30,11 +30,20 @@ REQUIREMENTS = {
 }
 
 
+def _cloud_runtime() -> bool:
+    return (
+        os.getenv("RENDER", "").strip().casefold() == "true"
+        or os.getenv("RESEARCH_OS_RUNTIME_MODE", "").strip().casefold() == "cloud"
+    )
+
+
 def inspect_provider(provider: str) -> dict[str, object]:
     selected = provider.lower()
     if selected not in REQUIREMENTS:
         raise ValueError(f"unsupported provider: {selected}")
     missing = [name for name in REQUIREMENTS[selected] if not os.getenv(name)]
+    if selected == "mock" and _cloud_runtime():
+        missing.append("mock provider is test-only and disabled in cloud mode")
     if selected == "local":
         missing = []
         if not (os.getenv("OLLAMA_BASE_URL") or os.getenv("RESEARCH_OS_OPENAI_ENDPOINT")):

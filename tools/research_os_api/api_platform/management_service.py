@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import json
 import os
+import secrets
 import tempfile
 import threading
 import uuid
@@ -150,6 +151,55 @@ class JsonManagementStore:
             })
             self._write(state)
 
+    def begin_key_rotation(self, operation_id: str, intent: dict[str, Any]) -> None:
+        with self._lock:
+            state = self._read()
+            pending = state.setdefault("pending_key_rotations", {})
+            existing = pending.get(operation_id)
+            if existing is not None and existing != _jsonable(intent):
+                raise ValueError("key rotation operation identity conflict")
+            pending[operation_id] = _jsonable(intent)
+            self._write(state)
+
+    def commit_key_rotation(
+        self, operation_id: str, old_payload: dict[str, Any],
+        new_payload: dict[str, Any], *, actor: str, recovered: bool = False,
+    ) -> None:
+        """Commit both key metadata rows and audit events, clearing the recovery journal atomically."""
+        with self._lock:
+            state = self._read()
+            pending = state.setdefault("pending_key_rotations", {})
+            if operation_id not in pending:
+                raise KeyError("pending key rotation not found")
+            resources = state.setdefault("resources", {})
+            keys = resources.setdefault("api_keys", {})
+            old_id = str(old_payload["key_id"])
+            new_id = str(new_payload["key_id"])
+            keys[old_id] = _jsonable(old_payload)
+            keys[new_id] = _jsonable(new_payload)
+            timestamp = datetime.now(timezone.utc).isoformat().replace("+00:00", "Z")
+            suffix = "recovered_abandoned" if recovered else "rotate"
+            state.setdefault("audit", []).extend([
+                {"actor": actor, "resource": "api_keys", "identifier": old_id,
+                 "action": suffix + "_revoke_old", "outcome": "recovered" if recovered else "success",
+                 "timestamp": timestamp},
+                {"actor": actor, "resource": "api_keys", "identifier": new_id,
+                 "action": suffix + "_revoke_replacement" if recovered else "rotate_create",
+                 "outcome": "recovered" if recovered else "success", "timestamp": timestamp},
+            ])
+            pending.pop(operation_id, None)
+            self._write(state)
+
+    def pending_key_rotations(self) -> dict[str, dict[str, Any]]:
+        with self._lock:
+            return dict(self._read().get("pending_key_rotations", {}))
+
+    def discard_key_rotation(self, operation_id: str) -> None:
+        with self._lock:
+            state = self._read()
+            state.setdefault("pending_key_rotations", {}).pop(operation_id, None)
+            self._write(state)
+
     def list(self, resource: str) -> list[dict[str, Any]]:
         with self._lock:
             return list(self._read()["resources"].get(resource, {}).values())
@@ -181,6 +231,7 @@ class ManagementService:
         self._load()
         key_path = Path(os.getenv("RESEARCH_OS_API_KEY_STORE", str(self.store.path.with_name("api_keys.json"))))
         self.key_manager = APIKeyManager(JsonAPIKeyStore(key_path))
+        self._recover_pending_key_rotations()
 
     @classmethod
     def from_env(cls) -> "ManagementService":
@@ -264,6 +315,60 @@ class ManagementService:
         result = self._persist("api_keys", updated, actor=actor, action="revoke")
         return result
 
+    @staticmethod
+    def _api_key_metadata(record: Any, application_id: str, scopes: frozenset[str], entitlement_id: str) -> APIKey:
+        return APIKey(
+            record.key_id, application_id, record.fingerprint, tuple(sorted(scopes)),
+            record.created_at, record.expires_at, record.revoked_at, entitlement_id,
+        )
+
+    def _recover_pending_key_rotations(self) -> None:
+        """Fail closed after a crash between credential-store and metadata-store commits."""
+        for operation_id, intent in self.store.pending_key_rotations().items():
+            old_key_id = str(intent.get("old_key_id") or "")
+            principal_id = str(intent.get("principal_id") or "")
+            old_record = self.key_manager.get(old_key_id) if old_key_id else None
+            replacement = next(
+                (item for item in self.key_manager.list(principal_id)
+                 if item.operation_id == operation_id and item.key_id != old_key_id),
+                None,
+            )
+            if (
+                old_record is None or old_record.revoked_at is None
+                or old_record.operation_id != operation_id or replacement is None
+            ):
+                # The credential transition did not commit. Keep the old key
+                # state authoritative and remove only the unused intent.
+                self.store.discard_key_rotation(operation_id)
+                continue
+
+            # The credential store committed but metadata/audit did not. The
+            # raw successor secret was never safely acknowledged to the caller;
+            # revoke it during recovery and commit a consistent terminal state.
+            recovered_replacement = self.key_manager.revoke(
+                replacement.key_id,
+                operation_id=operation_id + ":recovery",
+            )
+            old_payload = self.store.get("api_keys", old_key_id)
+            if old_payload is None:
+                raise RuntimeError("cannot recover API-key rotation without old metadata")
+            old_metadata = replace(
+                _decode("api_keys", old_payload),
+                revoked_at=old_record.revoked_at,
+            )
+            new_metadata = self._api_key_metadata(
+                recovered_replacement,
+                str(intent["application_id"]),
+                frozenset(intent["scopes"]),
+                str(intent["entitlement_id"]),
+            )
+            self.store.commit_key_rotation(
+                operation_id, _jsonable(asdict(old_metadata)),
+                _jsonable(asdict(new_metadata)), actor=str(intent.get("actor") or "recovery"),
+                recovered=True,
+            )
+        self._load()
+
     def rotate_api_key(self, key_id: str, payload: dict[str, Any], *, actor: str = "system") -> dict[str, Any]:
         current = _decode("api_keys", self.get("api_keys", key_id))
         scopes = frozenset(str(value) for value in payload.get("scopes", current.scopes))
@@ -275,13 +380,37 @@ class ManagementService:
             raise ValueError("api key scopes exceed entitlement")
         expires = payload.get("expires_at")
         expires_at = datetime.fromisoformat(expires) if isinstance(expires, str) and expires else None
-        record, secret = self.key_manager.rotate(key_id, self.key_manager.get(key_id).principal_id, set(scopes), expires_at=expires_at)
-        old = replace(current, revoked_at=record.created_at)
-        self._replace_and_validate("api_keys", key_id, old)
-        self._persist("api_keys", old, actor=actor, action="rotate_revoke")
-        replacement = APIKey(record.key_id, current.application_id, record.fingerprint, tuple(sorted(scopes)), record.created_at, record.expires_at, record.revoked_at, entitlement_id)
-        self._add_typed("api_keys", replacement)
-        result = self._persist("api_keys", replacement, actor=actor, action="rotate_create")
+        operation_id = secrets.token_hex(16)
+        principal_id = self.key_manager.get(key_id).principal_id
+        self.store.begin_key_rotation(operation_id, {
+            "old_key_id": key_id,
+            "principal_id": principal_id,
+            "application_id": current.application_id,
+            "scopes": sorted(scopes),
+            "entitlement_id": entitlement_id,
+            "actor": actor,
+        })
+        try:
+            record, secret = self.key_manager.rotate(
+                key_id, principal_id, set(scopes), expires_at=expires_at,
+                operation_id=operation_id,
+            )
+            old_record = self.key_manager.get(key_id)
+            old_metadata = replace(current, revoked_at=old_record.revoked_at)
+            replacement = self._api_key_metadata(record, current.application_id, scopes, entitlement_id)
+            self.store.commit_key_rotation(
+                operation_id, _jsonable(asdict(old_metadata)),
+                _jsonable(asdict(replacement)), actor=actor,
+            )
+        except Exception:
+            # If the credential store committed but the metadata write failed,
+            # this converts the uncertain operation into a fully revoked,
+            # audited state. If storage is still unavailable, the journal
+            # remains for startup recovery on the next service instance.
+            self._recover_pending_key_rotations()
+            raise
+        self._load()
+        result = _jsonable(asdict(replacement))
         result["raw_secret"] = secret
         return result
     def create(self, resource: str, payload: dict[str, Any], *, actor: str = "system") -> dict[str, Any]:
