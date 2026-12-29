@@ -1158,9 +1158,13 @@ class ResearchOSHandler(BaseHTTPRequestHandler):
                     return
                 if route == "direct-provider":
                     result = build_provider(body.get("provider")).generate(prompt, system=str(body.get("system", "")), model=body.get("model"))
+                    append_chat_log("user", prompt)
+                    append_chat_log("assistant", result.text)
                     self._send(HTTPStatus.OK, {"provider": result.provider, "model": result.model, "text": result.text, "session_id": identity.session_id, "route": "direct-provider"})
                     return
                 friend = _friend_chat(prompt, identity=identity, complexity=int(body.get("complexity", 3)), risk=int(body.get("risk", 1)), parallelism=int(body.get("parallelism", 2)), helper_budget=int(body.get("helper_budget", 0)), allow_cloud_fallback=body.get("allow_cloud_fallback") is True)
+                append_chat_log("user", prompt)
+                append_chat_log("assistant", friend.get("text", ""))
                 self._send(HTTPStatus.OK, {"provider": friend.get("provider"), "model": "friend-unified-master", "text": friend.get("text", ""), "session_id": identity.session_id, "route": "friend", "decision": friend.get("decision"), "factory": friend.get("factory"), "helpers": friend.get("helpers"), "metadata": friend.get("metadata")})
                 return
             if path == "/v1/ai/answer-with-memory":
