@@ -56,10 +56,11 @@ class IdentityAssertionVerifier:
         ).hexdigest()
 
     def verify(self, headers: Mapping[str, str], *, now: int | None = None) -> VerifiedIdentity:
-        principal = (headers.get("X-ResearchOS-Principal") or "").strip()
-        timestamp_text = (headers.get("X-ResearchOS-Identity-Timestamp") or "").strip()
-        nonce = (headers.get("X-ResearchOS-Identity-Nonce") or "").strip()
-        supplied_signature = (headers.get("X-ResearchOS-Identity-Signature") or "").strip().lower()
+        normalized = {str(name).lower(): value for name, value in headers.items()}
+        principal = (normalized.get("x-researchos-principal") or "").strip()
+        timestamp_text = (normalized.get("x-researchos-identity-timestamp") or "").strip()
+        nonce = (normalized.get("x-researchos-identity-nonce") or "").strip()
+        supplied_signature = (normalized.get("x-researchos-identity-signature") or "").strip().lower()
         if not principal or len(principal) > 256 or any(ch in principal for ch in "\r\n\x00"):
             raise IdentityAssertionError("authenticated principal is missing or invalid")
         try:

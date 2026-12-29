@@ -578,9 +578,9 @@ async function ghDash(repo){window.ghRepo=repo;
 async function ghAgent(btn){
  const q=document.getElementById('gh-agent-q').value.trim();if(!q)return;
  const el=document.getElementById('gh-detail');el.style.display='block';
- el.textContent='agent ????????????? '+(window.ghRepo||'repo')+' ...';
+ el.textContent='agent กำลังวิเคราะห์ '+(window.ghRepo||'repo')+' ...';
  btn.disabled=true;
- try{const r=await (await fetch('/api/v1/copilot/chat',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({message:'Repository: '+(window.ghRepo||'')+'\n??????: '+q+'\n???????????/??????????????????? ?????????????'})})).json();
+ try{const r=await (await fetch('/api/v1/copilot/chat',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({message:'Repository: '+(window.ghRepo||'')+'\nคำถาม: '+q+'\nสรุปโครงสร้าง/ไฟล์สำคัญ และขั้นตอนต่อไป'})})).json();
  el.textContent=(r.reply||r.text||JSON.stringify(r,null,2));show(r);
  }catch(e){el.textContent='error: '+e}
  btn.disabled=false;

@@ -266,6 +266,20 @@ class ResearchOSHandler(BaseHTTPRequestHandler):
     def send_response(self, code: int, message: str | None = None) -> None:
         super().send_response(code, message)
         self.send_header("X-Correlation-ID", self._correlation_id())
+        origin = (self.headers.get("Origin") or "").strip() if getattr(self, "headers", None) else ""
+        if origin and urlsplit(origin).hostname in ("127.0.0.1", "localhost", "::1"):
+            self.send_header("Access-Control-Allow-Origin", origin)
+            self.send_header("Access-Control-Allow-Methods", "GET, POST, PUT, PATCH, DELETE, OPTIONS")
+            self.send_header(
+                "Access-Control-Allow-Headers",
+                "Content-Type, Authorization, X-Research-OS-Session, X-Research-OS-OAuth-State, X-Correlation-ID",
+            )
+            self.send_header("Vary", "Origin")
+
+    def do_OPTIONS(self) -> None:  # noqa: N802
+        self.send_response(HTTPStatus.NO_CONTENT)
+        self.send_header("Content-Length", "0")
+        self.end_headers()
 
     def log_request(self, code: str | int = "-", size: str | int = "-") -> None:
         if getattr(self, "_request_metrics_recorded", False):

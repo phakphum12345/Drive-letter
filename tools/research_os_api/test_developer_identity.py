@@ -42,6 +42,13 @@ class IdentityAssertionVerifierTests(unittest.TestCase):
         with self.assertRaisesRegex(IdentityAssertionError, "replay"):
             self.verifier.verify(headers, now=1051)
 
+    def test_urllib_capitalized_header_names_are_accepted(self) -> None:
+        # urllib.request capitalizes header names (X-researchos-principal),
+        # so verification must not depend on header-name casing.
+        headers = {name.capitalize(): value for name, value in self.headers().items()}
+        identity = self.verifier.verify(headers, now=1050)
+        self.assertEqual(identity.principal, "dev:alice")
+
     def test_short_gateway_secret_is_rejected(self) -> None:
         with self.assertRaisesRegex(IdentityAssertionError, "too short"):
             IdentityAssertionVerifier("short")

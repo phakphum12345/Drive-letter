@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:material_ui/material_ui.dart';
 import 'package:qr_flutter/qr_flutter.dart';
+import 'package:url_launcher/url_launcher.dart';
 
 import '../../api/api_endpoint_store.dart';
 import '../../api/research_os_api_client.dart';
@@ -35,6 +36,7 @@ class _LoginPageState extends State<LoginPage> {
   bool _refreshing = false;
   bool _connected = false;
   String _selectedPort = ApiEndpointStore.port1Label;
+  String? _providerBusy;
 
   @override
   void initState() {
@@ -236,6 +238,66 @@ class _LoginPageState extends State<LoginPage> {
     }
   }
 
+
+  Future<void> _providerLogin(String provider, String label) async {
+    if (_providerBusy != null) return;
+    setState(() { _providerBusy = provider; _error = false; _message = null; });
+    try {
+      final response = provider == 'google'
+          ? await widget.apiClient.startGoogleIdentitySignIn()
+          : await widget.apiClient.startProviderLogin(provider);
+      final state = response['state']?.toString().trim() ?? '';
+      final rawUrl = response['authorization_url']?.toString().trim() ?? '';
+      final uri = Uri.tryParse(rawUrl);
+      const hosts = {'accounts.google.com', 'login.microsoftonline.com', 'github.com'};
+      if (state.isEmpty || uri == null || uri.scheme != 'https' || !hosts.contains(uri.host)) {
+        throw ResearchOSApiException('$label login is not configured yet. Add its OAuth client id/secret on the server first.');
+      }
+      final opened = await launchUrl(uri, mode: LaunchMode.externalApplication);
+      if (!opened) throw ResearchOSApiException('Could not open $label sign-in page.');
+      if (mounted) setState(() => _message = 'Waiting for $label sign-in...');
+      Map<String, dynamic>? handoff;
+      for (var attempt = 0; attempt < 120 && handoff == null; attempt++) {
+        try {
+          handoff = provider == 'google'
+              ? await widget.apiClient.exchangeGoogleIdentityHandoff(state)
+              : await widget.apiClient.exchangeProviderHandoff(state);
+        } on ResearchOSApiException catch (error) {
+          final code = error.statusCode;
+          if (!(code == 401 || code == 408 || code == 429 || (code != null && code >= 500))) rethrow;
+          await Future<void>.delayed(const Duration(seconds: 1));
+        }
+      }
+      final session = handoff?['session']?.toString().trim() ?? '';
+      if (handoff?['connected'] != true || session.isEmpty) {
+        throw ResearchOSApiException('$label sign-in did not return a session.');
+      }
+      widget.apiClient.setSession(session);
+      final authStatus = await widget.apiClient.getAuthStatus();
+      if (authStatus['connected'] != true) {
+        widget.apiClient.clearSession();
+        throw ResearchOSApiException('$label session could not be verified.');
+      }
+      if (!mounted) return;
+      setState(() { _connected = true; _message = 'Connected with $label'; });
+      widget.onAuthenticated();
+    } on Object catch (error) {
+      if (mounted) setState(() { _error = true; _message = error.toString(); });
+    } finally {
+      if (mounted) setState(() => _providerBusy = null);
+    }
+  }
+
+  Widget _providerButton(String id, String label, IconData icon) =>
+      OutlinedButton.icon(
+        key: ValueKey('login-$id-button'),
+        onPressed: _providerBusy != null ? null : () => _providerLogin(id, label),
+        icon: _providerBusy == id
+            ? const SizedBox(width: 18, height: 18, child: CircularProgressIndicator(strokeWidth: 2))
+            : Icon(icon),
+        label: Text('Continue with $label'),
+      );
+
   @override
   Widget build(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
@@ -323,6 +385,19 @@ class _LoginPageState extends State<LoginPage> {
                           ),
                         ],
                         const SizedBox(height: 22),
+                        const SizedBox(height: 18),
+                        const Row(children: <Widget>[
+                          Expanded(child: Divider()),
+                          Padding(padding: EdgeInsets.symmetric(horizontal: 12), child: Text('or')),
+                          Expanded(child: Divider()),
+                        ]),
+                        const SizedBox(height: 18),
+                        _providerButton('google', 'Google', Icons.g_mobiledata),
+                        const SizedBox(height: 10),
+                        _providerButton('github', 'Github', Icons.code),
+                        const SizedBox(height: 10),
+                        _providerButton('microsoft', 'Microsoft', Icons.window),
+                        const SizedBox(height: 18),
                         OutlinedButton.icon(
                           key: const ValueKey('refresh-qr-button'),
                           onPressed: _refreshing ? null : _startPairing,

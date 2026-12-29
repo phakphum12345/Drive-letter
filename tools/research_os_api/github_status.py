@@ -245,3 +245,33 @@ def dashboard(repository: str, *, account_id: str | None = None) -> dict[str, An
         ),
         "read_only": True,
     }
+
+
+def repo_contents(repository: str, path: str = "", ref: str = "") -> dict[str, Any]:
+    token = _account_token(None)
+    clean = path.strip("/")
+    suffix = "/contents" + ("/" + urllib.parse.quote(clean, safe="/") if clean else "")
+    if ref:
+        suffix += "?ref=" + urllib.parse.quote(ref, safe="")
+    payload = _get_json(_repo_path(repository, suffix), token=token)
+    items = payload if isinstance(payload, list) else [payload]
+    return {"repository": repository, "path": clean, "items": [
+        {"name": str(i.get("name") or ""), "path": str(i.get("path") or ""),
+         "type": str(i.get("type") or ""), "size": i.get("size") or 0,
+         "sha": str(i.get("sha") or "")}
+        for i in items if isinstance(i, dict)]}
+
+def repo_file(repository: str, path: str, ref: str = "") -> dict[str, Any]:
+    import base64
+    token = _account_token(None)
+    clean = path.strip("/")
+    suffix = "/contents/" + urllib.parse.quote(clean, safe="/")
+    if ref:
+        suffix += "?ref=" + urllib.parse.quote(ref, safe="")
+    payload = _get_json(_repo_path(repository, suffix), token=token)
+    if not isinstance(payload, dict) or payload.get("type") != "file":
+        raise ValueError("path is not a file")
+    raw = base64.b64decode(str(payload.get("content") or ""))
+    return {"repository": repository, "path": clean, "sha": str(payload.get("sha") or ""),
+            "size": payload.get("size") or len(raw),
+            "content": raw.decode("utf-8", errors="replace")}
