@@ -150,3 +150,8 @@ Existing `owner_special/tests/test_friend_persistence.py` continues to cover per
 2. ResourceControlPlane usage/evidence and quota/budget/policy state are process-local today. A successful provider call in a disposable unit test is not evidence of durable hosted metering or shared quota enforcement.
 3. Do not add a second registry, quota engine, budget ledger, policy engine or evidence store. #149 must define and implement the durable boundary around these existing canonical primitives, using the shared storage design from #143.
 4. No provider call, secret, Render configuration, deployment, paid resource, production database, user data or Owner Friend data was changed by this source audit.
+
+
+## Policy matrix
+
+The per-store source-level ownership, classification, retention, encryption/key ownership, and backup/recovery dispositions are consolidated in [Storage Durability Policy Matrix](STORAGE_DURABILITY_POLICY_MATRIX.md). UNKNOWN/BLOCKED values remain explicit; this document does not certify hosted durability or authorize production migration.

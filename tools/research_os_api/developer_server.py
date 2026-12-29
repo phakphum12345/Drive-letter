@@ -18,6 +18,8 @@ from typing import Any
 from urllib.parse import parse_qs, unquote, urlsplit
 
 from developer_access import DeveloperAccessStore
+from local_files import list_local, read_local
+from github_status import repo_contents as gh_contents, repo_file as gh_file, repositories as gh_repositories
 from flutter_code_tool import apply as apply_flutter_code, list_files as list_flutter_files, preview as preview_flutter_code, project_map as flutter_projects, read_file as read_flutter_file
 from developer_identity import IdentityAssertionError, IdentityAssertionVerifier
 
@@ -211,6 +213,21 @@ class DeveloperPlatformHandler(BaseHTTPRequestHandler):
                 project = (query.get("project") or ["research_os_flutter"])[0]
                 relative = unquote(parsed.path[len(prefix):]).strip("/")
                 self._send(HTTPStatus.OK, read_flutter_file(project, relative))
+                return
+            if parsed.path == "/v2/developer/gh/repos":
+                self._send(HTTPStatus.OK, gh_repositories("default"))
+                return
+            if parsed.path == "/v2/developer/gh/contents":
+                self._send(HTTPStatus.OK, gh_contents((query.get("repo") or [""])[0], (query.get("path") or [""])[0], (query.get("ref") or [""])[0]))
+                return
+            if parsed.path == "/v2/developer/gh/file":
+                self._send(HTTPStatus.OK, gh_file((query.get("repo") or [""])[0], (query.get("path") or [""])[0], (query.get("ref") or [""])[0]))
+                return
+            if parsed.path == "/v2/developer/local/list":
+                self._send(HTTPStatus.OK, list_local((query.get("path") or [""])[0]))
+                return
+            if parsed.path == "/v2/developer/local/read":
+                self._send(HTTPStatus.OK, read_local((query.get("path") or [""])[0]))
                 return
             if parsed.path == "/v2/developer/grants":
                 view = (query.get("view") or ["developer"])[0].strip().lower()

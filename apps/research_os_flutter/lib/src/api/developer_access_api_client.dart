@@ -50,6 +50,34 @@ class DeveloperAccessApiClient {
     return _request(() => _client.get(uri, headers: _headers()));
   }
 
+  Future<Map<String, dynamic>> getGithubRepos() =>
+      _get('/v2/developer/gh/repos');
+
+  Future<Map<String, dynamic>> getGithubContents(String repo,
+      {String path = ''}) async {
+    final uri = _uri('/v2/developer/gh/contents').replace(
+        queryParameters: <String, String>{'repo': repo, 'path': path});
+    return _request(() => _client.get(uri, headers: _headers()));
+  }
+
+  Future<Map<String, dynamic>> readGithubFile(String repo, String path) async {
+    final uri = _uri('/v2/developer/gh/file').replace(
+        queryParameters: <String, String>{'repo': repo, 'path': path});
+    return _request(() => _client.get(uri, headers: _headers()));
+  }
+
+  Future<Map<String, dynamic>> listLocal({String path = ''}) async {
+    final uri = _uri('/v2/developer/local/list')
+        .replace(queryParameters: <String, String>{'path': path});
+    return _request(() => _client.get(uri, headers: _headers()));
+  }
+
+  Future<Map<String, dynamic>> readLocal(String path) async {
+    final uri = _uri('/v2/developer/local/read')
+        .replace(queryParameters: <String, String>{'path': path});
+    return _request(() => _client.get(uri, headers: _headers()));
+  }
+
   Future<Map<String, dynamic>> getCodeProjects() => _get('/v2/developer/code/projects');
 
   Future<Map<String, dynamic>> getCodeFiles({
