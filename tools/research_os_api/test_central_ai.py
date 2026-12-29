@@ -6,7 +6,8 @@ from pathlib import Path
 from unittest.mock import patch
 
 import central_ai
-from providers import MockProvider, build_provider
+import providers
+from providers import MockProvider, OpenAICompatibleProvider, build_provider
 
 class CentralAITests(unittest.TestCase):
     def setUp(self):
@@ -50,6 +51,32 @@ class CentralAITests(unittest.TestCase):
         with patch.dict(os.environ, {"RESEARCH_OS_CENTRAL_AI": "0"}):
             provider = build_provider("mock")
         self.assertIsInstance(provider, MockProvider)
+
+
+
+class OllamaKeepAliveTests(unittest.TestCase):
+    def _capture_payload(self, provider_name):
+        captured = {}
+
+        def fake_post(url, payload, headers):
+            captured.update(payload)
+            return {"choices": [{"message": {"content": "ok"}}]}
+
+        provider = OpenAICompatibleProvider(
+            endpoint="http://127.0.0.1:11434/v1/chat/completions",
+            api_key="",
+            default_model="llama3.2:3b",
+            provider_name=provider_name,
+        )
+        with patch.object(providers, "_post_json", fake_post):
+            provider.generate("hi")
+        return captured
+
+    def test_local_provider_sends_keep_alive(self):
+        self.assertEqual("30m", self._capture_payload("local")["keep_alive"])
+
+    def test_cloud_provider_omits_keep_alive(self):
+        self.assertNotIn("keep_alive", self._capture_payload("openai"))
 
 if __name__ == "__main__":
     unittest.main()
