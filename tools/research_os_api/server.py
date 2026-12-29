@@ -51,6 +51,7 @@ from multi_login_runtime import MultiLoginRuntimeError, begin_runtime_login, com
 from oauth_handoff import consume_handoff, create_handoff, handoff_root
 from v2_observability import correlation_id as safe_correlation_id, normalize_route, record_request, request_metrics_snapshot, structured_event
 from qr_pairing import QRPairingError, cancel_pairing, create_pairing, get_status, claim_pairing_approval, release_pairing_approval, complete_pairing
+from chat_logger import append_message as append_chat_log
 _PROJECT_ROOT = Path(__file__).resolve().parents[2]
 # The API supports both repository-root module execution and direct execution
 # from tools/research_os_api (the latter is used by the Windows/local launcher).
@@ -1140,6 +1141,12 @@ class ResearchOSHandler(BaseHTTPRequestHandler):
                 session_id_value = str(body.get("session_id", "")).strip()
                 deleted = delete_cloud_session(session_id_value, user_id=str(principal["user_id"]))
                 self._send(HTTPStatus.OK, {"session_id": session_id_value, "deleted": deleted})
+                return
+            if path == "/v1/chat/log":
+                if self.client_address[0] not in ("127.0.0.1", "::1"):
+                    self._send(HTTPStatus.FORBIDDEN, {"error": "localhost_only"})
+                    return
+                self._send(HTTPStatus.OK, append_chat_log(body.get("role", "user"), body.get("text", "")))
                 return
             if path == "/v1/ai/generate":
                 prompt = str(body.get("prompt", "")).strip()
