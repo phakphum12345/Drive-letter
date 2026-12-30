@@ -145,6 +145,60 @@ class GovernedAgentProviderExecutorTests(unittest.TestCase):
             self.assertNotIn('"trusted_principal_id"', serialized)
             self.assertNotIn("attacker-controlled", observed["prompt"])
 
+    def test_secret_like_context_is_redacted_before_storage_and_execution(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            executor, plane, observed = _executor()
+            runtime = AgentTaskQueue(
+                context_store=SharedContextStore(tmp),
+                executor=executor,
+            )
+            task = runtime.submit(
+                "summarize the repository architecture",
+                requested_agent="research",
+                context={
+                    "api_key": "sk-proj-very-secret-value",
+                    "nested": {"password": "hunter2-secret"},
+                    "note": "Bearer abc.def-secret",
+                    "safe": "visible-value",
+                },
+                trusted_principal_id="owner-1",
+            )
+
+            self.assertEqual(task["status"], "completed")
+            serialized = json.dumps(task, sort_keys=True)
+            for secret in (
+                "sk-proj-very-secret-value",
+                "hunter2-secret",
+                "Bearer abc.def-secret",
+            ):
+                self.assertNotIn(secret, serialized)
+            self.assertEqual(task["result"]["context"]["api_key"], "[REDACTED]")
+            self.assertEqual(task["result"]["context"]["nested"]["password"], "[REDACTED]")
+            self.assertEqual(task["result"]["context"]["note"], "Bearer [REDACTED]")
+            self.assertEqual(task["result"]["context"]["safe"], "visible-value")
+            self.assertEqual(observed["calls"], 1)
+            self.assertEqual(len(plane.ledger()), 1)
+
+    def test_oversized_task_context_is_rejected_before_provider_call(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            executor, plane, observed = _executor()
+            runtime = AgentTaskQueue(
+                context_store=SharedContextStore(tmp),
+                executor=executor,
+            )
+
+            with self.assertRaisesRegex(ValueError, "task_context_exceeds_size_bound"):
+                runtime.submit(
+                    "summarize the repository architecture",
+                    requested_agent="research",
+                    context={"blob": "x" * 70_000},
+                    trusted_principal_id="owner-1",
+                )
+
+            self.assertEqual(observed["calls"], 0)
+            self.assertEqual(plane.ledger(), ())
+            self.assertEqual(plane.evidence(), ())
+
     def test_user_supplied_context_cannot_forge_trusted_principal(self):
         with tempfile.TemporaryDirectory() as tmp:
             executor, plane, observed = _executor()

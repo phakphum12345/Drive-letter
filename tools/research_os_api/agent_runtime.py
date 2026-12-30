@@ -24,6 +24,17 @@ class AgentExecutionDenied(PermissionError):
     """A trusted execution precondition failed before provider dispatch."""
 
 
+_SENSITIVE_CONTEXT_MARKERS = (
+    "secret", "password", "api_key", "access_token", "refresh_token",
+    "authorization", "credential", "private_key", "cookie",
+)
+_SECRET_VALUE_PATTERN = re.compile(
+    r"(?i)(bearer\s+)[A-Za-z0-9._~+/=-]+|\b(?:ghp_|github_pat_|sk-proj-|sk-|xoxb-|xoxp-)[A-Za-z0-9_-]+"
+)
+_MAX_TASK_CONTEXT_CHARS = 64_000
+MAX_TASK_CONTEXT_CHARS = _MAX_TASK_CONTEXT_CHARS
+
+
 @dataclass
 class AgentEvent:
     event_id: str
@@ -203,6 +214,9 @@ class AgentTaskQueue:
         submission_fingerprint = self._submission_fingerprint(
             objective, requested_agent, effective_context, confirmed
         )
+        # Provider credentials must never enter the stored task, executor
+        # context, or returned result. Bound the context before accepting it.
+        task_context = self._sanitize_context(task_context)
         idempotency_scope = (principal_scope, idempotency_key) if idempotency_key else None
         if idempotency_scope is not None:
             with self._lock:
@@ -298,7 +312,7 @@ class AgentTaskQueue:
         self._publish(task, "task.started")
         try:
             shared = self.context_store.get(f"shared:{task.selected_agent}")
-            merged_context = {**shared, **task.context}
+            merged_context = self._sanitize_context({**shared, **task.context})
             if self.executor is None:
                 raise RuntimeError("provider_execution_unconfigured")
         except Exception as exc:
@@ -396,6 +410,32 @@ class AgentTaskQueue:
     def _clear_trusted_execution_principal(self, task_id: str) -> None:
         with self._lock:
             self._trusted_execution_principals.pop(task_id, None)
+
+    @classmethod
+    def _sanitize_context(cls, value: Any) -> Any:
+        if isinstance(value, dict):
+            sanitized: dict[str, Any] = {}
+            for key, item in value.items():
+                normalized = str(key).strip().casefold().replace("-", "_")
+                if any(marker in normalized for marker in _SENSITIVE_CONTEXT_MARKERS):
+                    sanitized[str(key)] = "[REDACTED]"
+                else:
+                    sanitized[str(key)] = cls._sanitize_context(item)
+            encoded = json.dumps(
+                sanitized, sort_keys=True, ensure_ascii=False, default=str
+            )
+            if len(encoded) > _MAX_TASK_CONTEXT_CHARS:
+                raise ValueError("task_context_exceeds_size_bound")
+            return sanitized
+        if isinstance(value, (list, tuple)):
+            return [cls._sanitize_context(item) for item in value]
+        if isinstance(value, str):
+            return _SECRET_VALUE_PATTERN.sub(
+                lambda match: (match.group(1) + "[REDACTED]")
+                if match.group(1) else "[REDACTED]",
+                value,
+            )
+        return value
 
     @staticmethod
     def _json_primitive(value: Any) -> Any:
