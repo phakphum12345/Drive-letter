@@ -1271,7 +1271,7 @@ class ResearchOSHandler(BaseHTTPRequestHandler):
 
 def main() -> int:
     parser = argparse.ArgumentParser(description="Research OS provider-agnostic HTTP API")
-    parser.add_argument("--host", default=os.getenv("RESEARCH_OS_API_HOST", "127.0.0.1"))
+    parser.add_argument("--host", default=os.getenv("RESEARCH_OS_API_BIND_HOST", os.getenv("RESEARCH_OS_API_HOST", "127.0.0.1")))
     parser.add_argument("--port", type=int, default=int(os.getenv("RESEARCH_OS_API_PORT", "0")))
 
     args = parser.parse_args()
