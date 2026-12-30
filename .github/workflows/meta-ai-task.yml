@@ -1,0 +1,32 @@
+﻿name: meta-ai-task
+on:
+  issues:
+    types: [opened]
+permissions:
+  contents: write
+  issues: write
+jobs:
+  create-task:
+    if: startsWith(【entity-github¦canonical_name=GitHub】.event.issue.title, '[ai]')
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Create task file from issue
+        env:
+          ISSUE_NUMBER: ${{ 【entity-github¦canonical_name=GitHub】.event.issue.number }}
+          ISSUE_TITLE: ${{ 【entity-github¦canonical_name=GitHub】.event.issue.title }}
+          ISSUE_BODY: ${{ 【entity-github¦canonical_name=GitHub】.event.issue.body }}
+          ISSUE_URL: ${{ 【entity-github¦canonical_name=GitHub】.event.issue.html_url }}
+        run: python tools/meta_ai_task.py
+      - name: Commit task file
+        run: |
+          git config user.name "meta-ai-plugin"
+          git config user.email "meta-ai-plugin@users.noreply.【entity-github¦canonical_name=GitHub】.com"
+          git add docs/tasks/
+          git commit -m "task(ai): create task from issue #${{ 【entity-github¦canonical_name=GitHub】.event.issue.number }}" || echo "nothing to commit"
+          git push
+      - name: Comment result on issue
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh issue comment ${{ github.event.issue.number }} --body "สร้างงานแล้วครับ ไฟล์งานอยู่ที่ \`docs/tasks/issue-${{ github.event.issue.number }}.md\` บน branch \`${{ github.ref_name }}\`"
