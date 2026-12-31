@@ -266,13 +266,22 @@ class DurableResourceControlStore:
             raise PermissionError("resource_control_principal_not_registered")
         return row
 
-    def mark_execution_started(self, principal_id: str, reservation_id: str) -> None:
+    def mark_execution_started(self, principal_id: str, reservation_id: str, *, lease_seconds: int = 3600) -> None:
+        if isinstance(lease_seconds, bool) or not isinstance(lease_seconds, int) or not 1 <= lease_seconds <= 86400:
+            raise ValueError("resource_control_execution_lease_invalid")
         with self.db._transaction() as conn:
             self._locked_principal(conn, principal_id)
-            cur = self.db._execute(
-                conn, """UPDATE resource_control_reservations SET status='EXECUTION_STARTED'
-                         WHERE principal_id=? AND reservation_id=? AND status='RESERVED'""",
+            row = self.db._execute(
+                conn, "SELECT status,expires_at FROM resource_control_reservations WHERE principal_id=? AND reservation_id=?" + (" FOR UPDATE" if self.db.backend == "postgres" else ""),
                 (principal_id, reservation_id),
+            ).fetchone()
+            if row is None or row["status"] != "RESERVED" or datetime.fromisoformat(row["expires_at"]) <= datetime.now(timezone.utc):
+                raise RuntimeError("resource_control_reservation_not_startable")
+            lease_expires_at = _stamp(datetime.now(timezone.utc) + timedelta(seconds=lease_seconds))
+            cur = self.db._execute(
+                conn, """UPDATE resource_control_reservations SET status='EXECUTION_STARTED',expires_at=?
+                         WHERE principal_id=? AND reservation_id=? AND status='RESERVED'""",
+                (lease_expires_at, principal_id, reservation_id),
             )
             if cur.rowcount != 1:
                 raise RuntimeError("resource_control_reservation_not_startable")
@@ -528,7 +537,7 @@ class DurableResourceControlStore:
                     if row["status"] == "RESERVED" and datetime.fromisoformat(row["expires_at"]) <= now:
                         self._release_locked(conn, row, "EXPIRED")
                         counts["expired_reservations"] += 1
-                    elif row["status"] == "EXECUTION_STARTED":
+                    elif row["status"] == "EXECUTION_STARTED" and datetime.fromisoformat(row["expires_at"]) <= now:
                         self.db._execute(
                             conn, "UPDATE resource_control_reservations SET status='RECONCILIATION_REQUIRED' WHERE principal_id=? AND reservation_id=?",
                             (principal_id, row["reservation_id"]),
