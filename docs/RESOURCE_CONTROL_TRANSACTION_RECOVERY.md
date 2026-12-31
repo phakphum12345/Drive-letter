@@ -33,7 +33,7 @@ Other transitions:
 
 - `RESERVED -> RELEASED`: safe only before provider invocation.
 - Expired `RESERVED -> EXPIRED`: safe because execution never began.
-- `EXECUTION_STARTED -> RECONCILIATION_REQUIRED`: provider outcome is unknown. Keep reserved capacity and prohibit replay.
+- `EXECUTION_STARTED -> RECONCILIATION_REQUIRED`: after its durable execution lease expires, the provider outcome is unknown. Until expiry, keep the active execution fenced; after expiry, keep reserved capacity and prohibit replay.
 - `MEASURED -> FINALIZED`: restart recovery retries the same atomic settlement. A failure rolls back counters, ledger, evidence and terminal status together.
 - `RECONCILIATION_REQUIRED` is intentionally not auto-released or replayed. A separate owner-authorized reconciliation operation with authoritative provider evidence is required before releasing or settling it.
 
@@ -51,7 +51,7 @@ Other transitions:
 On store initialization:
 
 - Expired RESERVED rows release their quota/budget/concurrency reservations.
-- EXECUTION_STARTED rows become RECONCILIATION_REQUIRED and retain reserved capacity.
+- Unexpired EXECUTION_STARTED rows remain fenced and retain reserved capacity; once their execution lease expires they become RECONCILIATION_REQUIRED and retain that capacity.
 - MEASURED rows are finalized transactionally and idempotently.
 - FINALIZED rows are read-only on replay; the original ledger/evidence records are returned.
 - RECONCILIATION_REQUIRED rows remain held until an explicit reconciliation contract is implemented. No automatic retry of provider work is allowed.
