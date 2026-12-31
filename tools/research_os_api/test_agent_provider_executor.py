@@ -163,7 +163,7 @@ class GovernedAgentProviderExecutorTests(unittest.TestCase):
                 trusted_principal_id="owner-1",
             )
             self.assertEqual("failed", task["status"])
-            self.assertEqual("durable_resource_control_store_required", task["error"])
+            self.assertEqual("execution_denied", task["error"])
             self.assertEqual(0, observed["calls"])
             self.assertEqual((), plane.ledger())
 
