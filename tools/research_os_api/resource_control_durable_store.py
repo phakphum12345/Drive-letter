@@ -124,10 +124,10 @@ class DurableResourceControlStore:
             "priority": entitlement.priority,
         })
         with self.db._transaction() as conn:
-            row = self.db._execute(
-                conn, "SELECT budget_currency,budget_committed,budget_reserved FROM resource_control_principals WHERE principal_id=?",
-                (principal_id,),
-            ).fetchone()
+            lock_sql = "SELECT * FROM resource_control_principals WHERE principal_id=?"
+            if self.db.backend == "postgres":
+                lock_sql += " FOR UPDATE"
+            row = self.db._execute(conn, lock_sql, (principal_id,)).fetchone()
             if row and str(row["budget_currency"]) != budget.currency:
                 if Decimal(str(row["budget_committed"])) or Decimal(str(row["budget_reserved"])):
                     raise ValueError("cannot_change_budget_currency_with_accounting")
@@ -291,7 +291,7 @@ class DurableResourceControlStore:
             self._locked_principal(conn, principal_id)
             row = self.db._execute(
                 conn, """SELECT usage_reserved,estimated_cost,currency,status
-                         FROM resource_control_reservations WHERE principal_id=? AND reservation_id=?""",
+                         FROM resource_control_reservations WHERE principal_id=? AND reservation_id=?""" + (" FOR UPDATE" if self.db.backend == "postgres" else ""),
                 (principal_id, reservation_id),
             ).fetchone()
             if row is None or row["status"] != "EXECUTION_STARTED":
@@ -317,7 +317,7 @@ class DurableResourceControlStore:
             self._locked_principal(conn, principal_id)
             row = self.db._execute(
                 conn, """SELECT * FROM resource_control_reservations
-                         WHERE principal_id=? AND reservation_id=?""",
+                         WHERE principal_id=? AND reservation_id=?""" + (" FOR UPDATE" if self.db.backend == "postgres" else ""),
                 (principal_id, reservation_id),
             ).fetchone()
             if row is None:
@@ -476,8 +476,9 @@ class DurableResourceControlStore:
 
     def release_before_execution(self, principal_id: str, reservation_id: str) -> None:
         with self.db._transaction() as conn:
+            self._locked_principal(conn, principal_id)
             row = self.db._execute(
-                conn, "SELECT * FROM resource_control_reservations WHERE principal_id=? AND reservation_id=?",
+                conn, "SELECT * FROM resource_control_reservations WHERE principal_id=? AND reservation_id=?" + (" FOR UPDATE" if self.db.backend == "postgres" else ""),
                 (principal_id, reservation_id),
             ).fetchone()
             if row is None:
@@ -492,6 +493,7 @@ class DurableResourceControlStore:
 
     def mark_reconciliation_required(self, principal_id: str, reservation_id: str) -> None:
         with self.db._transaction() as conn:
+            self._locked_principal(conn, principal_id)
             self.db._execute(
                 conn, """UPDATE resource_control_reservations SET status='RECONCILIATION_REQUIRED'
                          WHERE principal_id=? AND reservation_id=? AND status='EXECUTION_STARTED'""",
@@ -501,23 +503,38 @@ class DurableResourceControlStore:
     def recover(self) -> dict[str, int]:
         counts = {"expired_reservations": 0, "reconciliation_required": 0, "finalized_measurements": 0}
         with self.db._transaction() as conn:
-            rows = self.db._execute(
-                conn, "SELECT * FROM resource_control_reservations WHERE status IN ('RESERVED','EXECUTION_STARTED','MEASURED') ORDER BY created_at",
+            # Every writer takes the principal row lock before touching a
+            # reservation. Recovery follows the same lock order so concurrent
+            # service starts cannot finalize one MEASURED row twice or deadlock
+            # against a provider measurement transition.
+            owners = self.db._execute(
+                conn, """SELECT DISTINCT principal_id FROM resource_control_reservations
+                         WHERE status IN ('RESERVED','EXECUTION_STARTED','MEASURED')
+                         ORDER BY principal_id""",
             ).fetchall()
             now = datetime.now(timezone.utc)
-            for row in rows:
-                if row["status"] == "RESERVED" and datetime.fromisoformat(row["expires_at"]) <= now:
-                    self._release_locked(conn, row, "EXPIRED")
-                    counts["expired_reservations"] += 1
-                elif row["status"] == "EXECUTION_STARTED":
-                    self.db._execute(
-                        conn, "UPDATE resource_control_reservations SET status='RECONCILIATION_REQUIRED' WHERE principal_id=? AND reservation_id=?",
-                        (row["principal_id"], row["reservation_id"]),
-                    )
-                    counts["reconciliation_required"] += 1
-                elif row["status"] == "MEASURED":
-                    self._finalize_locked(conn, row)
-                    counts["finalized_measurements"] += 1
+            for owner_row in owners:
+                principal_id = str(owner_row["principal_id"])
+                self._locked_principal(conn, principal_id)
+                query = """SELECT * FROM resource_control_reservations
+                           WHERE principal_id=? AND status IN ('RESERVED','EXECUTION_STARTED','MEASURED')
+                           ORDER BY created_at"""
+                if self.db.backend == "postgres":
+                    query += " FOR UPDATE"
+                rows = self.db._execute(conn, query, (principal_id,)).fetchall()
+                for row in rows:
+                    if row["status"] == "RESERVED" and datetime.fromisoformat(row["expires_at"]) <= now:
+                        self._release_locked(conn, row, "EXPIRED")
+                        counts["expired_reservations"] += 1
+                    elif row["status"] == "EXECUTION_STARTED":
+                        self.db._execute(
+                            conn, "UPDATE resource_control_reservations SET status='RECONCILIATION_REQUIRED' WHERE principal_id=? AND reservation_id=?",
+                            (principal_id, row["reservation_id"]),
+                        )
+                        counts["reconciliation_required"] += 1
+                    elif row["status"] == "MEASURED":
+                        self._finalize_locked(conn, row)
+                        counts["finalized_measurements"] += 1
         return counts
 
     def ledger(self, principal_id: str | None = None) -> tuple[dict[str, Any], ...]:
