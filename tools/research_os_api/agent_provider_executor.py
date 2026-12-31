@@ -80,8 +80,12 @@ class GovernedAgentProviderExecutor:
         principal_id = str(trusted_principal_id or "").strip()
         if not principal_id:
             raise AgentExecutionDenied("trusted_execution_principal_required")
-        if getattr(self._adapter.control_plane, "durable_store", None) is None:
+        control_plane = self._adapter.control_plane
+        if getattr(control_plane, "durable_store", None) is None:
             raise AgentExecutionDenied("durable_resource_control_store_required")
+        policy = getattr(control_plane, "policy", None)
+        if policy is None or not policy.snapshot():
+            raise AgentExecutionDenied("resource_control_policy_not_configured")
 
         # Do not expose user-controlled task context to the policy/request
         # resolver. It receives only stable task identity and the trusted owner.
