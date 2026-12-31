@@ -1,6 +1,6 @@
 # Research OS External Agent Service API — contract v0.1
 
-**Status:** DRAFT CONTRACT — schema and authority design only; no endpoint implementation or live acceptance is implied.  
+**Status:** DRAFT CONTRACT — schema and authority design; local route implementation and tests exist, but live deployment, provider execution and acceptance are not implied.
 **Owner:** Research OS issue #165  
 **First consumer:** DCP issue #529  
 **Source baseline:** `55188923fbcfa85ca47ef731c388ad13f7ebe8bd`
@@ -9,7 +9,7 @@
 
 Expose the existing Research OS Agent Platform to explicitly registered service clients without creating a second Agent Runtime, model router, provider registry, queue, scheduler, memory store, credential store, quota engine, or permission engine.
 
-The draft OpenAPI contract lives in `tools/research_os_api/service_client/openapi.yaml`. It is deliberately separate from the currently published `tools/research_os_api/openapi.yaml` until the route implementation, middleware, schema parity and exact-head tests are accepted. The paths in the draft are not live endpoints.
+The draft OpenAPI contract lives in `tools/research_os_api/service_client/openapi.yaml`. It is deliberately separate from the currently published `tools/research_os_api/openapi.yaml` until the route implementation, middleware, schema parity and exact-head tests are accepted. `ServiceClientRouter` implements the local dispatch layer, and `AgentResearchOSHandler` dispatches `/service/v1/...` requests through it before interactive session checks; the draft paths are still not accepted production endpoints.
 
 ## Ownership
 
@@ -31,7 +31,7 @@ The draft OpenAPI contract lives in `tools/research_os_api/service_client/openap
 - `GET /service/v1/analysis/missions/{mission_id}` — status and result.
 - `GET /service/v1/analysis/missions/{mission_id}/timeline` — audit/provenance events.
 
-The contract initially authorizes AI analysis and planning, not repository mutation. A `202 Accepted` response means the mission was durably accepted only; it does not prove completion, correctness, CI success, security acceptance or permission to mutate GitHub.
+The contract initially authorizes AI analysis and planning, not repository mutation. A `202 Accepted` response means the mission was durably accepted only; it does not prove completion, correctness, CI success, security acceptance or permission to mutate GitHub. When the canonical orchestrator is configured, accepting a new mission creates one planned, organization-owned `AgentOrchestrator` run and records a `mission.orchestrator_run_linked` timeline event with an `orchestration:<run_id>` evidence reference. The mission and linked run remain in accepted/planned state; no provider call or completed result is manufactured. Idempotent replay returns the same mission and does not create a second run.
 
 ## Authentication and identity rules
 
@@ -66,8 +66,8 @@ No browser-held service key, arbitrary shell, filesystem write, source mutation,
 
 ## Implementation gates
 
-1. Add service-client middleware using existing Management/APIKeyManager and ResourceControlPlane; keep user-session endpoints unchanged.
-2. Add authenticated service route tests for missing/wrong/expired/revoked key, wrong scope, forged owner/tenant/model/provider, cross-client mission access, replay, idempotency conflict, stale source SHA, oversized payload, cyclic DAG and prompt injection.
+1. Service-client dispatch uses existing Management/APIKeyManager and `AgentOrchestrator`; keep user-session endpoints unchanged. ResourceControlPlane admission and multi-replica durability remain open gates.
+2. Add authenticated service route tests for missing/wrong/expired/revoked key, wrong scope, forged owner/tenant/model/provider, cross-client mission access, replay, idempotency conflict, stale source SHA, oversized payload, cyclic DAG and prompt injection. Local route and live-handler tests cover the implemented subset; exact-head CI and remaining cases remain open.
 3. Reuse the durable Orchestrator claim/fencing, WP-03 dispatch-intent/idempotency/callback reconciliation (#140) and WP-04 grants (#141) for any operation that creates external side effects.
 4. Do not report real inference until #166 wires AgentTaskQueue to ResourceControlPlane and #147 supplies live provider qualification. Mock tests must remain explicitly marked as mocks.
 5. Publish the accepted OpenAPI into the canonical API OpenAPI only after implemented routes and response tests are in exact parity.

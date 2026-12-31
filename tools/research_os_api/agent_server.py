@@ -8,9 +8,11 @@ import hashlib
 import hmac
 import json
 import os
+import threading
 import time
 from http import HTTPStatus
 from http.server import ThreadingHTTPServer
+from pathlib import Path
 from urllib.parse import parse_qs, urlsplit
 
 from agent_orchestrator import AgentOrchestrator, ORCHESTRATOR as _LEGACY_ORCHESTRATOR
@@ -69,6 +71,39 @@ def _configured_orchestrator() -> AgentOrchestrator:
 
 
 ORCHESTRATOR = _configured_orchestrator()
+_SERVICE_CLIENT_ROUTER = None
+_SERVICE_CLIENT_ROUTER_LOCK = threading.Lock()
+
+
+def _configured_service_client_router():
+    """Build the live service-client router over canonical stores and orchestrator."""
+    global _SERVICE_CLIENT_ROUTER
+    if _SERVICE_CLIENT_ROUTER is not None:
+        return _SERVICE_CLIENT_ROUTER
+    with _SERVICE_CLIENT_ROUTER_LOCK:
+        if _SERVICE_CLIENT_ROUTER is not None:
+            return _SERVICE_CLIENT_ROUTER
+        from tools.research_os_api.api_platform.management_service import ManagementService
+        from tools.research_os_api.service_client.routes import JsonMissionStore, ServiceClientRouter
+
+        management = ManagementService.from_env()
+        configured_root = os.getenv("RESEARCH_OS_SERVICE_CLIENT_DATA_DIR", "").strip()
+        if configured_root:
+            root = Path(configured_root)
+        else:
+            data_dir = os.getenv("RESEARCH_OS_DATA_DIR", "").strip()
+            root = Path(data_dir) / "service_client" if data_dir else Path("research/data/service_client")
+        router = ServiceClientRouter(
+            key_manager=management.key_manager,
+            management_service=management,
+            mission_store=JsonMissionStore(root / "missions.json"),
+            registry=REGISTRY,
+            orchestrator=ORCHESTRATOR,
+            policy_version=os.getenv("RESEARCH_OS_SERVICE_CLIENT_POLICY_VERSION", "service-analysis-v1"),
+            provider_state=os.getenv("RESEARCH_OS_SERVICE_CLIENT_PROVIDER_STATE", "unknown"),
+        )
+        _SERVICE_CLIENT_ROUTER = router
+        return router
 
 
 def _execution_readiness(orchestrator: AgentOrchestrator | None = None) -> dict[str, object]:
@@ -158,7 +193,44 @@ class AgentResearchOSHandler(ResearchOSHandler):
     def _is_protected_path(self, path: str) -> bool:
         return any(path == prefix or path.startswith(prefix + "/") for prefix in self._protected_prefixes)
 
+    def _handle_service_client(self, method: str) -> bool:
+        path = urlsplit(self.path).path
+        if not (path == "/service/v1" or path.startswith("/service/v1/")):
+            return False
+        from tools.research_os_api.service_client.routes import CONTRACT_VERSION, ServiceError
+
+        headers = dict(self.headers.items())
+        raw_correlation = self.headers.get("X-Correlation-ID", "").strip()
+        correlation = (
+            raw_correlation
+            if 8 <= len(raw_correlation) <= 128
+            else "service-" + os.urandom(8).hex()
+        )
+        body = None
+        if method == "POST" and self.headers.get("Content-Length", "0") not in ("", "0"):
+            try:
+                body = self._read_json()
+            except ValueError:
+                error = ServiceError(
+                    400, "invalid_request", "Request body must be a valid JSON object"
+                ).payload(correlation)
+                self._send(HTTPStatus.BAD_REQUEST, error)
+                return True
+        try:
+            router = _configured_service_client_router()
+        except Exception:
+            error = ServiceError(
+                503, "unavailable", "Service dependency is unavailable", retryable=True
+            ).payload(correlation)
+            self._send(HTTPStatus.SERVICE_UNAVAILABLE, {"contract_version": CONTRACT_VERSION, **error})
+            return True
+        status, payload = router.dispatch(method, self.path, headers, body)
+        self._send(status, payload)
+        return True
+
     def do_GET(self) -> None:  # noqa: N802
+        if self._handle_service_client("GET"):
+            return
         parsed = urlsplit(self.path)
         path = parsed.path
         query = parse_qs(parsed.query)
@@ -412,6 +484,8 @@ class AgentResearchOSHandler(ResearchOSHandler):
         self._send(response_status, {"callback": result})
 
     def do_POST(self) -> None:  # noqa: N802
+        if self._handle_service_client("POST"):
+            return
         path = urlsplit(self.path).path
         if path == "/v1/agents/orchestrations/callbacks":
             self._handle_executor_callback()
