@@ -21,11 +21,44 @@ _SECRET_MARKERS = ("key", "token", "secret", "password", "authorization", "crede
 
 
 _SAFE_CORRELATION_ID = re.compile(r"^[A-Za-z0-9._-]{1,64}$")
+_TRACEPARENT = re.compile(r"^00-([0-9a-f]{32})-([0-9a-f]{16})-([0-9a-f]{2})$")
 
 
 def correlation_id(value: str | None = None) -> str:
     candidate = (value or "").strip()
     return candidate if _SAFE_CORRELATION_ID.fullmatch(candidate) else uuid.uuid4().hex
+
+
+def parse_traceparent(value: str | None) -> dict[str, str] | None:
+    """Parse a W3C traceparent header and reject invalid or all-zero identifiers."""
+    candidate = str(value or "").strip().lower()
+    match = _TRACEPARENT.fullmatch(candidate)
+    if not match:
+        return None
+    trace_id, span_id, flags = match.groups()
+    if trace_id == "0" * 32 or span_id == "0" * 16:
+        return None
+    return {
+        "traceparent": candidate,
+        "trace_id": trace_id,
+        "span_id": span_id,
+        "trace_flags": flags,
+    }
+
+
+def trace_context(value: str | None = None) -> dict[str, str]:
+    """Keep a valid inbound W3C trace context or create a sampled local one."""
+    parsed = parse_traceparent(value)
+    if parsed is not None:
+        return parsed
+    trace_id = uuid.uuid4().hex
+    span_id = uuid.uuid4().hex[:16]
+    return {
+        "traceparent": f"00-{trace_id}-{span_id}-01",
+        "trace_id": trace_id,
+        "span_id": span_id,
+        "trace_flags": "01",
+    }
 
 
 def normalize_route(path: str) -> str:
@@ -168,17 +201,21 @@ def structured_event(
     run_id: str | None = None,
     task_id: str | None = None,
     detail: dict[str, Any] | None = None,
+    traceparent: str | None = None,
 ) -> dict[str, Any]:
-    return redact(
-        {
-            "timestamp": time.time(),
-            "event_type": event_type,
-            "correlation_id": correlation_id(correlation),
-            "run_id": run_id,
-            "task_id": task_id,
-            "detail": detail or {},
-        }
-    )
+    event: dict[str, Any] = {
+        "timestamp": time.time(),
+        "event_type": event_type,
+        "correlation_id": correlation_id(correlation),
+        "run_id": run_id,
+        "task_id": task_id,
+        "detail": detail or {},
+    }
+    if traceparent:
+        parsed = parse_traceparent(traceparent)
+        if parsed is not None:
+            event.update(parsed)
+    return redact(event)
 
 
 def diagnostics_bundle(data_dir: str | os.PathLike[str] | None = None) -> dict[str, Any]:
@@ -210,6 +247,8 @@ def write_diagnostics_bundle(
 
 __all__ = [
     "correlation_id",
+    "parse_traceparent",
+    "trace_context",
     "normalize_route",
     "record_request",
     "request_metrics_snapshot",

@@ -53,8 +53,10 @@ class ResearchOSObservabilityHttpTests(unittest.TestCase):
                 os.environ[key] = value
         self.temp.cleanup()
 
-    def request(self, path: str, *, session: str | None = None, correlation: str | None = None):
+    def request(self, path: str, *, session: str | None = None, correlation: str | None = None, traceparent: str | None = None):
         headers = {"Accept": "application/json"}
+        if traceparent is not None:
+            headers["traceparent"] = traceparent
         if session:
             headers["X-Research-OS-Session"] = session
         if correlation is not None:
@@ -99,6 +101,17 @@ class ResearchOSObservabilityHttpTests(unittest.TestCase):
         self.assertIn("GET /v1/*", metrics["requests_by_route"])
         self.assertNotIn(member, json.dumps(payload))
         self.assertNotIn(owner, json.dumps(payload))
+
+
+    def test_traceparent_is_propagated_and_invalid_values_are_replaced(self) -> None:
+        inbound = "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-01"
+        status, health, headers = self.request("/health", traceparent=inbound)
+        self.assertEqual(status, 200, health)
+        self.assertEqual(headers.get("traceparent"), inbound)
+
+        status, health, headers = self.request("/health", traceparent="invalid-trace")
+        self.assertEqual(status, 200, health)
+        self.assertRegex(headers.get("traceparent", ""), r"^00-[0-9a-f]{32}-[0-9a-f]{16}-01$")
 
 
 if __name__ == "__main__":

@@ -10,6 +10,8 @@ from unittest.mock import patch
 from v2_observability import (
     correlation_id,
     diagnostics_bundle,
+    parse_traceparent,
+    trace_context,
     normalize_route,
     readiness_snapshot,
     record_request,
@@ -95,6 +97,19 @@ class V2ObservabilityTests(unittest.TestCase):
             self.assertEqual(written, target)
             self.assertTrue(target.exists())
             self.assertNotIn("must-not-leak", target.read_text(encoding="utf-8"))
+
+
+    def test_w3c_trace_context_is_validated_and_carried_into_events(self) -> None:
+        inbound = "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-01"
+        self.assertEqual(parse_traceparent(inbound)["trace_id"], "4bf92f3577b34da6a3ce929d0e0e4736")
+        self.assertIsNone(parse_traceparent("00-" + "0" * 32 + "-00f067aa0ba902b7-01"))
+        self.assertIsNone(parse_traceparent("not-a-traceparent"))
+        generated = trace_context("not-a-traceparent")
+        self.assertRegex(generated["traceparent"], r"^00-[0-9a-f]{32}-[0-9a-f]{16}-01$")
+        event = structured_event("orchestration.test", correlation="corr-1", traceparent=inbound)
+        self.assertEqual(event["trace_id"], "4bf92f3577b34da6a3ce929d0e0e4736")
+        self.assertEqual(event["span_id"], "00f067aa0ba902b7")
+        self.assertEqual(event["traceparent"], inbound)
 
 
 if __name__ == "__main__":

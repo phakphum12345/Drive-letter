@@ -49,7 +49,7 @@ from memory import build_context, search_memory
 from multi_login import MultiLoginError, begin_login
 from multi_login_runtime import MultiLoginRuntimeError, begin_runtime_login, complete_runtime_login
 from oauth_handoff import consume_handoff, create_handoff, handoff_root
-from v2_observability import correlation_id as safe_correlation_id, normalize_route, record_request, request_metrics_snapshot, structured_event
+from v2_observability import correlation_id as safe_correlation_id, normalize_route, record_request, request_metrics_snapshot, structured_event, trace_context
 from qr_pairing import QRPairingError, cancel_pairing, create_pairing, get_status, claim_pairing_approval, release_pairing_approval, complete_pairing
 _PROJECT_ROOT = Path(__file__).resolve().parents[2]
 # The API supports both repository-root module execution and direct execution
@@ -263,9 +263,17 @@ class ResearchOSHandler(BaseHTTPRequestHandler):
             self._correlation_id_value = safe_correlation_id(supplied)
         return self._correlation_id_value
 
+    def _trace_context(self) -> dict[str, str]:
+        if not hasattr(self, "_trace_context_value"):
+            headers = getattr(self, "headers", None)
+            supplied = headers.get("traceparent") if headers is not None else None
+            self._trace_context_value = trace_context(supplied)
+        return self._trace_context_value
+
     def send_response(self, code: int, message: str | None = None) -> None:
         super().send_response(code, message)
         self.send_header("X-Correlation-ID", self._correlation_id())
+        self.send_header("traceparent", self._trace_context()["traceparent"])
         origin = (self.headers.get("Origin") or "").strip() if getattr(self, "headers", None) else ""
         if origin and urlsplit(origin).hostname in ("127.0.0.1", "localhost", "::1"):
             self.send_header("Access-Control-Allow-Origin", origin)
@@ -304,6 +312,7 @@ class ResearchOSHandler(BaseHTTPRequestHandler):
                 "status": status,
                 "duration_ms": round(duration_ms, 3),
             },
+            traceparent=self._trace_context()["traceparent"],
         )
         event["request_id"] = correlation
         sys.stderr.write(json.dumps(event, ensure_ascii=False, separators=(",", ":")) + "\n")
@@ -316,6 +325,7 @@ class ResearchOSHandler(BaseHTTPRequestHandler):
             "http.server.message",
             correlation=correlation,
             detail={"message": "suppressed_unstructured_server_log"},
+            traceparent=self._trace_context()["traceparent"],
         )
         event["request_id"] = correlation
         sys.stderr.write(json.dumps(event, ensure_ascii=False, separators=(",", ":")) + "\n")
