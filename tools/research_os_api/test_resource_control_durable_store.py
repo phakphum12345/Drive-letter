@@ -192,6 +192,19 @@ class DurableResourceControlStoreTests(unittest.TestCase):
         with self.assertRaises(ResourceControlReplay):
             self._reserve(key="active-execution-lease")
 
+    def test_new_admission_quarantines_expired_unknown_execution_and_keeps_capacity_held(self) -> None:
+        reservation = self._reserve(key="expired-active-execution")
+        self.store.mark_execution_started("owner-a", reservation)
+        with self.cloud._transaction() as conn:
+            self.cloud._execute(
+                conn, "UPDATE resource_control_reservations SET expires_at=? WHERE principal_id=? AND reservation_id=?",
+                ("2000-01-01T00:00:00+00:00", "owner-a", reservation),
+            )
+        with self.assertRaises(PermissionError):
+            self._reserve(key="different-request-after-expiry", request_id="new-request")
+        self.assertEqual("RECONCILIATION_REQUIRED", self._reservation_status("owner-a", reservation))
+        self.assertEqual("1.00", self.store.snapshot("owner-a")["budget_reserved"])
+
     def test_restart_quarantines_unknown_provider_outcome_without_replay(self) -> None:
         reservation = self._reserve(key="restart-unknown")
         self.store.mark_execution_started("owner-a", reservation)
