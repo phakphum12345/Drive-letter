@@ -179,10 +179,11 @@ class DurableResourceControlStore:
         fingerprint = hashlib.sha256(_json(fingerprint_payload).encode()).hexdigest()
         reservation_id = "rcres_" + uuid.uuid4().hex
         expires_at = _stamp(now.replace(microsecond=0) + timedelta(seconds=ttl_seconds))
+        # Commit recovery independently of the new admission attempt. A later
+        # quota/budget denial must not roll back expired-reservation cleanup or
+        # a measured execution's pending settlement.
+        self.recover_principal(principal_id, now=now)
         with self.db._transaction() as conn:
-            principal = self._locked_principal(conn, principal_id)
-            self._expire_reserved_locked(conn, principal_id, now)
-            self._expire_started_locked(conn, principal_id, now)
             principal = self._locked_principal(conn, principal_id)
             existing = self.db._execute(
                 conn, "SELECT fingerprint,status FROM resource_control_reservations WHERE principal_id=? AND idempotency_key=?",
@@ -250,21 +251,6 @@ class DurableResourceControlStore:
                  _json(usage.__dict__), str(estimated_cost), currency, "RESERVED", _stamp(now), expires_at),
             )
         return {"principal_id": principal_id, "reservation_id": reservation_id, "status": "RESERVED"}
-
-    def _expire_reserved_locked(self, conn: Any, principal_id: str, now: datetime) -> None:
-        rows = self.db._execute(
-            conn, "SELECT * FROM resource_control_reservations WHERE principal_id=? AND status='RESERVED' AND expires_at<=?",
-            (principal_id, _stamp(now)),
-        ).fetchall()
-        for row in rows:
-            self._release_locked(conn, row, "EXPIRED")
-
-    def _expire_started_locked(self, conn: Any, principal_id: str, now: datetime) -> None:
-        self.db._execute(
-            conn, """UPDATE resource_control_reservations SET status='RECONCILIATION_REQUIRED'
-                     WHERE principal_id=? AND status='EXECUTION_STARTED' AND expires_at<=?""",
-            (principal_id, _stamp(now)),
-        )
 
     def _locked_principal(self, conn: Any, principal_id: str):
         sql = "SELECT * FROM resource_control_principals WHERE principal_id=?"
@@ -526,13 +512,48 @@ class DurableResourceControlStore:
                 (principal_id, reservation_id),
             )
 
+    def _recover_principal_locked(
+        self, conn: Any, principal_id: str, now: datetime,
+        counts: dict[str, int],
+    ) -> None:
+        # Lock order is always principal then reservation. This serializes
+        # multiple recovery workers with admission, measurement and settlement.
+        self._locked_principal(conn, principal_id)
+        query = """SELECT * FROM resource_control_reservations
+                   WHERE principal_id=? AND status IN ('RESERVED','EXECUTION_STARTED','MEASURED')
+                   ORDER BY created_at"""
+        if self.db.backend == "postgres":
+            query += " FOR UPDATE"
+        rows = self.db._execute(conn, query, (principal_id,)).fetchall()
+        for row in rows:
+            if row["status"] == "RESERVED" and datetime.fromisoformat(row["expires_at"]) <= now:
+                self._release_locked(conn, row, "EXPIRED")
+                counts["expired_reservations"] += 1
+            elif row["status"] == "EXECUTION_STARTED" and datetime.fromisoformat(row["expires_at"]) <= now:
+                self.db._execute(
+                    conn, "UPDATE resource_control_reservations SET status='RECONCILIATION_REQUIRED' WHERE principal_id=? AND reservation_id=?",
+                    (principal_id, row["reservation_id"]),
+                )
+                counts["reconciliation_required"] += 1
+            elif row["status"] == "MEASURED":
+                self._finalize_locked(conn, row)
+                counts["finalized_measurements"] += 1
+
+    def recover_principal(
+        self, principal_id: str, *, now: datetime | None = None,
+    ) -> dict[str, int]:
+        counts = {"expired_reservations": 0, "reconciliation_required": 0, "finalized_measurements": 0}
+        with self.db._transaction() as conn:
+            self._recover_principal_locked(
+                conn, principal_id, (now or datetime.now(timezone.utc)).astimezone(timezone.utc), counts,
+            )
+        return counts
+
     def recover(self) -> dict[str, int]:
         counts = {"expired_reservations": 0, "reconciliation_required": 0, "finalized_measurements": 0}
         with self.db._transaction() as conn:
-            # Every writer takes the principal row lock before touching a
-            # reservation. Recovery follows the same lock order so concurrent
-            # service starts cannot finalize one MEASURED row twice or deadlock
-            # against a provider measurement transition.
+            # Enumerate tenant IDs without locking, then lock each principal in
+            # stable order and re-read its current reservation states.
             owners = self.db._execute(
                 conn, """SELECT DISTINCT principal_id FROM resource_control_reservations
                          WHERE status IN ('RESERVED','EXECUTION_STARTED','MEASURED')
@@ -540,27 +561,7 @@ class DurableResourceControlStore:
             ).fetchall()
             now = datetime.now(timezone.utc)
             for owner_row in owners:
-                principal_id = str(owner_row["principal_id"])
-                self._locked_principal(conn, principal_id)
-                query = """SELECT * FROM resource_control_reservations
-                           WHERE principal_id=? AND status IN ('RESERVED','EXECUTION_STARTED','MEASURED')
-                           ORDER BY created_at"""
-                if self.db.backend == "postgres":
-                    query += " FOR UPDATE"
-                rows = self.db._execute(conn, query, (principal_id,)).fetchall()
-                for row in rows:
-                    if row["status"] == "RESERVED" and datetime.fromisoformat(row["expires_at"]) <= now:
-                        self._release_locked(conn, row, "EXPIRED")
-                        counts["expired_reservations"] += 1
-                    elif row["status"] == "EXECUTION_STARTED" and datetime.fromisoformat(row["expires_at"]) <= now:
-                        self.db._execute(
-                            conn, "UPDATE resource_control_reservations SET status='RECONCILIATION_REQUIRED' WHERE principal_id=? AND reservation_id=?",
-                            (principal_id, row["reservation_id"]),
-                        )
-                        counts["reconciliation_required"] += 1
-                    elif row["status"] == "MEASURED":
-                        self._finalize_locked(conn, row)
-                        counts["finalized_measurements"] += 1
+                self._recover_principal_locked(conn, str(owner_row["principal_id"]), now, counts)
         return counts
 
     def ledger(self, principal_id: str) -> tuple[dict[str, Any], ...]:
