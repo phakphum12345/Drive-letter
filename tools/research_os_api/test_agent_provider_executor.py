@@ -185,6 +185,31 @@ class GovernedAgentProviderExecutorTests(unittest.TestCase):
             self.assertEqual(0, observed["calls"])
             self.assertEqual((), plane.ledger())
 
+    def test_agent_provider_execution_fails_closed_when_policy_does_not_match(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            executor, plane, observed = _executor(store_path=Path(tmp) / "resource-control.sqlite3")
+            plane.policy.remove_rule("agent-run")
+            plane.add_policy_rule(
+                PolicyRule(
+                    "wrong-scope",
+                    PolicyEffect.ALLOW,
+                    required_scopes=frozenset({"memory:read"}),
+                )
+            )
+            runtime = AgentTaskQueue(
+                context_store=SharedContextStore(tmp),
+                executor=executor,
+            )
+            task = runtime.submit(
+                "non-matching policy is not authority",
+                requested_agent="research",
+                trusted_principal_id="owner-1",
+            )
+            self.assertEqual("failed", task["status"])
+            self.assertEqual("execution_denied", task["error"])
+            self.assertEqual(0, observed["calls"])
+            self.assertEqual((), plane.ledger())
+
     def test_user_supplied_context_cannot_forge_trusted_principal(self):
         with tempfile.TemporaryDirectory() as tmp:
             executor, plane, observed = _executor(store_path=Path(tmp) / "resource-control.sqlite3")
