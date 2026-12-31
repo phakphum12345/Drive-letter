@@ -169,10 +169,10 @@ class DurableResourceControlStoreTests(unittest.TestCase):
 
     def test_concurrent_recovery_finalizes_one_measured_record_once(self) -> None:
         reservation = self._reserve(key="concurrent-recovery")
-        self._measure("owner-a", reservation)
         second_cloud = CloudLocalStore(sqlite_path=self.db_path)
         second_store = DurableResourceControlStore(second_cloud)
         self.addCleanup(second_cloud.close)
+        self._measure("owner-a", reservation)
 
         with ThreadPoolExecutor(max_workers=2) as pool:
             outcomes = list(pool.map(lambda store: store.recover(), (self.store, second_store)))
@@ -318,10 +318,10 @@ class DurableResourceControlPostgresTests(unittest.TestCase):
         from concurrent.futures import ThreadPoolExecutor
 
         reservation = self._reserve("parallel-recovery", "parallel-recovery-request")
-        self._measure(reservation)
         second_cloud = CloudLocalStore(database_url=self.database_url)
         second_store = DurableResourceControlStore(second_cloud)
         self.addCleanup(second_cloud.close)
+        self._measure(reservation)
 
         with ThreadPoolExecutor(max_workers=2) as pool:
             outcomes = list(pool.map(lambda store: store.recover(), (self.store, second_store)))
