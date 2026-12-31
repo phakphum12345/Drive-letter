@@ -13,7 +13,21 @@ class FakeTransport:
     def post_json(self, url, *, headers, payload, timeout):
         assert headers["Authorization"] == "Bearer ci-provider-key"
         assert payload["model"] == "mock-model"
-        return {"choices": [{"message": {"content": "provider-ok"}}]}
+        return {
+            "model": "mock-model",
+            "choices": [
+                {
+                    "message": {
+                        "content": "provider-ok",
+                    },
+                },
+            ],
+            "usage": {
+                "prompt_tokens": 10,
+                "completion_tokens": 5,
+                "total_tokens": 15,
+            },
+        }
 
 
 class ProviderSettingsTests(unittest.TestCase):
@@ -29,6 +43,8 @@ class ProviderSettingsTests(unittest.TestCase):
             self.assertIsNotNone(provider)
             result = provider.complete(prompt="hello", context=())
             self.assertEqual(result.text, "provider-ok")
+            self.assertNotIn("ci-provider-key", str(result))
+            self.assertNotIn("ci-provider-key", str(result.raw))
 
 
 if __name__ == "__main__":
