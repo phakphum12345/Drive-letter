@@ -38,6 +38,9 @@ The contract initially authorizes AI analysis and planning, not repository mutat
 - Use the existing API Management `Application(service_account=true)`, project/plan/entitlement/scope metadata and the existing APIKeyManager.
 - A raw Research OS key is provisioned once and remains in DCP server-side configuration/secret storage. It is never placed in the browser, Work Playlist state, GitHub Issue text, logs or model context.
 - Authenticate with a dedicated bearer credential. Research OS resolves application, principal, organization, entitlement, scopes and effective policy on the server.
+- Every credential is bound to the Research OS API Management issuer, the `research-os-external-agent-service` audience, the Application client ID, the server-side tenant/owner mapping, and the active analysis policy version. The request body cannot supply or override any of these bindings.
+- Only a short-lived credential is accepted for the service audience. Expired, rotated, revoked, wrong-issuer and wrong-audience credentials are rejected before admission. Rotation and revocation keep the same Application identity.
+- The raw key is returned once at provisioning and remains server-side. It never appears in API responses, mission payloads, audit metadata, logs, browser storage or model context.
 - Never accept caller-provided `owner_id`, `tenant_id`, role, model, provider, budget, permission or policy-decision as authority.
 - Interactive Google-session auth and the existing `/v1/agents` Owner controls remain distinct and unchanged. No broadening of Owner routes to service clients.
 - Credential expiry, rotation and revocation must deny new requests. Any already-dispatched work is fenced/reconciled according to the durable orchestration/grant lifecycle.
@@ -50,6 +53,8 @@ The contract initially authorizes AI analysis and planning, not repository mutat
 - `agent:run:read` — list/get/timeline only within the authenticated service client scope.
 
 These scopes must be bound to the existing Management API application and effective entitlement. Management metadata alone is not runtime authorization; every request passes through the ResourceControlPlane/admission path. No future write-capable scope is implied.
+
+The OpenAPI contract records the required scope on each operation with `x-required-scope`: catalog and readiness use `agent:catalog:read`; mission submission uses `agent:analysis:create`; mission list, status and timeline use `agent:run:read`. A scope mismatch is rejected with HTTP 403 before any mission is admitted. The contract contains only these three read/analysis scopes.
 
 ## Request invariants
 

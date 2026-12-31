@@ -14,6 +14,16 @@ info:
   x-implementation-status: DRAFT_CONTRACT_ONLY
   x-owner-issue: https://github.com/phakphum12345/Drive-letter/issues/165
   x-consumer-issue: https://github.com/phakphum12345/development_control_platform/issues/529
+  x-token-binding:
+    issuer: Research OS API Management service-account authority
+    audience: research-os-external-agent-service
+    client-id: server-resolved from the authenticated Application; never from request body
+    tenant-mapping: server-resolved owner/tenant/project from the authenticated Application
+    policy-version: server-resolved active analysis policy recorded with each request
+    expiry: short-lived audience-bound credential; expired keys are rejected
+    rotation: rotation replaces the active credential without changing the Application
+    revocation: revoked keys are rejected and cannot start new missions
+    secret-handling: raw key returned once at provisioning and never persisted in contract payloads
   x-authority-boundary:
     provider-and-agent-runtime: Research OS
     repository-and-github-state: Consumer
@@ -31,6 +41,7 @@ paths:
     get:
       tags: [Agent Catalog]
       operationId: listServiceAgents
+      x-required-scope: agent:catalog:read
       summary: List agents visible to the authenticated service client
       description: |
         Returns only registry metadata allowed by the authenticated client's
@@ -57,6 +68,7 @@ paths:
     get:
       tags: [Agent Catalog]
       operationId: getServiceAgentReadiness
+      x-required-scope: agent:catalog:read
       summary: Get bounded Agent and provider-execution readiness
       description: |
         Separates configured, connected, and qualified states. A provider
@@ -83,6 +95,7 @@ paths:
     post:
       tags: [Analysis Missions]
       operationId: createAnalysisMission
+      x-required-scope: agent:analysis:create
       summary: Submit an idempotent, source-bound read-only analysis mission
       description: |
         The server derives consumer identity, owner/tenant mapping, scopes,
@@ -162,6 +175,7 @@ paths:
     get:
       tags: [Analysis Missions]
       operationId: listAnalysisMissions
+      x-required-scope: agent:run:read
       summary: List missions belonging to the authenticated service client
       security:
         - ResearchOSServiceBearer: []
@@ -205,6 +219,7 @@ paths:
     get:
       tags: [Analysis Missions]
       operationId: getAnalysisMission
+      x-required-scope: agent:run:read
       summary: Get a service-client-owned mission and its result envelope
       security:
         - ResearchOSServiceBearer: []
@@ -235,6 +250,7 @@ paths:
     get:
       tags: [Analysis Missions]
       operationId: getAnalysisMissionTimeline
+      x-required-scope: agent:run:read
       summary: Get provenance-linked lifecycle events for a mission
       security:
         - ResearchOSServiceBearer: []
@@ -278,6 +294,11 @@ components:
         Research OS API Management Application/service-account and APIKeyManager.
         The raw credential is displayed only at provisioning and must never be
         placed in browser storage, GitHub Issues, source code, logs, or model context.
+        The credential is bound to the Research OS issuer, the
+        research-os-external-agent-service audience, the Application client ID,
+        server-resolved tenant/owner mapping, and the active policy version.
+        Tokens with the wrong issuer or audience, expired/rotated/revoked keys,
+        or a missing operation scope are rejected before admission.
   parameters:
     IdempotencyKey:
       name: Idempotency-Key

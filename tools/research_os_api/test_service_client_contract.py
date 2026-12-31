@@ -145,6 +145,36 @@ class ExternalAgentServiceContractTests(unittest.TestCase):
         ):
             self.assertIn(marker, self.text)
 
+    def test_token_binding_declares_issuer_audience_and_lifecycle(self):
+        for marker in (
+            "x-token-binding:",
+            "research-os-external-agent-service",
+            "issuer:",
+            "audience:",
+            "client-id:",
+            "tenant-mapping:",
+            "policy-version:",
+            "expiry:",
+            "rotation:",
+            "revocation:",
+        ):
+            self.assertIn(marker, self.text)
+
+    def test_each_operation_declares_one_read_or_analysis_scope(self):
+        operations = re.findall(r"operationId: (\w+)\n(?:    .*\n)*?      x-required-scope: ([\w:]+)", self.text)
+        self.assertEqual(
+            dict(operations),
+            {
+                "listServiceAgents": "agent:catalog:read",
+                "getServiceAgentReadiness": "agent:catalog:read",
+                "createAnalysisMission": "agent:analysis:create",
+                "listAnalysisMissions": "agent:run:read",
+                "getAnalysisMission": "agent:run:read",
+                "getAnalysisMissionTimeline": "agent:run:read",
+            },
+        )
+        self.assertEqual(self.text.count("x-required-scope:"), 6)
+
     def test_scopes_are_separated_by_read_catalog_create_analysis_and_read_runs(self):
         doc = (SPEC.parents[3] / "docs" / "RESEARCH_OS_EXTERNAL_AGENT_SERVICE_API.md").read_text(
             encoding="utf-8"
