@@ -139,6 +139,22 @@ class GovernedAgentProviderExecutorTests(unittest.TestCase):
                 task["result"]["evidence_ref"],
                 task["result"]["evidence"]["evidence_hash"],
             )
+            expected_result_digest = hashlib.sha256(
+                "governed test inference".encode("utf-8")
+            ).hexdigest()
+            self.assertEqual(
+                expected_result_digest,
+                task["result"]["ledger_entry"]["result_digest"],
+            )
+            self.assertEqual(
+                expected_result_digest,
+                task["result"]["evidence"]["result_digest"],
+            )
+            tampered = dict(task["result"])
+            tampered["ledger_entry"] = dict(task["result"]["ledger_entry"])
+            tampered["ledger_entry"]["result_digest"] = "0" * 64
+            with self.assertRaisesRegex(ValueError, "invalid_ledger_entry"):
+                AgentTaskQueue._validate_governed_result(tampered)
             self.assertEqual(
                 len(plane.ledger()),
                 1,
