@@ -182,6 +182,16 @@ class DurableResourceControlStoreTests(unittest.TestCase):
         self.assertEqual(1, len(self.store.evidence("owner-a")))
         self.assertEqual("FINALIZED", self._reservation_status("owner-a", reservation))
 
+    def test_recovery_does_not_quarantine_an_unexpired_provider_execution(self) -> None:
+        reservation = self._reserve(key="active-execution-lease")
+        self.store.mark_execution_started("owner-a", reservation)
+        recovered = self.store.recover()
+        self.assertEqual(0, recovered["reconciliation_required"])
+        self.assertEqual("EXECUTION_STARTED", self._reservation_status("owner-a", reservation))
+        self.assertEqual("1.00", self.store.snapshot("owner-a")["budget_reserved"])
+        with self.assertRaises(ResourceControlReplay):
+            self._reserve(key="active-execution-lease")
+
     def test_restart_quarantines_unknown_provider_outcome_without_replay(self) -> None:
         reservation = self._reserve(key="restart-unknown")
         self.store.mark_execution_started("owner-a", reservation)
