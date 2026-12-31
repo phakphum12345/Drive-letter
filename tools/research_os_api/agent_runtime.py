@@ -596,12 +596,13 @@ class AgentTaskQueue:
             ledger_recorded_at = ledger_recorded_at.isoformat()
 
         ledger_result_digest = ledger_entry.get("result_digest")
-        ledger_has_result_digest = "result_digest" in ledger_entry
+        ledger_digest_field_present = "result_digest" in ledger_entry
+        ledger_has_result_digest = ledger_result_digest is not None
         ledger_fields = {
             "sequence", "request_id", "principal_id", "admission_id",
             "provider", "model", "usage", "cost", "currency", "status",
             "recorded_at", "previous_hash", "entry_hash",
-        } | ({"result_digest"} if ledger_has_result_digest else set())
+        } | ({"result_digest"} if ledger_digest_field_present else set())
         if (
             set(ledger_entry) != ledger_fields
             or (
