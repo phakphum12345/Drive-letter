@@ -228,6 +228,10 @@ API request
  -> release on failure
 ```
 
+### Reviewed version publication and rollback
+
+Publishing an API version requires an explicit owner review payload with an `APPROVED` decision and non-empty notes or evidence. The reviewer identity is derived from the authenticated owner session, never from the request body. Review, publication, rollback and retirement append immutable records to the version lineage in the existing management store, and each change and its audit event commit in one atomic write. A rollback swaps the currently released version with a version that has prior release history for the same API; cross-API rollback, republishing a released version and retiring a non-released version fail closed. Lineage is readable owner-only through `/platform/v1/versions/{version_id}/publications` and `/platform/v1/apis/{api_id}/lineage`.
+
 ## 9. Non-goals for this contract slice
 
 - No replacement of `ResourceControlPlane`.

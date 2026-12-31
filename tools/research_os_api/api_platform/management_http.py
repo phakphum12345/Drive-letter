@@ -24,6 +24,7 @@ RESOURCE_BY_SEGMENT = {
     "routes": "routes", "webhooks": "webhooks",
 }
 STATUS = {"GET": 200, "POST": 201, "PATCH": 200}
+VERSION_PUBLICATION_ACTIONS = {"publish", "release", "rollback", "retire"}
 
 
 class ManagementHTTP:
@@ -151,6 +152,20 @@ class ManagementHTTP:
             "source": "management-audit",
             "scope": "authenticated-owner-actor",
         }
+    def _version_publication_action(
+        self, version_id: str, api_id: str | None, action: str, body: dict[str, Any], actor: str
+    ) -> tuple[int, dict[str, Any]]:
+        review = body.get("review") if isinstance(body, dict) else None
+        try:
+            if action in {"publish", "release"}:
+                result = self.service.publish_version(version_id, review, actor=actor)
+            elif action == "rollback":
+                result = self.service.rollback_version(version_id, review, actor=actor, api_id=api_id)
+            else:
+                result = self.service.retire_version(version_id, review, actor=actor, api_id=api_id)
+        except ValueError as exc:
+            return 409, {"error": "version_publication_rejected", "detail": str(exc)}
+        return 200, result
 
     def dispatch(self, method: str, path: str, headers: Any, body: dict[str, Any] | None = None) -> tuple[int, dict[str, Any]]:
         principal = self.authenticate(headers)
@@ -166,6 +181,31 @@ class ManagementHTTP:
             return 200, {"service": "research-os-api-management", "namespace": "/platform/v1", "status": "ready"}
         if parts[0] == "sdk-metadata" and method == "GET":
             return 200, build_sdk_metadata()
+
+        # Reviewed API version publication, rollback, retirement and immutable lineage.
+        if parts[0] == "versions" and len(parts) == 3 and parts[2] in VERSION_PUBLICATION_ACTIONS:
+            if method != "POST":
+                return 405, {"error": "method_not_allowed"}
+            return self._version_publication_action(parts[1], None, parts[2], body, actor)
+        if (parts[0] == "apis" and len(parts) == 5 and parts[2] == "versions"
+                and parts[4] in VERSION_PUBLICATION_ACTIONS):
+            if method != "POST":
+                return 405, {"error": "method_not_allowed"}
+            return self._version_publication_action(parts[3], parts[1], parts[4], body, actor)
+        if parts[0] == "versions" and len(parts) == 3 and parts[2] == "publications" and method == "GET":
+            try:
+                self.service.get("versions", parts[1])
+            except KeyError:
+                return 404, {"error": "not_found"}
+            items = self.service.version_lineage(version_id=parts[1])
+            return 200, {"items": items, "count": len(items)}
+        if parts[0] == "apis" and len(parts) == 3 and parts[2] == "lineage" and method == "GET":
+            try:
+                self.service.get("apis", parts[1])
+            except KeyError:
+                return 404, {"error": "not_found"}
+            items = self.service.version_lineage(api_id=parts[1])
+            return 200, {"items": items, "count": len(items)}
 
         # Nested collections.
         if parts[0] == "developer-portal":

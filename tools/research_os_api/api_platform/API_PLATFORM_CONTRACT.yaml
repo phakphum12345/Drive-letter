@@ -51,7 +51,9 @@ resources:
     operations: [create, list, get, update, publish, disable]
   api_versions:
     collection: /platform/v1/apis/{api_id}/versions
-    operations: [create, list, get, update, release, retire]
+    operations: [create, list, get, update, publish, release, rollback, retire, publications]
+    publication_review: required
+    lineage: append_only
   endpoints:
     collection: /platform/v1/versions/{version_id}/endpoints
     operations: [create, list, get, update, disable]

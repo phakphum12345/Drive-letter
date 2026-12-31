@@ -22,7 +22,7 @@ from tools.research_os_api.api_keys import APIKeyManager
 from tools.research_os_api.api_management_models import (
     API, APIEndpoint, APIKey, APIVersion, APIProduct, Application,
     DeveloperPortalMetadata, Entitlement, GatewayRoute, Lifecycle, Organization,
-    Plan, Project, Scope, Webhook,
+    Plan, Project, Scope, VersionPublication, Webhook,
 )
 from tools.research_os_api.api_platform.api_management_registry import ManagementRegistry
 
@@ -280,6 +280,43 @@ class JsonManagementStore:
     def audit(self) -> list[dict[str, Any]]:
         with self._lock:
             return list(self._read().get("audit", []))
+
+    def commit_version_publication(
+        self,
+        versions: dict[str, dict[str, Any]],
+        publication: dict[str, Any],
+        *,
+        actor: str,
+        action: str,
+        identifier: str,
+        outcome: str = "success",
+    ) -> None:
+        """Persist version state, an immutable publication record and audit atomically."""
+        with self._lock:
+            state = self._read()
+            stored_versions = state.setdefault("resources", {}).setdefault("versions", {})
+            for version_id, payload in versions.items():
+                stored_versions[version_id] = _jsonable(payload)
+            state.setdefault("publications", []).append(_jsonable(publication))
+            state.setdefault("audit", []).append({
+                "actor": actor,
+                "resource": "versions",
+                "identifier": identifier,
+                "action": action,
+                "outcome": outcome,
+                "timestamp": datetime.now(timezone.utc).isoformat().replace("+00:00", "Z"),
+                "publication_id": publication.get("publication_id"),
+                "reviewer": publication.get("reviewer"),
+                "decision": publication.get("decision"),
+                "notes": publication.get("notes"),
+                "evidence": list(publication.get("evidence") or []),
+            })
+            self._write(state)
+
+    def publications(self) -> list[dict[str, Any]]:
+        """Return the append-only publication lineage in commit order."""
+        with self._lock:
+            return [dict(item) for item in self._read().get("publications", [])]
 
 
 class ManagementService:
@@ -639,6 +676,8 @@ class ManagementService:
         return self._persist(resource, candidate, actor=actor, action="update")
 
     def lifecycle(self, resource: str, identifier: str, action: str, *, actor: str = "system") -> dict[str, Any]:
+        if resource == "versions" and action in {"publish", "release", "rollback", "retire"}:
+            raise ValueError("version publication requires explicit reviewed action")
         current = _decode(resource, self.get(resource, identifier))
         if resource not in {"apis", "plans", "products", "routes", "webhooks", "versions"}:
             raise ValueError("lifecycle action is not supported for this resource")
@@ -652,6 +691,168 @@ class ManagementService:
             candidate = replace(current, lifecycle=lifecycle)
         self._replace_and_validate(resource, identifier, candidate)
         return self._persist(resource, candidate, actor=actor, action=action)
+
+    @staticmethod
+    def _validate_publication_review(review: Any, actor: str) -> dict[str, Any]:
+        reviewer = str(actor or "").strip()
+        if not reviewer:
+            raise ValueError("version publication requires an authenticated reviewer")
+        if not isinstance(review, dict):
+            raise ValueError("version publication requires an explicit owner review")
+        if "reviewer" in review:
+            raise ValueError("reviewer is derived from the authenticated principal")
+        decision = str(review.get("decision") or "").strip().upper()
+        if decision != "APPROVED":
+            raise ValueError("version publication review decision must be APPROVED")
+        raw_notes = review.get("notes")
+        if raw_notes is not None and not isinstance(raw_notes, str):
+            raise ValueError("review notes must be text")
+        notes = str(raw_notes or "").strip()
+        raw_evidence = review.get("evidence")
+        if raw_evidence is None:
+            evidence: tuple[str, ...] = ()
+        elif isinstance(raw_evidence, str):
+            evidence = (raw_evidence.strip(),) if raw_evidence.strip() else ()
+        elif isinstance(raw_evidence, (list, tuple)) and all(
+            isinstance(item, str) and item.strip() for item in raw_evidence
+        ):
+            evidence = tuple(item.strip() for item in raw_evidence)
+        else:
+            raise ValueError("review evidence must be text or a list of text items")
+        if not notes and not evidence:
+            raise ValueError("version publication review requires notes or evidence")
+        return {"reviewer": reviewer, "decision": decision, "notes": notes, "evidence": evidence}
+
+    def _version_for_publication(self, version_id: str, api_id: str | None = None) -> APIVersion:
+        payload = self.store.get("versions", version_id)
+        if payload is None:
+            raise ValueError(f"unknown version: {version_id}")
+        version = _decode("versions", payload)
+        if api_id is not None and version.api_id != api_id:
+            raise ValueError("version does not belong to the requested api")
+        return version
+
+    def _released_versions(self, api_id: str) -> list[APIVersion]:
+        return [
+            version for version in self.registry.versions.values()
+            if version.api_id == api_id and version.released
+        ]
+
+    @staticmethod
+    def _publication_record(
+        *, version: APIVersion, action: str, review: dict[str, Any], previous_version_id: str | None
+    ) -> dict[str, Any]:
+        return _jsonable(asdict(VersionPublication(
+            publication_id="pub-" + uuid.uuid4().hex,
+            api_id=version.api_id,
+            version_id=version.version_id,
+            action=action,
+            reviewer=review["reviewer"],
+            decision=review["decision"],
+            notes=review["notes"],
+            evidence=tuple(review["evidence"]),
+            previous_version_id=previous_version_id,
+            created_at=datetime.now(timezone.utc),
+        )))
+
+    def _commit_version_publication(
+        self,
+        updates: dict[str, APIVersion],
+        *,
+        publication: dict[str, Any],
+        actor: str,
+        action: str,
+        identifier: str,
+    ) -> dict[str, Any]:
+        payloads = {version_id: _jsonable(asdict(version)) for version_id, version in updates.items()}
+        try:
+            self.store.commit_version_publication(
+                payloads, publication, actor=actor, action=action, identifier=identifier
+            )
+        except Exception:
+            self._load()
+            raise
+        self._load()
+        return payloads[identifier]
+
+    def publish_version(self, version_id: str, review: Any, *, actor: str) -> dict[str, Any]:
+        review_record = self._validate_publication_review(review, actor)
+        current = self._version_for_publication(version_id)
+        if current.released:
+            raise ValueError("version is already released")
+        released_now = self._released_versions(current.api_id)
+        if len(released_now) > 1:
+            raise ValueError("api has inconsistent released versions")
+        updates = {current.version_id: replace(current, released=True)}
+        previous_id = released_now[0].version_id if released_now else None
+        if released_now:
+            updates[previous_id] = replace(released_now[0], released=False)
+        publication = self._publication_record(
+            version=current, action="publish", review=review_record, previous_version_id=previous_id
+        )
+        return self._commit_version_publication(
+            updates, publication=publication, actor=review_record["reviewer"],
+            action="publish", identifier=current.version_id,
+        )
+
+    def rollback_version(
+        self, version_id: str, review: Any, *, actor: str, api_id: str | None = None
+    ) -> dict[str, Any]:
+        review_record = self._validate_publication_review(review, actor)
+        target = self._version_for_publication(version_id, api_id)
+        if target.released:
+            raise ValueError("version is already released")
+        prior_releases = [
+            item for item in self.store.publications()
+            if item.get("version_id") == target.version_id
+            and item.get("api_id") == target.api_id
+            and item.get("action") in {"publish", "rollback"}
+            and item.get("decision") == "APPROVED"
+        ]
+        if not prior_releases:
+            raise ValueError("version has no prior release history for rollback")
+        released_now = self._released_versions(target.api_id)
+        if len(released_now) != 1:
+            raise ValueError("api must have exactly one released version to roll back")
+        current = released_now[0]
+        updates = {
+            current.version_id: replace(current, released=False),
+            target.version_id: replace(target, released=True),
+        }
+        publication = self._publication_record(
+            version=target, action="rollback", review=review_record,
+            previous_version_id=current.version_id,
+        )
+        return self._commit_version_publication(
+            updates, publication=publication, actor=review_record["reviewer"],
+            action="rollback", identifier=target.version_id,
+        )
+
+    def retire_version(
+        self, version_id: str, review: Any, *, actor: str, api_id: str | None = None
+    ) -> dict[str, Any]:
+        review_record = self._validate_publication_review(review, actor)
+        target = self._version_for_publication(version_id, api_id)
+        if not target.released:
+            raise ValueError("version is not released")
+        updates = {target.version_id: replace(target, released=False)}
+        publication = self._publication_record(
+            version=target, action="retire", review=review_record, previous_version_id=None
+        )
+        return self._commit_version_publication(
+            updates, publication=publication, actor=review_record["reviewer"],
+            action="retire", identifier=target.version_id,
+        )
+
+    def version_lineage(
+        self, *, version_id: str | None = None, api_id: str | None = None
+    ) -> list[dict[str, Any]]:
+        records = self.store.publications()
+        if version_id is not None:
+            records = [item for item in records if item.get("version_id") == version_id]
+        if api_id is not None:
+            records = [item for item in records if item.get("api_id") == api_id]
+        return records
 
     def _replace_and_validate(self, resource: str, identifier: str, candidate: Any) -> None:
         original = self.store.get(resource, identifier)

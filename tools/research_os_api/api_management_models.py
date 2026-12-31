@@ -57,6 +57,20 @@ class APIVersion:
 
 
 @dataclass(frozen=True)
+class VersionPublication:
+    publication_id: str
+    api_id: str
+    version_id: str
+    action: str
+    reviewer: str
+    decision: str
+    notes: str
+    evidence: Tuple[str, ...]
+    previous_version_id: Optional[str]
+    created_at: datetime
+
+
+@dataclass(frozen=True)
 class APIEndpoint:
     endpoint_id: str
     version_id: str

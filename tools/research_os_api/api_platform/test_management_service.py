@@ -180,6 +180,142 @@ class ManagementServiceTests(unittest.TestCase):
         self.assertEqual(audit[0]["action"], "create")
         self.assertEqual(audit[0]["actor"], "owner")
 
+    def _seed_versions(self):
+        self.service.create("organizations", {"organization_id": "org-1", "name": "Research"})
+        self.service.create("projects", {"project_id": "proj-1", "organization_id": "org-1", "name": "Platform"})
+        self.service.create("apis", {"api_id": "api-1", "project_id": "proj-1", "name": "Research API"})
+        self.service.create("apis", {"api_id": "api-2", "project_id": "proj-1", "name": "Other API"})
+        for version_id, api_id, version in (
+            ("ver-1", "api-1", "1.0"), ("ver-2", "api-1", "1.1"),
+            ("ver-3", "api-1", "1.2"), ("ver-other", "api-2", "1.0"),
+        ):
+            self.service.create("versions", {"version_id": version_id, "api_id": api_id, "version": version})
+
+    def test_version_publication_requires_explicit_review_and_records_lineage(self):
+        self._seed_versions()
+        published = self.service.publish_version(
+            "ver-1", {"decision": "APPROVED", "notes": "Reviewed endpoints", "evidence": ["review-1"]},
+            actor="owner-1",
+        )
+        self.assertTrue(published["released"])
+        lineage = self.service.version_lineage(version_id="ver-1")
+        self.assertEqual(1, len(lineage))
+        record = lineage[0]
+        self.assertEqual("publish", record["action"])
+        self.assertEqual("owner-1", record["reviewer"])
+        self.assertEqual("APPROVED", record["decision"])
+        self.assertEqual("Reviewed endpoints", record["notes"])
+        self.assertEqual(["review-1"], record["evidence"])
+        self.assertIsNone(record["previous_version_id"])
+        audit = self.service.store.audit()[-1]
+        self.assertEqual("publish", audit["action"])
+        self.assertEqual("owner-1", audit["actor"])
+        self.assertEqual("owner-1", audit["reviewer"])
+        self.assertEqual("APPROVED", audit["decision"])
+        reopened = ManagementService(self.service.store)
+        self.assertTrue(reopened.get("versions", "ver-1")["released"])
+        self.assertEqual(1, len(reopened.version_lineage(version_id="ver-1")))
+
+    def test_version_publication_rejects_missing_or_denied_review(self):
+        self._seed_versions()
+        before = self.service.store.snapshot()
+        audit_before = self.service.store.audit()
+        invalid_reviews = (
+            None,
+            {},
+            {"decision": "REJECTED", "notes": "No"},
+            {"decision": "APPROVED"},
+            {"decision": "APPROVED", "notes": "   "},
+            {"decision": "APPROVED", "notes": "ok", "reviewer": "attacker"},
+            {"decision": "MAYBE", "notes": "ok"},
+        )
+        for review in invalid_reviews:
+            with self.subTest(review=review):
+                with self.assertRaises(ValueError):
+                    self.service.publish_version("ver-1", review, actor="owner-1")
+        self.assertEqual(before, self.service.store.snapshot())
+        self.assertEqual(audit_before, self.service.store.audit())
+        with self.assertRaises(ValueError):
+            self.service.publish_version("missing", {"decision": "APPROVED", "notes": "ok"}, actor="owner-1")
+        with self.assertRaises(ValueError):
+            self.service.publish_version("ver-1", {"decision": "APPROVED", "notes": "ok"}, actor="")
+        with self.assertRaises(ValueError):
+            self.service.lifecycle("versions", "ver-1", "release", actor="owner-1")
+        self.assertFalse(self.service.get("versions", "ver-1")["released"])
+
+    def test_version_rollback_swaps_released_version_and_keeps_immutable_history(self):
+        self._seed_versions()
+        review = {"decision": "APPROVED", "notes": "Reviewed release"}
+        self.service.publish_version("ver-1", review, actor="owner-1")
+        self.service.publish_version("ver-2", review, actor="owner-1")
+        self.assertFalse(self.service.get("versions", "ver-1")["released"])
+        self.assertTrue(self.service.get("versions", "ver-2")["released"])
+        first_history = list(self.service.version_lineage(version_id="ver-1"))
+        second_history = list(self.service.version_lineage(version_id="ver-2"))
+        self.assertEqual("ver-1", second_history[0]["previous_version_id"])
+        rolled = self.service.rollback_version("ver-1", {"decision": "APPROVED", "evidence": ["incident-77"]}, actor="owner-2")
+        self.assertTrue(rolled["released"])
+        self.assertTrue(self.service.get("versions", "ver-1")["released"])
+        self.assertFalse(self.service.get("versions", "ver-2")["released"])
+        lineage = self.service.version_lineage(api_id="api-1")
+        self.assertEqual(3, len(lineage))
+        self.assertEqual("rollback", lineage[-1]["action"])
+        self.assertEqual("owner-2", lineage[-1]["reviewer"])
+        self.assertEqual("ver-2", lineage[-1]["previous_version_id"])
+        self.assertEqual(first_history + second_history, lineage[:2])
+        with self.assertRaises(ValueError):
+            self.service.publish_version("ver-1", review, actor="owner-1")
+        with self.assertRaises(ValueError):
+            self.service.rollback_version("ver-3", review, actor="owner-1")
+        with self.assertRaises(ValueError):
+            self.service.rollback_version("ver-1", {"decision": "REJECTED", "notes": "no"}, actor="owner-1")
+        with self.assertRaises(ValueError):
+            self.service.retire_version("ver-2", review, actor="owner-1")
+        retired = self.service.retire_version("ver-1", review, actor="owner-1")
+        self.assertFalse(retired["released"])
+        self.assertEqual("retire", self.service.version_lineage(version_id="ver-1")[-1]["action"])
+        self.assertEqual(4, len(self.service.store.publications()))
+
+    def test_version_http_review_rollback_and_lineage_routes(self):
+        self._seed_versions()
+        http = ManagementHTTP(
+            self.service,
+            lambda headers: (
+                {"user_id": "owner-1", "role": headers.get("X-Test-Role", "OWNER")}
+                if headers.get("X-Test-Auth") else None
+            ),
+        )
+        owner = {"X-Test-Auth": "1", "X-Test-Role": "OWNER"}
+        user = {"X-Test-Auth": "1", "X-Test-Role": "USER"}
+        review = {"review": {"decision": "APPROVED", "notes": "Reviewed", "evidence": ["ev-1"]}}
+        status, denied = http.dispatch("POST", "/platform/v1/versions/ver-1/publish", user, review)
+        self.assertEqual(403, status)
+        self.assertEqual("owner_required", denied["error"])
+        status, missing_review = http.dispatch("POST", "/platform/v1/versions/ver-1/publish", owner, {})
+        self.assertIn(status, (400, 409))
+        self.assertFalse(self.service.get("versions", "ver-1")["released"])
+        status, published = http.dispatch("POST", "/platform/v1/versions/ver-1/publish", owner, review)
+        self.assertEqual(200, status, published)
+        self.assertTrue(published["released"])
+        status, published_two = http.dispatch("POST", "/platform/v1/apis/api-1/versions/ver-2/publish", owner, review)
+        self.assertEqual(200, status, published_two)
+        status, cross = http.dispatch("POST", "/platform/v1/apis/api-2/versions/ver-2/rollback", owner, review)
+        self.assertEqual(409, status, cross)
+        status, rolled = http.dispatch("POST", "/platform/v1/apis/api-1/versions/ver-1/rollback", owner, review)
+        self.assertEqual(200, status, rolled)
+        self.assertTrue(rolled["released"])
+        status, publications = http.dispatch("GET", "/platform/v1/versions/ver-1/publications", owner)
+        self.assertEqual(200, status, publications)
+        self.assertEqual(2, publications["count"])
+        self.assertEqual("owner-1", publications["items"][0]["reviewer"])
+        status, lineage = http.dispatch("GET", "/platform/v1/apis/api-1/lineage", owner)
+        self.assertEqual(200, status, lineage)
+        self.assertEqual(3, lineage["count"])
+        status, unknown = http.dispatch("GET", "/platform/v1/versions/missing/publications", owner)
+        self.assertEqual(404, status)
+        status, method = http.dispatch("GET", "/platform/v1/versions/ver-1/publish", owner)
+        self.assertEqual(405, status)
+
 
     def test_http_api_key_lifecycle_is_owner_only_and_secrets_are_one_time(self):
         self.service.create("organizations", {"organization_id": "org-1", "name": "Research"})
