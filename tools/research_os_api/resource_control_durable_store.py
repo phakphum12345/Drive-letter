@@ -109,7 +109,7 @@ class DurableResourceControlStore:
         return None
 
     def register_principal(self, principal_id: str, entitlement: Entitlement, budget: Any) -> None:
-        if not principal_id.strip() or not isinstance(entitlement, Entitlement):
+        if not isinstance(principal_id, str) or not principal_id.strip() or len(principal_id) > 256 or not isinstance(entitlement, Entitlement):
             raise ValueError("resource_control_principal_invalid")
         if not isinstance(budget.amount, Decimal) or not budget.amount.is_finite() or budget.amount < 0:
             raise ValueError("resource_control_budget_invalid")
@@ -159,7 +159,8 @@ class DurableResourceControlStore:
         now: datetime | None = None,
     ) -> dict[str, Any]:
         now = (now or datetime.now(timezone.utc)).astimezone(timezone.utc)
-        if not isinstance(principal_id, str) or not principal_id.strip() or not isinstance(request_id, str) or not request_id.strip():
+        if (not isinstance(principal_id, str) or not principal_id.strip() or len(principal_id) > 256
+                or not isinstance(request_id, str) or not request_id.strip() or len(request_id) > 256):
             raise ValueError("resource_control_identity_required")
         if not isinstance(idempotency_key, str) or not idempotency_key or len(idempotency_key) > 256:
             raise ValueError("durable_idempotency_key_required")
@@ -301,8 +302,14 @@ class DurableResourceControlStore:
     ) -> None:
         if not isinstance(usage, Usage) or not isinstance(cost, Decimal) or not cost.is_finite() or cost < 0:
             raise ValueError("resource_control_measurement_invalid")
-        if not isinstance(provider, str) or not provider.strip() or not isinstance(model, str) or not model.strip():
+        if (not isinstance(provider, str) or not provider.strip() or len(provider) > 128
+                or not isinstance(model, str) or not model.strip() or len(model) > 256):
             raise ValueError("resource_control_provider_identity_invalid")
+        if result_digest is not None and (
+            not isinstance(result_digest, str) or len(result_digest) != 64
+            or any(character not in "0123456789abcdef" for character in result_digest.lower())
+        ):
+            raise ValueError("resource_control_result_digest_invalid")
         currency = currency.strip().upper()
         with self.db._transaction() as conn:
             self._locked_principal(conn, principal_id)
