@@ -208,7 +208,14 @@ class ResourceControlPlane:
 
     def ledger(self, principal_id: str | None = None) -> tuple[UsageLedgerEntry, ...]:
         if self.durable_store is not None:
-            principals = [principal_id] if principal_id is not None else sorted(self._principals)
+            if principal_id is None:
+                if len(self._principals) != 1:
+                    raise PermissionError("resource_control_principal_scope_required")
+                principals = list(self._principals)
+            else:
+                if principal_id not in self._principals:
+                    raise PermissionError("resource_control_principal_not_registered")
+                principals = [principal_id]
             records = [item for owner in principals for item in self.durable_store.ledger(owner)]
             return tuple(
                 UsageLedgerEntry(
@@ -225,7 +232,14 @@ class ResourceControlPlane:
 
     def evidence(self, principal_id: str | None = None) -> tuple[dict[str, Any], ...]:
         if self.durable_store is not None:
-            principals = [principal_id] if principal_id is not None else sorted(self._principals)
+            if principal_id is None:
+                if len(self._principals) != 1:
+                    raise PermissionError("resource_control_principal_scope_required")
+                principals = list(self._principals)
+            else:
+                if principal_id not in self._principals:
+                    raise PermissionError("resource_control_principal_not_registered")
+                principals = [principal_id]
             return tuple(item for owner in principals for item in self.durable_store.evidence(owner))
         with self._lock:
             return tuple(self._evidence)
