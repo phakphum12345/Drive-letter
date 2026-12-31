@@ -1,7 +1,7 @@
 {
   "schema": "research-os.shared-resource-registry.v1",
-  "source_revision": "301d2d8cc6bd0f4d4771ca7addd194ea5d823851",
-  "status": "proposed_inventory_not_runtime_acceptance",
+  "source_revision": "65e20a7c639a431dcfaad1305817d87d62e5fb27",
+  "status": "source_backed_architecture_inventory_with_capability_matrix",
   "decision_status": "proposed_pending_architecture_review",
   "principles": [
     "One canonical authority per shared capability; reuse existing services before adding a new store, queue, scheduler, policy engine, provider registry or UI shell.",
@@ -55,6 +55,18 @@
       "gaps": [
         "approved OAuth test application and two independent staging principals",
         "deployed cross-surface revoke/revoke-all and tenant-isolation evidence"
+      ],
+      "owner": "Research OS API identity/session authority",
+      "canonical_interface": "Verified server-side principal/session context and revocation API",
+      "data_authority": "Server-side session and revocation store; owner, tenant and profile are server-derived",
+      "lifecycle": "PARTIAL",
+      "auth_policy": "TLS, verified OAuth/session and server-derived owner/tenant/profile scope",
+      "audit": "Security, session and revocation events",
+      "idempotency": "Session issue/revoke keyed by session or token identifier",
+      "observability": "Auth failure, revocation and readiness events with correlation IDs, no secrets",
+      "deployment_profiles": [
+        "local",
+        "hybrid"
       ]
     },
     {
@@ -85,6 +97,18 @@
       "gaps": [
         "PR #172 exact-head CI and PostgreSQL concurrency/revocation",
         "stacked Flutter/web owner UI PR #174 exact-head validation"
+      ],
+      "owner": "Server-side policy and WP-04 per-step grant authority",
+      "canonical_interface": "Policy evaluation and per-step grant request/decision/consume API",
+      "data_authority": "Durable grant/permission audit bound to owner/session/run/step/attempt/executor/operation",
+      "lifecycle": "PARTIAL",
+      "auth_policy": "Verified owner/session plus exact operation-bound grant; UI never grants authority",
+      "audit": "Immutable grant request, decision, revocation and consumption audit",
+      "idempotency": "Grant identity keyed by run/step/attempt and request fingerprint; duplicate decisions fail closed",
+      "observability": "Grant state transitions and denial reasons without secrets",
+      "deployment_profiles": [
+        "local",
+        "hybrid"
       ]
     },
     {
@@ -116,6 +140,18 @@
         "WP-04 exact-head API, owner-isolation and PostgreSQL concurrency gates",
         "stacked Flutter/web permission UI PR #174",
         "deployed worker and lease recovery"
+      ],
+      "owner": "AgentOrchestrator and DurableOrchestrationStore",
+      "canonical_interface": "Run/step lifecycle, dispatch-intent and callback-inbox API",
+      "data_authority": "Durable run/step/dispatch-intent/callback records fenced by claim generation",
+      "lifecycle": "PARTIAL",
+      "auth_policy": "Verified principal/owner and current WP-04 grant for protected execution",
+      "audit": "Hash-linked claim, dispatch and callback audit",
+      "idempotency": "Dispatch/callback idempotency keys, stale-claim rejection and reconciliation_required for ambiguous outcomes",
+      "observability": "Run/step/attempt and dispatch state events with correlation IDs",
+      "deployment_profiles": [
+        "local",
+        "hybrid"
       ]
     },
     {
@@ -150,6 +186,17 @@
         "Free Render web services cannot attach persistent disks",
         "external PostgreSQL and object storage not verified",
         "migration/export/restore/RPO/RTO drills absent"
+      ],
+      "owner": "CloudLocalStore and DurableOrchestrationStore contracts; hosted provider undecided",
+      "canonical_interface": "CloudLocalStore/PostgreSQL and durable file/object storage contract",
+      "data_authority": "Local JSON/SQLite for local mode; approved managed PostgreSQL and object storage required for cloud",
+      "lifecycle": "PARTIAL",
+      "auth_policy": "Server-derived owner scope plus approved encryption, retention and backup policy",
+      "audit": "Storage backup, restore and migration events",
+      "idempotency": "Versioned migrations and checksummed backup/restore; no unversioned overwrite",
+      "observability": "Storage health, capacity and backup/restore evidence",
+      "deployment_profiles": [
+        "local"
       ]
     },
     {
@@ -182,6 +229,18 @@
         "Windows Agent enrollment/transport/heartbeat/revocation/upgrade",
         "Cloud worker deployment and automatic recovery",
         "real Windows acceptance separate from CI"
+      ],
+      "owner": "Cloud worker and Windows Local Agent control-plane contract",
+      "canonical_interface": "Lease/claim, enrollment, heartbeat and revocation protocol",
+      "data_authority": "Cloud workers receive approved payloads only; Local Agent retains local filesystem authority",
+      "lifecycle": "PARTIAL",
+      "auth_policy": "Short-lived device/worker identity, outbound TLS and server-side capability scope",
+      "audit": "Enrollment, heartbeat, revocation and lease/fencing events",
+      "idempotency": "Lease ownership and fencing generation; stale callbacks are rejected",
+      "observability": "Worker/agent health and lease metrics without private payloads",
+      "deployment_profiles": [
+        "local",
+        "hybrid"
       ]
     },
     {
@@ -215,6 +274,17 @@
         "full owner data export/restore",
         "store-by-store placement and retention",
         "physical Windows runtime verification"
+      ],
+      "owner": "Owner Friend local runtime",
+      "canonical_interface": "Owner/profile/session-scoped local runtime API with no public listener",
+      "data_authority": "Local-only owner memory, evidence, approvals and traces; cloud transfer not approved",
+      "lifecycle": "PARTIAL",
+      "auth_policy": "Verified owner/profile/session loopback context mediated by the Local Agent",
+      "audit": "Local evidence, trace and approval ledgers",
+      "idempotency": "Approval and evidence append keyed by local operation identity",
+      "observability": "Redacted local structured logs and traces",
+      "deployment_profiles": [
+        "local"
       ]
     },
     {
@@ -245,6 +315,18 @@
         "live Ollama test on owner-approved host",
         "live Gemini staging test",
         "provider timeout/quota/failure recovery evidence"
+      ],
+      "owner": "Friend provider registry/settings and readiness contract",
+      "canonical_interface": "Provider selection, readiness and consent-controlled fallback adapter",
+      "data_authority": "Server-side provider credentials and consent configuration; never returned to clients",
+      "lifecycle": "PARTIAL",
+      "auth_policy": "Owner-approved consent and server-side credential access; no implicit fallback",
+      "audit": "Provider selection, fallback and health evidence without credentials",
+      "idempotency": "Fallback decision bound to request identity; no silent replay of side effects",
+      "observability": "Redacted provider readiness, latency and error telemetry",
+      "deployment_profiles": [
+        "local",
+        "hybrid"
       ]
     },
     {
@@ -278,6 +360,18 @@
         "durable centralized event projection",
         "retention/redaction/access controls",
         "restore and correlation E2E"
+      ],
+      "owner": "API audit, Friend evidence/trace and orchestration audit authorities",
+      "canonical_interface": "Append-only audit/evidence/provenance writer and query contract",
+      "data_authority": "Owner-scoped append-only events with one correlation identity and redacted payloads",
+      "lifecycle": "PARTIAL",
+      "auth_policy": "Verified owner/session scope; append-only integrity; read projections redact secrets",
+      "audit": "Self-describing append-only audit and hash-linked evidence",
+      "idempotency": "Event/correlation IDs and idempotency keys prevent duplicate side-effect records",
+      "observability": "Audit write failures and evidence readiness metrics",
+      "deployment_profiles": [
+        "local",
+        "hybrid"
       ]
     },
     {
@@ -310,6 +404,18 @@
         "cross-store atomic key lifecycle",
         "quota/rate/budget enforcement",
         "full owner-only UI and API catalog lifecycle"
+      ],
+      "owner": "Research OS API management service and canonical package/function inventory",
+      "canonical_interface": "Management API for catalog, applications, keys, quotas, audit and usage",
+      "data_authority": "Owner-scoped management store and key digests; raw key material returned once",
+      "lifecycle": "PARTIAL",
+      "auth_policy": "OWNER-only verified principal plus per-operation authorization",
+      "audit": "Management audit surface with bounded filters and secret redaction",
+      "idempotency": "Operation IDs for key/revoke/quota mutations with crash-recoverable lifecycle",
+      "observability": "API usage, quota and management audit metrics",
+      "deployment_profiles": [
+        "local",
+        "hybrid"
       ]
     },
     {
@@ -342,6 +448,19 @@
         "formal shell/role ADR",
         "18 packages/76 functions with only 16 verified bindings, 1 partial and 59 unbound in current inventory",
         "Thai/English runtime coverage and accessibility evidence"
+      ],
+      "owner": "Shared client contracts plus distinct canonical shells: owner_special Control Center and apps/research_os_flutter product UI",
+      "canonical_interface": "Shared capability/navigation/state/error contracts in packages/research_os_contracts",
+      "data_authority": "Client view state only; server owns identity, policy and data authority",
+      "lifecycle": "PARTIAL",
+      "auth_policy": "No client-side authorization; server-derived session and capability scope",
+      "audit": "Consented, minimized client analytics only; no prompt or secret leakage",
+      "idempotency": "Mutation UI uses server idempotency keys; client state is never authority",
+      "observability": "Client errors and correlation IDs without secrets",
+      "deployment_profiles": [
+        "local",
+        "cloud",
+        "hybrid"
       ]
     },
     {
@@ -372,6 +491,17 @@
         "official client/Inspector interoperability",
         "path traversal/symlink/TOCTOU hardening",
         "bounded output/cancel/timeout and policy integration"
+      ],
+      "owner": "Read-only MCP STDIO adapter and policy boundary",
+      "canonical_interface": "Read-only STDIO MCP tools with capability-bound discovery",
+      "data_authority": "Repository and approved read-only sources; no writes, shell execution or public listener",
+      "lifecycle": "PARTIAL",
+      "auth_policy": "Local STDIO process boundary plus policy checks; no public listener",
+      "audit": "Tool invocation and policy-denial events",
+      "idempotency": "Read-only calls are retry-safe; mutating capabilities are disabled",
+      "observability": "Tool latency and error counters without secrets",
+      "deployment_profiles": [
+        "local"
       ]
     },
     {
@@ -404,6 +534,18 @@
         "OpenTelemetry-compatible trace/metric export",
         "alert delivery and dashboards",
         "retention and incident exercises"
+      ],
+      "owner": "Existing structured events, correlation and readiness pipeline; production backend unselected",
+      "canonical_interface": "Structured event, trace-context, metrics and alert contract",
+      "data_authority": "Redacted operational telemetry; no prompts, private content or secrets",
+      "lifecycle": "PARTIAL",
+      "auth_policy": "Telemetry access restricted to owner/operator scope; export credentials stay server-side",
+      "audit": "Telemetry pipeline health and alert acknowledgement",
+      "idempotency": "Event/correlation IDs and deduplication",
+      "observability": "Self-monitoring health, readiness and alert-delivery evidence",
+      "deployment_profiles": [
+        "local",
+        "hybrid"
       ]
     },
     {
@@ -437,6 +579,17 @@
         "owner-approved signer/trust root",
         "SBOM/provenance evidence reconciliation",
         "installer upgrade/rollback and actual Windows acceptance"
+      ],
+      "owner": "Existing release authority, Authenticode gates and Windows distribution CI",
+      "canonical_interface": "Versioned artifact build, manifest, checksum, SBOM and signature verification contract",
+      "data_authority": "Source-SHA-bound release artifacts and evidence; no production deploy authority",
+      "lifecycle": "PARTIAL",
+      "auth_policy": "Owner-approved signing trust root; unsigned candidates are marked non-production",
+      "audit": "Build/run/artifact hash and verification evidence",
+      "idempotency": "Artifact digest and manifest bind source SHA; mutable tags are not authority",
+      "observability": "Build, verification and artifact-provenance status",
+      "deployment_profiles": [
+        "local"
       ]
     },
     {
@@ -470,6 +623,17 @@
         "document queue authority versus API dispatch-intent authority and transactional handoff",
         "distributed multi-process ownership and Cloud deployment/recovery",
         "queue/outbox PostgreSQL or shared broker topology and operational monitoring"
+      ],
+      "owner": "v3/research_os_v3 SQLite queue, worker pool, leases and outbox",
+      "canonical_interface": "Queue enqueue/claim/ack/fail/retry/DLQ and outbox drain API",
+      "data_authority": "SQLite queue/task/outbox state; distinct from the orchestration dispatch-intent ledger",
+      "lifecycle": "PARTIAL",
+      "auth_policy": "Worker lease ownership; callbacks bind claim/fencing identity",
+      "audit": "Append-only task and outbox events",
+      "idempotency": "Lease tokens, retry/DLQ and outbox delivery idempotency",
+      "observability": "Queue depth, lease, retry and DLQ metrics",
+      "deployment_profiles": [
+        "local"
       ]
     },
     {
@@ -509,6 +673,17 @@
         "owner-scoped install lifecycle, revocation and rollback",
         "sandboxing, capability allowlist, dependency and supply-chain scanning",
         "marketplace UI and adversarial security tests"
+      ],
+      "owner": "Proposed signed marketplace control plane tracked by issue #157",
+      "canonical_interface": "Signed plugin manifest/catalog and owner-scoped lifecycle API",
+      "data_authority": "Catalog and manifest digests plus scoped install state; no parallel key or permission authority",
+      "lifecycle": "PROPOSED",
+      "auth_policy": "Owner-scoped install/update/revoke plus signature/provenance and capability allowlists",
+      "audit": "Marketplace lifecycle audit",
+      "idempotency": "Operation IDs and digest verification; rollback re-verifies",
+      "observability": "Marketplace verification and install outcome metrics",
+      "deployment_profiles": [
+        "local"
       ]
     },
     {
@@ -550,6 +725,18 @@
         "versioned OpenAPI/JSON Schema for read-only analysis and structured evidence responses",
         "cross-repository contract, prompt-injection, replay, tenant-isolation and stale-SHA tests",
         "hosted key/audit durability and owner-approved staging acceptance"
+      ],
+      "owner": "Research OS Agent API over existing AgentRegistry/Router/Orchestrator/TaskQueue plus API Management and ResourceControlPlane",
+      "canonical_interface": "Versioned authenticated service-client API for approved external consumers",
+      "data_authority": "Scoped read-only analysis/planning plus mission metadata; DCP retains project and GitHub authority",
+      "lifecycle": "PARTIAL",
+      "auth_policy": "API Management key, entitlement scopes, server-derived owner/tenant and ResourceControlPlane admission",
+      "audit": "Dispatch, task, provider-usage and evidence records with correlation identity",
+      "idempotency": "Mission/task idempotency keys; no blind provider replay",
+      "observability": "Redacted service-client usage, readiness and error metrics",
+      "deployment_profiles": [
+        "local",
+        "hybrid"
       ]
     }
   ],
@@ -557,11 +744,11 @@
     "Select and approve hosted PostgreSQL and object/file storage topology; current Render Free service cannot provide persistent disk.",
     "Define the canonical transactional database boundary and migration/backup/restore policy for every local store.",
     "Complete Local Agent enrollment, outbound transport and Cloud worker deployment.",
-    "Finalize the canonical client-shell boundary while preserving the existing Flutter app and separate web surface.",
+    "Approve the reconciled two-surface shell boundary recorded in this registry (owner_special/flutter_app Owner Special Control Center shell plus apps/research_os_flutter shared product UI); no shell is deleted or overwritten.",
     "Select production telemetry export/backend and retention policy.",
     "Complete the existing release trust-root and signed artifact evidence with owner approval.",
-    "Define the execution-queue handoff boundary: V3 queue/worker/outbox owns delivery and lease lifecycle; API orchestration store owns run/step/dispatch intent and callback reconciliation.",
-    "Define an audience/resource-bound Research OS service-client contract for approved external Agent Platform consumers by reusing API Management, APIKeyManager and ResourceControlPlane; DCP #529 is the consumer and Research OS #165 owns the service API. Initial scope is read-only analysis; no duplicate credential, Agent Runtime or queue authority."
+    "Implement and accept the documented handoff between the V3 queue/worker/outbox delivery authority and the API orchestration run/dispatch-intent/callback authority (#213).",
+    "Wire and accept the audience/resource-bound Research OS service-client API by reusing API Management, APIKeyManager and ResourceControlPlane; DCP #529 is the consumer and Research OS #165 owns the service API. Initial scope is read-only analysis; no duplicate credential, Agent Runtime or queue authority."
   ],
   "external_references": [
     "https://render.com/docs/free",
@@ -579,8 +766,392 @@
     "Implementation changes require scoped issues/PRs, exact-head CI, review and post-merge verification.",
     "The V3 execution queue is a distinct delivery authority and must not be collapsed into or duplicated by the orchestration dispatch-intent ledger.",
     "Plugin Marketplace is a proposed capability tracked by issue #157; registry presence is not implementation or security acceptance.",
-    "External Agent API is tracked by Research OS issue #165 and DCP consumer integration by DCP issue #529; issue registration and contract inventory do not establish service-client runtime readiness."
+    "External Agent API is tracked by Research OS issue #165 and DCP consumer integration by DCP issue #529; issue registration and contract inventory do not establish service-client runtime readiness.",
+    "No app shell, historical evidence, branch or local data is deleted, moved or rewritten by this registry update.",
+    "Capability-matrix statuses are source-level planning dispositions, not runtime, staging or production acceptance.",
+    "Every new feature must reference a resource owner in this registry; duplicate infrastructure requires an approved ADR update."
   ],
-  "reviewed_at": "2026-12-20",
-  "inventory_scope": "Focused shared-resource ownership snapshot; not an exhaustive runtime, staging, or production acceptance inventory."
+  "reviewed_at": "2026-12-28",
+  "inventory_scope": "Complete source-backed shared-resource ownership, app-shell, Local-vs-Cloud capability matrix and migration/reconciliation plan snapshot; not a runtime, staging or production acceptance inventory.",
+  "canonical_contracts": {
+    "architecture_completeness": "current/ARCHITECTURE_COMPLETENESS_CONTRACT.json",
+    "flutter_convergence_map": "current/RESEARCH_OS_FLUTTER_CONVERGENCE_MAP.json",
+    "architecture_decision_record": "docs/architecture/05-SHARED-RESOURCE-ARCHITECTURE-DECISION.md",
+    "validator": "tools/validate_shared_resource_registry.py"
+  },
+  "app_shells": [
+    {
+      "path": "apps/research_os_flutter",
+      "role": "canonical_product_surface",
+      "deployment_profiles": [
+        "local",
+        "cloud",
+        "hybrid"
+      ],
+      "route_contract": "apps/research_os_flutter/lib/main.dart",
+      "capability_contract": "packages/research_os_contracts/lib/research_os_contracts.dart",
+      "relationship": "Canonical shared product UI across Windows, Web and iOS. It does not replace the distinct Owner Special Control Center shell; shared capabilities converge through packages/research_os_contracts without duplicate authorization or state authority."
+    },
+    {
+      "path": "owner_special/flutter_app",
+      "role": "canonical_owner_shell",
+      "deployment_profiles": [
+        "local",
+        "hybrid"
+      ],
+      "route_contract": "owner_special/flutter_app/lib/main.dart",
+      "capability_contract": "owner_special/flutter_app/lib/src/contracts/control_center_capabilities.dart",
+      "relationship": "Canonical Owner-facing Control Center desktop shell and Windows identity/installer boundary. It is a distinct authority from the shared product UI, as recorded in current/ARCHITECTURE_COMPLETENESS_CONTRACT.json."
+    },
+    {
+      "path": "v3/flutter_app",
+      "role": "compatibility_surface",
+      "deployment_profiles": [
+        "local"
+      ],
+      "route_contract": "v3/flutter_app/lib/main.dart",
+      "capability_contract": "v3/flutter_app/lib/src/contracts/v3_compatibility_adapter.dart",
+      "relationship": "Compatibility desktop surface protected until parity and all V3-required gates no longer depend on it. It receives no new feature authority and is not deleted by architecture work."
+    },
+    {
+      "path": "apps/research_os_web",
+      "role": "separate_browser_client",
+      "deployment_profiles": [
+        "cloud",
+        "hybrid"
+      ],
+      "route_contract": "apps/research_os_web/index.html",
+      "capability_contract": "tools/research_os_api/api_platform/API_PLATFORM_CONTRACT.yaml",
+      "relationship": "Separate browser client surface. It consumes canonical API and capability contracts through adapters, has no local filesystem authority and does not create a duplicate policy or identity store."
+    },
+    {
+      "path": "apps/research_os_developer",
+      "role": "separate_developer_surface",
+      "deployment_profiles": [
+        "cloud"
+      ],
+      "route_contract": "apps/research_os_developer/index.html",
+      "capability_contract": "apps/research_os_developer/README.md",
+      "relationship": "Separate developer application boundary using its own application identity and /v2/developer API namespace. It is not the regular user shell and must not manufacture security decisions."
+    },
+    {
+      "path": "apps/research_os_laravel",
+      "role": "platform_adapter_application",
+      "deployment_profiles": [
+        "cloud"
+      ],
+      "route_contract": "apps/research_os_laravel/routes/web.php",
+      "capability_contract": "tools/research_os_api/api_platform/API_PLATFORM_CONTRACT.yaml",
+      "relationship": "Laravel integration/control-plane platform that consumes canonical contracts through adapters. It is not a replacement for the canonical Research OS Platform."
+    },
+    {
+      "path": "apps/research_os_code_signing",
+      "role": "build_utility",
+      "deployment_profiles": [
+        "local"
+      ],
+      "route_contract": "apps/research_os_code_signing/scripts/Sign-WindowsArtifact.ps1",
+      "capability_contract": "docs/WINDOWS_CODE_SIGNING.md",
+      "relationship": "Standalone Windows signing helper kept outside the runtime app. It uses only the owner-approved signing trust root and is not a UI shell or deployment surface."
+    }
+  ],
+  "capability_matrix": [
+    {
+      "resource_id": "identity_session_tenant",
+      "local": {
+        "status": "supported",
+        "reason": "cloud"
+      },
+      "cloud": {
+        "status": "blocked",
+        "reason": "live two-principal staging unverified"
+      }
+    },
+    {
+      "resource_id": "policy_permission_grants",
+      "local": {
+        "status": "blocked",
+        "reason": "WP-04 exact-head and hosted concurrency acceptance open"
+      },
+      "cloud": {
+        "status": "blocked",
+        "reason": "hosted grant authority requires approved persistence"
+      }
+    },
+    {
+      "resource_id": "durable_orchestration",
+      "local": {
+        "status": "supported",
+        "reason": "local run/step/dispatch authority exists with tests"
+      },
+      "cloud": {
+        "status": "blocked",
+        "reason": "hosted multi-instance authority unverified"
+      }
+    },
+    {
+      "resource_id": "cloud_persistence",
+      "local": {
+        "status": "supported",
+        "reason": "local SQLite/JSON storage exists"
+      },
+      "cloud": {
+        "status": "blocked",
+        "reason": "hosted PostgreSQL and object storage not qualified"
+      }
+    },
+    {
+      "resource_id": "worker_local_agent",
+      "local": {
+        "status": "supported",
+        "reason": "local worker/Local Agent contract and local tests exist"
+      },
+      "cloud": {
+        "status": "blocked",
+        "reason": "Cloud worker deployment and Windows E2E incomplete"
+      }
+    },
+    {
+      "resource_id": "owner_friend_runtime",
+      "local": {
+        "status": "supported",
+        "reason": "local owner-scoped private runtime exists"
+      },
+      "cloud": {
+        "status": "disabled",
+        "reason": "cloud transfer of private Friend data is not approved"
+      }
+    },
+    {
+      "resource_id": "provider_registry",
+      "local": {
+        "status": "supported",
+        "reason": "source adapters and tests exist; live health unverified"
+      },
+      "cloud": {
+        "status": "blocked",
+        "reason": "live provider qualification and consent fallback not accepted"
+      }
+    },
+    {
+      "resource_id": "audit_evidence",
+      "local": {
+        "status": "supported",
+        "reason": "local/API append-only audit primitives exist"
+      },
+      "cloud": {
+        "status": "blocked",
+        "reason": "production durability and hosted correlation unverified"
+      }
+    },
+    {
+      "resource_id": "api_management",
+      "local": {
+        "status": "supported",
+        "reason": "local API Management and inventory exist"
+      },
+      "cloud": {
+        "status": "blocked",
+        "reason": "hosted persistence and complete UI not qualified"
+      }
+    },
+    {
+      "resource_id": "canonical_clients_design",
+      "local": {
+        "status": "supported",
+        "reason": "canonical shell and product contracts documented"
+      },
+      "cloud": {
+        "status": "supported",
+        "reason": "browser and Flutter cloud surfaces consume shared contracts through adapters"
+      }
+    },
+    {
+      "resource_id": "mcp_read_only",
+      "local": {
+        "status": "supported",
+        "reason": "read-only STDIO prototype and policy tests exist"
+      },
+      "cloud": {
+        "status": "disabled",
+        "reason": "no public listener or cloud MCP exposure in initial scope"
+      }
+    },
+    {
+      "resource_id": "observability",
+      "local": {
+        "status": "supported",
+        "reason": "structured local events and correlation exist"
+      },
+      "cloud": {
+        "status": "blocked",
+        "reason": "production telemetry backend and retention unselected"
+      }
+    },
+    {
+      "resource_id": "release_provenance",
+      "local": {
+        "status": "supported",
+        "reason": "local release/Authenticode gates exist"
+      },
+      "cloud": {
+        "status": "blocked",
+        "reason": "signing trust root and hosted provenance evidence unverified"
+      }
+    },
+    {
+      "resource_id": "execution_queue",
+      "local": {
+        "status": "supported",
+        "reason": "V3 local queue, worker pool and outbox exist"
+      },
+      "cloud": {
+        "status": "blocked",
+        "reason": "distributed Cloud ownership and deployment unverified"
+      }
+    },
+    {
+      "resource_id": "plugin_marketplace",
+      "local": {
+        "status": "disabled",
+        "reason": "not implemented or security-qualified on main"
+      },
+      "cloud": {
+        "status": "disabled",
+        "reason": "no cloud marketplace authority"
+      }
+    },
+    {
+      "resource_id": "external_agent_api",
+      "local": {
+        "status": "supported",
+        "reason": "existing user-session /v1/agents API exists"
+      },
+      "cloud": {
+        "status": "blocked",
+        "reason": "machine-client service API authentication and contract not yet wired"
+      }
+    }
+  ],
+  "migration_plan": [
+    {
+      "id": "flutter_shell_boundary",
+      "current_variants": [
+        "owner_special/flutter_app",
+        "apps/research_os_flutter",
+        "v3/flutter_app"
+      ],
+      "canonical_target": "canonical_clients_design",
+      "action": "retain_two_distinct_canonical_surfaces_and_shared_contracts",
+      "details": "Keep owner_special/flutter_app as the canonical Owner Special Control Center shell and apps/research_os_flutter as the canonical shared product UI across Windows/Web/iOS. Keep v3/flutter_app as a compatibility surface until parity and all V3-required gates pass. Converge shared tokens and contracts in packages/research_os_contracts; do not delete or overwrite any root.",
+      "preserves_existing_data": true,
+      "preserves_history": true,
+      "deletes_history": false,
+      "rollback": "Revert the registry/ADR update; all existing shells and local data remain unchanged.",
+      "dependencies": [
+        "current/ARCHITECTURE_COMPLETENESS_CONTRACT.json",
+        "current/RESEARCH_OS_FLUTTER_CONVERGENCE_MAP.json",
+        "current/RESEARCH_OS_SHARED_RESOURCE_REGISTRY.json"
+      ],
+      "status": "planned"
+    },
+    {
+      "id": "browser_developer_and_adapter_apps",
+      "current_variants": [
+        "apps/research_os_web",
+        "apps/research_os_developer",
+        "apps/research_os_laravel",
+        "apps/research_os_code_signing"
+      ],
+      "canonical_target": "api_management",
+      "action": "adapter_only_consumption_and_separate_boundaries",
+      "details": "Web, Developer and Laravel consume canonical API/capability contracts through adapters without duplicating identity, policy, queues or storage. Code signing remains a local build utility under the owner-approved trust root. No application or script is deleted or merged by appearance.",
+      "preserves_existing_data": true,
+      "preserves_history": true,
+      "deletes_history": false,
+      "rollback": "Revert documentation/registry references; applications remain in place.",
+      "dependencies": [
+        "tools/research_os_api/api_platform/API_PLATFORM_CONTRACT.yaml",
+        "docs/WINDOWS_CODE_SIGNING.md"
+      ],
+      "status": "planned"
+    },
+    {
+      "id": "execution_queue_orchestration_handoff",
+      "current_variants": [
+        "v3/research_os_v3/queue.py",
+        "tools/research_os_api/orchestration_durable_store.py"
+      ],
+      "canonical_target": "execution_queue",
+      "action": "documented_handoff_between_existing_authorities",
+      "details": "V3 queue/worker/outbox remains the delivery/lease authority; AgentOrchestrator/DurableOrchestrationStore remains the run/step/dispatch-intent/callback authority. Add one documented, idempotent handoff (tracked by #213); do not create a third queue or rewrite history.",
+      "preserves_existing_data": true,
+      "preserves_history": true,
+      "deletes_history": false,
+      "rollback": "Revert handoff changes; existing queue and orchestration records remain authoritative.",
+      "dependencies": [
+        "tools/research_os_api/orchestration_durable_store.py",
+        "v3/research_os_v3/queue.py"
+      ],
+      "status": "planned"
+    },
+    {
+      "id": "mcp_read_only_boundary",
+      "current_variants": [
+        "tools/research-os-mcp",
+        "tools/mcp_engine",
+        "tools/mcp-bridge"
+      ],
+      "canonical_target": "mcp_read_only",
+      "action": "consolidate_read_only_adapter_contract_without_deletion",
+      "details": "Treat existing MCP prototypes as read-only STDIO adapters behind the policy boundary. No writes, shell execution, public listener or release authority is added. Preserve historical prototype files until equivalence evidence exists.",
+      "preserves_existing_data": true,
+      "preserves_history": true,
+      "deletes_history": false,
+      "rollback": "Revert policy/adapter changes; prototype tools remain available locally.",
+      "dependencies": [
+        "docs/MCP_PLATFORM_EVOLUTION_PLAN.md",
+        "docs/MCP_STDIO_ADAPTER.md"
+      ],
+      "status": "planned"
+    },
+    {
+      "id": "api_management_reuse",
+      "current_variants": [
+        "tools/research_os_api/",
+        "tools/research_os_api/api_platform/"
+      ],
+      "canonical_target": "api_management",
+      "action": "reuse_existing_management_authority",
+      "details": "Keep one API Management authority for catalog, applications, keys, quota, audit and usage. New surfaces extend that authority instead of adding a management database or policy engine. Preserve existing records and audit.",
+      "preserves_existing_data": true,
+      "preserves_history": true,
+      "deletes_history": false,
+      "rollback": "Revert the new surface; existing management records remain unchanged.",
+      "dependencies": [
+        "docs/API_MANAGEMENT_PLATFORM_CONTRACT.md",
+        "current/PACKAGE_FUNCTION_CONTROL_SURFACE.json"
+      ],
+      "status": "planned"
+    },
+    {
+      "id": "owner_friend_local_boundary",
+      "current_variants": [
+        "owner_special/research_os_friend/",
+        "owner_special/flutter_app/"
+      ],
+      "canonical_target": "owner_friend_runtime",
+      "action": "keep_local_private_until_classified_and_consented",
+      "details": "Keep Owner Friend memory, evidence, approvals and traces local and owner/profile/session scoped. No cloud copy or public listener is approved; migration requires data classification, consent, export and restore evidence first.",
+      "preserves_existing_data": true,
+      "preserves_history": true,
+      "deletes_history": false,
+      "rollback": "Revert documentation references; no local data is moved or modified.",
+      "dependencies": [
+        "docs/architecture/04-FRIEND-CLOUD-MEMORY-DURABILITY.md",
+        "owner_special/research_os_friend/"
+      ],
+      "status": "planned"
+    }
+  ]
 }

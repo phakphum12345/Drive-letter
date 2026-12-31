@@ -65,7 +65,9 @@
     "current/RESEARCH_OS_FLUTTER_CONTRACT.json",
     "current/NATIVE_CONTROL_PLANE_CONTRACT.json",
     "current/ARCHITECTURE_COMPLETENESS_CONTRACT.json",
-    "docs/ARCHITECTURE_COMPLETENESS.md"
+    "current/RESEARCH_OS_SHARED_RESOURCE_REGISTRY.json",
+    "docs/ARCHITECTURE_COMPLETENESS.md",
+    "docs/architecture/05-SHARED-RESOURCE-ARCHITECTURE-DECISION.md"
   ],
   "root_requirements": {
     "apps/research_os_flutter": [

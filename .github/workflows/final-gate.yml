@@ -29,6 +29,8 @@ jobs:
             grep -q "$term" README.md
           done
           test -f docs/V3_5_SYSTEM_STRUCTURE.md
+          python tools/validate_shared_resource_registry.py
+          python -m unittest tests.test_shared_resource_registry -v
 
   security-boundary:
     name: Security boundary validation

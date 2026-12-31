@@ -1,7 +1,7 @@
 # Research OS Shared Resources and Platform Boundaries
 
-- Status: Proposed; requires architecture review before it becomes the accepted target.
-- Source baseline: `a3069a81c3fec6638afe340082730325538b62e0` (observed 2026-12-20).
+- Status: Proposed; complete source-backed registry with app-shell, capability-matrix and migration-plan reconciliation; independent architecture review remains required before acceptance.
+- Source baseline: `65e20a7c639a431dcfaad1305817d87d62e5fb27` (observed 2026-12-28).
 - Parent: #86.
 - Work package: #155.
 
@@ -52,7 +52,7 @@ Adopt a **Shared Control Plane with separate Cloud and Local Execution Planes**:
 | External Agent Platform API | Existing Agent Registry/Router/Runtime/Orchestrator plus API Management service account, APIKeyManager and ResourceControlPlane | Current `/v1/agents` routes are user-session protected; machine-client authentication is not yet wired. Versioned DCP consumer contract is tracked by Research OS #165 and DCP #529; read-only first. |
 | Plugin Marketplace | Proposed signed catalog and scoped lifecycle reusing API management, policy/grants, audit and release provenance (#157) | Not implemented or security-qualified; no parallel key/permission authority or unrestricted plugin execution |
 
-The machine-readable companion is `current/RESEARCH_OS_SHARED_RESOURCE_REGISTRY.json`. Its maturity values are evidence labels, not acceptance claims.
+The machine-readable companion is `current/RESEARCH_OS_SHARED_RESOURCE_REGISTRY.json`. Its maturity values and capability-matrix statuses are source-level evidence labels, not runtime, staging or production acceptance claims. Validate it with `python tools/validate_shared_resource_registry.py` and `python -m unittest tests.test_shared_resource_registry -v`.
 
 ## 4. Data and execution boundaries
 
@@ -92,8 +92,38 @@ The machine-readable companion is `current/RESEARCH_OS_SHARED_RESOURCE_REGISTRY.
 - No existing user data, historical evidence, service, branch or shell is deleted or overwritten.
 - Contract and architecture tests pass on the exact PR head.
 - Independent architecture/security review resolves all blocking findings.
+- Run `python tools/validate_shared_resource_registry.py` and `python -m unittest tests.test_shared_resource_registry -v` on the exact PR head.
 - Update the completion ledger only after merge and exact-main verification.
 
 ## 8. Non-goals and safety
 
 This ADR does not provision infrastructure, migrate data, change Render configuration, alter secrets, deploy, restart services, expose Friend ports, sign or publish releases, or authorize access to owner-local data. Each requires its own approved plan and acceptance evidence.
+
+## 9. App-shell and deployment-mode reconciliation
+
+The competing shell documents are reconciled against `current/ARCHITECTURE_COMPLETENESS_CONTRACT.json` and `current/RESEARCH_OS_FLUTTER_CONVERGENCE_MAP.json`:
+
+| App or shell | Role | Supported deployment profiles | Route and capability contract |
+|---|---|---|---|
+| `owner_special/flutter_app` | Canonical Owner Special Control Center shell and Windows identity/installer boundary | local, hybrid | `lib/main.dart`, `lib/src/contracts/control_center_capabilities.dart` |
+| `apps/research_os_flutter` | Canonical shared product UI across Windows, Web and iOS | local, cloud, hybrid | `lib/main.dart`, `packages/research_os_contracts/lib/research_os_contracts.dart` |
+| `v3/flutter_app` | Compatibility surface; no new feature authority | local | `lib/main.dart`, `lib/src/contracts/v3_compatibility_adapter.dart` |
+| `apps/research_os_web` | Separate browser client consuming shared API contracts | cloud, hybrid | `index.html`, `tools/research_os_api/api_platform/API_PLATFORM_CONTRACT.yaml` |
+| `apps/research_os_developer` | Separate developer application boundary | cloud | `index.html`, `README.md` separation contract |
+| `apps/research_os_laravel` | Platform adapter application, not a replacement platform | cloud | `routes/web.php`, `tools/research_os_api/api_platform/API_PLATFORM_CONTRACT.yaml` |
+| `apps/research_os_code_signing` | Local build/signing utility outside runtime | local | `scripts/Sign-WindowsArtifact.ps1`, `docs/WINDOWS_CODE_SIGNING.md` |
+
+The two canonical UI surfaces are distinct authorities: `owner_special/flutter_app` owns the Owner Special Control Center shell and Windows identity/installer boundary; `apps/research_os_flutter` owns the shared cross-platform product UI. Neither replaces or deletes the other. Shared capabilities, tokens and contracts converge through `packages/research_os_contracts`. `v3/flutter_app` remains protected until parity and all V3-required gates pass. The browser, Developer and Laravel surfaces consume canonical APIs through adapters and do not create another identity, policy, queue, scheduler or storage authority.
+
+## 10. Local-vs-Cloud capability matrix
+
+The registry records one explicit disposition per resource for Local and Cloud modes, using only `supported`, `disabled`, `inspection_only` or `blocked`. `supported` means the source-level capability exists; it does not claim hosted or live acceptance. Closed boundaries are explicit:
+
+- `owner_friend_runtime` is Local-only; Cloud is `disabled` until classification, consent, export and restore are approved.
+- `mcp_read_only` is Local STDIO-only; Cloud is `disabled` and no public listener or write path is allowed.
+- `plugin_marketplace` is `disabled` for both modes on main until implemented and security-qualified.
+- Hosted persistence, Cloud worker deployment, production observability, release signing and distributed queue authority remain `blocked` pending the separate acceptance issues recorded in the registry.
+
+## 11. Migration and reconciliation plan
+
+The machine-readable `migration_plan` in the registry defines six non-destructive reconciliation tracks: Flutter shell boundaries, browser/developer/adapter applications, execution-queue/orchestration handoff, read-only MCP boundary, API Management reuse, and the local Owner Friend boundary. Each entry records current variants, canonical target, action, preserved data/history, rollback and dependency evidence. No shell, store, historical branch or local data is deleted, moved or rewritten by this architecture work. New feature work must cite a canonical owner from the registry; adding duplicate infrastructure requires an approved ADR update.
