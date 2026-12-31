@@ -15,10 +15,12 @@ try:
     from .agent_runtime import AgentExecutionDenied, RuntimeTask
     from .execution_contract import ExecutionContext, MeasuredExecution
     from .resource_control_provider import ProviderControlRequest, ProviderResourceControlAdapter
+    from .policy import PolicyContext
 except ImportError:  # Support the legacy flat-module execution surface.
     from agent_runtime import AgentExecutionDenied, RuntimeTask
     from execution_contract import ExecutionContext, MeasuredExecution
     from resource_control_provider import ProviderControlRequest, ProviderResourceControlAdapter
+    from policy import PolicyContext
 
 
 RequestResolver = Callable[[RuntimeTask, str], ProviderControlRequest]
@@ -106,6 +108,12 @@ class GovernedAgentProviderExecutor:
             raise AgentExecutionDenied("provider_request_identity_mismatch")
         if request.requested_agent != task.selected_agent:
             raise AgentExecutionDenied("provider_request_agent_mismatch")
+        policy_decision = policy.evaluate(
+            PolicyContext(request.principal_id, request.scopes, request.principal_type),
+            request.estimated_usage,
+        )
+        if policy_decision.rule_id == "default":
+            raise AgentExecutionDenied("resource_control_policy_not_matched")
         if not request.idempotency_key:
             raise AgentExecutionDenied("provider_request_resolver_invalid")
 
