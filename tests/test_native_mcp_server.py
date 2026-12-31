@@ -182,6 +182,27 @@ class McpStdioServerTests(unittest.TestCase):
         self.assertEqual(replies[1]["id"], 11)
         self.assertIn("inspect_file", {tool["name"] for tool in replies[1]["result"]["tools"]})
 
+    def test_secret_like_tool_output_is_redacted(self):
+        secret = "ghp_" + "A1b2C3d4E5f6G7h8I9j0K1l2M3n4O5p6Q7r8"
+        (self.root / "secret-left.txt").write_text(
+            f"API_TOKEN = \"{secret}\"\npassword = hunter2\n", encoding="utf-8"
+        )
+        (self.root / "secret-right.txt").write_text(
+            f"API_TOKEN = \"{secret}\"\npassword = hunter3\n", encoding="utf-8"
+        )
+        replies = self.request([{
+            "jsonrpc": "2.0", "id": 12, "method": "tools/call",
+            "params": {"_meta": {"io.modelcontextprotocol/protocolVersion": "2026-07-28"},
+                       "name": "diff_files",
+                       "arguments": {"left_path": "secret-left.txt", "right_path": "secret-right.txt"}},
+        }])
+        value = replies[0]["result"]["structuredContent"]
+        serialized = json.dumps(replies)
+        self.assertNotIn(secret, serialized)
+        self.assertNotIn("hunter2", serialized)
+        self.assertNotIn("hunter3", serialized)
+        self.assertIn("[REDACTED]", value["diff"])
+
     def test_no_write_side_effects(self):
         before = sorted(p.name for p in self.root.iterdir())
         self.request([{

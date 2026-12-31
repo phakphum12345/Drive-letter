@@ -15,6 +15,7 @@ from typing import Any
 
 from tools.mcp_engine.engine import EngineError, diff_files, inspect_file
 from tools.mcp_engine.crowdin_adapter import CrowdinAdapter, CrowdinAdapterError
+from tools.mcp_engine.policy import redact_secrets
 
 PROTOCOL_VERSION = "2026-07-28"
 LEGACY_PROTOCOL_VERSION = "2025-11-25"
@@ -46,9 +47,10 @@ def _error(request_id: Any, code: int, message: str) -> dict[str, Any]:
 
 
 def _text_result(value: dict[str, Any]) -> dict[str, Any]:
+    safe_value = redact_secrets(value)
     return {
-        "content": [{"type": "text", "text": json.dumps(value, ensure_ascii=False, sort_keys=True)}],
-        "structuredContent": value,
+        "content": [{"type": "text", "text": json.dumps(safe_value, ensure_ascii=False, sort_keys=True)}],
+        "structuredContent": safe_value,
         "isError": False,
     }
 
