@@ -2,6 +2,8 @@ from __future__ import annotations
 
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timedelta, timezone
+import os
+import uuid
 from decimal import Decimal
 import tempfile
 from pathlib import Path
@@ -204,14 +206,11 @@ class DurableResourceControlStoreTests(unittest.TestCase):
 
 
 @unittest.skipUnless(
-    __import__("os").getenv("RESEARCH_OS_TEST_POSTGRES_URL"),
+    os.getenv("RESEARCH_OS_TEST_POSTGRES_URL"),
     "disposable PostgreSQL integration database is not configured",
 )
 class DurableResourceControlPostgresTests(unittest.TestCase):
     def setUp(self) -> None:
-        import os
-        import uuid
-
         self.database_url = os.environ["RESEARCH_OS_TEST_POSTGRES_URL"]
         self.owner = "resource-control-pg-" + uuid.uuid4().hex
         self.cloud = CloudLocalStore(database_url=self.database_url)
@@ -230,7 +229,8 @@ class DurableResourceControlPostgresTests(unittest.TestCase):
         )
 
     def tearDown(self) -> None:
-        self.cloud.close()
+        if self.cloud is not None:
+            self.cloud.close()
 
     def _reserve(self, key: str, request_id: str) -> str:
         return self.store.reserve(
@@ -303,6 +303,7 @@ class DurableResourceControlPostgresTests(unittest.TestCase):
         reservation = self._reserve("restart-recovery", "restart-request")
         self._measure(reservation)
         self.cloud.close()
+        self.cloud = None
 
         reopened = CloudLocalStore(database_url=self.database_url)
         recovered_store = DurableResourceControlStore(reopened)
