@@ -8,7 +8,7 @@ EXECUTION_STARTED call is quarantined for reconciliation and is never replayed.
 """
 from __future__ import annotations
 
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from decimal import Decimal
 import hashlib
 import json
@@ -133,6 +133,13 @@ class DurableResourceControlStore:
                     raise ValueError("cannot_change_budget_currency_with_accounting")
             if row and budget.amount < Decimal(str(row["budget_committed"])) + Decimal(str(row["budget_reserved"])):
                 raise ValueError("budget_limit_below_committed_and_reserved")
+            if row:
+                active = self.db._execute(
+                    conn, "SELECT COUNT(*) AS n FROM resource_control_reservations WHERE principal_id=? AND status IN ('RESERVED','EXECUTION_STARTED','MEASURED','RECONCILIATION_REQUIRED')",
+                    (principal_id,),
+                ).fetchone()
+                if int(active["n"]) and json.loads(row["entitlement"]) != json.loads(encoded):
+                    raise ValueError("cannot_change_entitlement_with_active_reservations")
             self.db._execute(
                 conn,
                 """INSERT INTO resource_control_principals
@@ -166,8 +173,10 @@ class DurableResourceControlStore:
         }
         fingerprint = hashlib.sha256(_json(fingerprint_payload).encode()).hexdigest()
         reservation_id = "rcres_" + uuid.uuid4().hex
-        expires_at = _stamp(now.replace(microsecond=0) + __import__("datetime").timedelta(seconds=ttl_seconds))
+        expires_at = _stamp(now.replace(microsecond=0) + timedelta(seconds=ttl_seconds))
         with self.db._transaction() as conn:
+            principal = self._locked_principal(conn, principal_id)
+            self._expire_reserved_locked(conn, principal_id, now)
             principal = self._locked_principal(conn, principal_id)
             existing = self.db._execute(
                 conn, "SELECT fingerprint,status FROM resource_control_reservations WHERE principal_id=? AND idempotency_key=?",
@@ -235,6 +244,14 @@ class DurableResourceControlStore:
                  _json(usage.__dict__), str(estimated_cost), currency, "RESERVED", _stamp(now), expires_at),
             )
         return {"principal_id": principal_id, "reservation_id": reservation_id, "status": "RESERVED"}
+
+    def _expire_reserved_locked(self, conn: Any, principal_id: str, now: datetime) -> None:
+        rows = self.db._execute(
+            conn, "SELECT * FROM resource_control_reservations WHERE principal_id=? AND status='RESERVED' AND expires_at<=?",
+            (principal_id, _stamp(now)),
+        ).fetchall()
+        for row in rows:
+            self._release_locked(conn, row, "EXPIRED")
 
     def _locked_principal(self, conn: Any, principal_id: str):
         sql = "SELECT * FROM resource_control_principals WHERE principal_id=?"
@@ -328,7 +345,7 @@ class DurableResourceControlStore:
         estimate, actual_cost = Decimal(str(row["estimated_cost"])), Decimal(str(measured["cost"]))
         self.db._execute(
             conn, """UPDATE resource_control_principals SET
-                     budget_reserved=budget_reserved, budget_committed=?, budget_reserved=?, active_concurrency=active_concurrency-?
+                     budget_committed=?, budget_reserved=?, active_concurrency=active_concurrency-?
                      WHERE principal_id=?""",
             (str(Decimal(str(principal["budget_committed"])) + actual_cost),
              str(Decimal(str(principal["budget_reserved"])) - estimate),
