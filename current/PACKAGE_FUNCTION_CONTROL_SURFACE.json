@@ -153,7 +153,79 @@
       "tests": [
         "apps/research_os_flutter/test/features/control_center/native_control_center_page_test.dart"
       ],
-      "risk": "HIGH"
+      "risk": "HIGH",
+      "function_bindings": [
+        {
+          "function_id": "runtime.inspect",
+          "status": "OBSERVE_ONLY",
+          "method": "GET",
+          "route": "/health + /v1/brain/capacity + /v1/brain/skills + /v1/brain/providers + /v1/agents/orchestrations?limit=20",
+          "executor": "ResearchOSApiClient.getHealth/getBrainCapacity/getBrainSkills/getOrchestrations -> NativeControlCenterPage._load",
+          "authorization": "Read-only API observations using the existing Research OS API session/route policy; page also holds local navigation and simulation events that are not runtime commands",
+          "input_schema": "No request body; limit=20 on orchestration history",
+          "output_schema": "Rendered health, brain, provider, agent and orchestration snapshots; unavailable responses are shown as local observation errors",
+          "approval": "Read-only runtime inspection; no mutation authority",
+          "timeout_retry": "Single bounded GET reads; page reload is user-triggered; no retry",
+          "audit": "No mutation audit required for read-only observation",
+          "tests": [
+            "apps/research_os_flutter/test/features/control_center/native_control_center_page_test.dart::Control Center is reachable from the canonical app feature tree",
+            "tools/research_os_api/test_api.py::test_health"
+          ]
+        },
+        {
+          "function_id": "provider.inspect",
+          "status": "OBSERVE_ONLY",
+          "method": "GET",
+          "route": "/v1/providers",
+          "executor": "ResearchOSApiClient.getProviders -> NativeControlCenterPage._load",
+          "authorization": "Existing Research OS provider catalog route; returns provider IDs and active selection only, no credential material",
+          "input_schema": "No body",
+          "output_schema": "Provider catalog payload rendered as observed runtime state",
+          "approval": "Read-only provider catalog inspection; no selection or generation",
+          "timeout_retry": "Single same-origin GET; no retry",
+          "audit": "No mutation audit required for read-only catalog",
+          "tests": [
+            "apps/research_os_flutter/test/features/control_center/native_control_center_page_test.dart",
+            "tools/research_os_api/test_api.py::test_provider_list"
+          ]
+        },
+        {
+          "function_id": "agent.inspect",
+          "status": "OBSERVE_ONLY",
+          "method": "GET",
+          "route": "/v1/agents + /v1/agents/readiness",
+          "executor": "ResearchOSApiClient.getAgents/getAgentReadiness -> NativeControlCenterPage._load",
+          "authorization": "Protected agent routes require a verified Research OS session; discovery reports governed execution readiness separately from agent definition health",
+          "input_schema": "No body",
+          "output_schema": "Agent catalog plus registry/execution readiness summary",
+          "approval": "Read-only agent inspection; no agent execution",
+          "timeout_retry": "Single same-origin GETs; no retry",
+          "audit": "No mutation audit required for read-only agent inspection",
+          "tests": [
+            "apps/research_os_flutter/test/features/control_center/native_control_center_page_test.dart",
+            "tools/research_os_api/test_agent_server.py::test_agent_discovery_and_readiness_routes"
+          ]
+        },
+        {
+          "function_id": "audit.persist",
+          "status": "PARTIAL",
+          "method": "POST",
+          "route": "/v1/control-center/audits",
+          "executor": "ResearchOSApiClient.saveControlCenterAudit -> ResearchOSHandler.do_POST -> save_control_center_audit",
+          "authorization": "Verified signed Research OS session required; audit record is scoped to the session user_id; unauthenticated requests return 401",
+          "input_schema": "NativeControlAuditSnapshot JSON: audit_id, observed_at, status, checks, source; validated by the audit store",
+          "output_schema": "201 {audit, persisted=true, authority=observation_only}; persisted rows are owner-scoped",
+          "approval": "User-initiated audit snapshot save; observations remain local unless the server save succeeds",
+          "timeout_retry": "Single bounded write; duplicate audit_id is idempotent; no automatic retry",
+          "audit": "Persisted control-center audit history scoped to the session owner; runtime retention/durability beyond the store remains a package gap",
+          "tests": [
+            "apps/research_os_flutter/test/features/control_center/native_control_center_page_test.dart::API client saves an audit snapshot through the server endpoint",
+            "tools/research_os_api/test_control_center_audit_http.py::test_audit_api_requires_verified_session",
+            "tools/research_os_api/test_control_center_audit_http.py::test_audit_history_is_persisted_and_scoped_to_session_identity",
+            "tools/research_os_api/test_control_center_audit_store.py::test_duplicate_audit_id_is_idempotent"
+          ]
+        }
+      ]
     },
     {
       "id": "identity.sessions",
@@ -193,6 +265,58 @@
           "tests": [
             "tools/research_os_api/test_package_control_playwright.js",
             "tools/research_os_api/test_identity_context.py"
+          ]
+        },
+        {
+          "function_id": "login",
+          "status": "PARTIAL",
+          "method": "POST/GET",
+          "route": "POST /v1/auth/providers/login + /v1/auth/pairing/start|approve|cancel + GET /v1/auth/{provider}/callback",
+          "executor": "ResearchOSHandler.do_POST/do_GET -> multi_login_runtime / pairing service -> auth_session signed session cookie",
+          "authorization": "OAuth/pairing handoff uses server-side state and configured identity providers; browser callback exchanges state and approved pairing for a signed Research OS session; no secrets returned in catalog",
+          "input_schema": "Provider login request with JSON body / pairing start/approve/cancel JSON; OAuth callback query state/code",
+          "output_schema": "Signed session cookie plus account handoff payload; invalid/used/expired pairing or OAuth state fails closed",
+          "approval": "Explicit user sign-in or pairing approval; no automatic login",
+          "timeout_retry": "Pending login state is prune-bounded with hard capacity; OAuth/pairing handoff is single-use; no automatic retry with consumed state",
+          "audit": "Session issue/revocation state is persisted in auth_session stores; live OAuth lifecycle and cross-device revocation remain open",
+          "tests": [
+            "tools/research_os_api/test_multi_login.py::test_begin_login_generates_state_and_provider_url",
+            "tools/research_os_api/test_multi_login_runtime.py::test_unified_status_and_signout",
+            "tools/research_os_api/test_e2e.py::test_non_google_pairing_callback_sets_cookie_and_redirects_to_approval"
+          ]
+        },
+        {
+          "function_id": "signout",
+          "status": "PARTIAL",
+          "method": "POST",
+          "route": "POST /v1/auth/signout and /v1/auth/google/signout",
+          "executor": "ResearchOSHandler.do_POST -> extract_session_token -> revoke_session + clear_cookie_header",
+          "authorization": "Uses the signed session cookie when present; revokes only that session token and clears the browser cookie; no account enumeration",
+          "input_schema": "No required body",
+          "output_schema": "{signed_out:true} plus Set-Cookie clearing the session cookie",
+          "approval": "Explicit user sign-out",
+          "timeout_retry": "Single revocation/cookie-clear response; no retry required",
+          "audit": "Session revocation marker is updated atomically; cross-device refresh/revocation acceptance remains open",
+          "tests": [
+            "tools/research_os_api/test_multi_login_runtime.py::test_unified_status_and_signout",
+            "tools/research_os_api/test_auth_session_revocation_hardening.py::test_revoke_session_denies_only_that_session"
+          ]
+        },
+        {
+          "function_id": "revoke",
+          "status": "PARTIAL",
+          "method": "BACKEND_ONLY",
+          "route": "BACKEND_ONLY (auth_session.revoke_session / revoke_all marker; user sign-out route is POST /v1/auth/signout)",
+          "executor": "auth_session.revoke_session / revoke_all -> revocation marker and signed-session verification",
+          "authorization": "Server-side session revocation marker; corrupt marker fails closed; session marker rejects path components",
+          "input_schema": "Session token or revoke-all marker (server-side/backend contract)",
+          "output_schema": "Revoked session verification fails closed; revocation marker write is atomic with no temp residue",
+          "approval": "Operator/server revocation; not a generic user HTTP action beyond sign-out",
+          "timeout_retry": "Atomic bounded marker write; no retry",
+          "audit": "Persisted revocation marker; tenant-scoped multi-device revocation matrix remains open",
+          "tests": [
+            "tools/research_os_api/test_auth_session_revocation_hardening.py::test_revoke_all_denies_sessions_issued_before_marker",
+            "tools/research_os_api/test_auth_session_revocation_hardening.py::test_corrupt_revoke_all_marker_fails_closed"
           ]
         }
       ]
@@ -303,7 +427,64 @@
       "tests": [
         "tools/research_os_api"
       ],
-      "risk": "HIGH"
+      "risk": "HIGH",
+      "function_bindings": [
+        {
+          "function_id": "chat.generate",
+          "status": "PARTIAL",
+          "method": "POST",
+          "route": "/v1/ai/generate",
+          "executor": "ResearchOSHandler.do_POST -> _resolve_friend_identity -> _friend_chat (default Friend route) or build_provider (direct-provider route)",
+          "authorization": "Verified owner session required on the default Friend route; client-supplied owner/profile/session overrides are rejected or replaced by the verified IdentityContext; direct-provider requires explicit RESEARCH_OS_AI_ROUTE=direct-provider",
+          "input_schema": "JSON prompt (required), optional system, provider, model, complexity, risk, parallelism, helper_budget; client session_id is not trusted",
+          "output_schema": "{provider, model, text, session_id, route, decision, factory, helpers, metadata}; provider/model identity is server-selected",
+          "approval": "User-initiated generation through the existing Friend/provider boundary; no mutation of stored conversations",
+          "timeout_retry": "Single synchronous request; provider/friend timeout policy applies; no automatic retry",
+          "audit": "No mutation audit required for generation; provider evidence remains separate; durable cross-device history is not part of this route",
+          "tests": [
+            "tools/research_os_api/test_api.py::test_generate_routes_through_friend_by_default",
+            "tools/research_os_api/test_api.py::test_friend_generation_requires_verified_owner_session",
+            "tools/research_os_api/test_api.py::test_friend_generation_rejects_non_owner_session",
+            "tools/research_os_api/test_api.py::test_friend_scope_uses_verified_user_and_session_not_client_overrides"
+          ]
+        },
+        {
+          "function_id": "conversation.read",
+          "status": "PARTIAL",
+          "method": "GET",
+          "route": "/v1/conversations/cloud",
+          "executor": "ResearchOSHandler.do_GET -> _authorize_cloud_sync -> conversation_store.list_sessions",
+          "authorization": "Cloud sync key must be configured and a verified Research OS session is required; sessions are filtered by verified principal user_id",
+          "input_schema": "No body; optional cloud sync key header required by conversation_store.authorize",
+          "output_schema": "{sessions, count, durability=ephemeral-json, knowledge_persisted=false}",
+          "approval": "Read-only owner-scoped conversation history read; browser local history remains device-local",
+          "timeout_retry": "Single bounded read; no retry",
+          "audit": "No mutation audit required for read; runtime history durability is explicitly ephemeral-json",
+          "tests": [
+            "tools/research_os_api/test_conversation_store.py::test_sync_key_is_required",
+            "tools/research_os_api/test_conversation_store.py::test_session_round_trip_and_delete",
+            "tools/research_os_api/test_conversation_store.py::test_user_scopes_are_isolated"
+          ]
+        },
+        {
+          "function_id": "conversation.write",
+          "status": "PARTIAL",
+          "method": "POST",
+          "route": "/v1/conversations/cloud/sync and /v1/conversations/cloud/delete",
+          "executor": "ResearchOSHandler.do_POST -> _authorize_cloud_sync -> conversation_store.upsert_session / delete_session",
+          "authorization": "Cloud sync key and verified Research OS session required; user_id is derived only from the verified principal; session ids are owner-scoped and path traversal is rejected",
+          "input_schema": "sync: {session:{...}}; delete: {session_id}; validated user scope and session payload",
+          "output_schema": "sync: {session, synced=true, knowledge_persisted=false}; delete: {session_id, deleted:boolean}",
+          "approval": "Explicit user sync or delete of conversation history; no automatic upload",
+          "timeout_retry": "Single JSON write/delete; no automatic retry; no conflict/version reconciliation beyond store behavior",
+          "audit": "Conversation history is scoped by owner in the conversation store; durable cross-device storage and retention policy remain open",
+          "tests": [
+            "tools/research_os_api/test_conversation_store.py::test_session_round_trip_and_delete",
+            "tools/research_os_api/test_conversation_store.py::test_user_scopes_are_isolated",
+            "tools/research_os_api/test_conversation_store.py::test_user_scope_rejects_path_traversal"
+          ]
+        }
+      ]
     },
     {
       "id": "workflow.orchestration",
@@ -332,7 +513,131 @@
         "tools/research_os_api/test_agent_server.py::test_orchestration_reads_and_actions_are_owner_scoped",
         "tools/research_os_api/test_v2_server.py::test_v2_orchestration_reads_and_actions_are_owner_scoped"
       ],
-      "risk": "CRITICAL"
+      "risk": "CRITICAL",
+      "function_bindings": [
+        {
+          "function_id": "workflow.create",
+          "status": "PARTIAL",
+          "method": "POST",
+          "route": "/v1/agents/orchestrations (v2 alias /v2/orchestrations for list)",
+          "executor": "AgentResearchOSHandler.do_POST -> AgentOrchestrator.create_run",
+          "authorization": "Verified Research OS session required; owner_id is supplied from the verified principal and overrides untrusted step context; database backend requires owner-approved per-step permission grants",
+          "input_schema": "JSON {objective, steps:[{step_id, objective, ...}], owner_id?}; steps are validated for dependency and contract errors before run creation",
+          "output_schema": "{run: OrchestrationRun} with run_id, validated steps and pending state",
+          "approval": "Owner-initiated run creation; write-capable steps still require confirmation before execution",
+          "timeout_retry": "Single durable state write; duplicate/missing dependencies rejected; no automatic retry",
+          "audit": "Run state, history and timeline are persisted by the orchestration store; exact staging idempotency/recovery evidence remains a package gap",
+          "tests": [
+            "tools/research_os_api/test_agent_server.py::test_create_get_list_and_execute",
+            "tools/research_os_api/test_agent_server.py::test_invalid_orchestration_steps_are_rejected_before_run_creation",
+            "tools/research_os_api/test_agent_server.py::test_orchestration_reads_and_actions_are_owner_scoped"
+          ]
+        },
+        {
+          "function_id": "workflow.preview",
+          "status": "PARTIAL",
+          "method": "POST",
+          "route": "/v1/agents/orchestrations (validated plan creation; no separate dry-run route)",
+          "executor": "AgentResearchOSHandler.do_POST -> AgentOrchestrator.create_run validation and plan projection",
+          "authorization": "Verified Research OS session required; owner scope derived from the verified principal",
+          "input_schema": "Same create-run step contract; validation happens before a run is persisted",
+          "output_schema": "Validated plan/run record; no step execution occurs at creation",
+          "approval": "Preview/plan inspection only until explicit execute/confirm action; write-capable steps require confirmation",
+          "timeout_retry": "Validation is synchronous and bounded; invalid plans are rejected before persistence; no retry",
+          "audit": "Plan record is stored with the run; no side-effect audit beyond run history",
+          "tests": [
+            "tools/research_os_api/test_agent_server.py::test_invalid_orchestration_steps_are_rejected_before_run_creation",
+            "tools/research_os_api/test_agent_server.py::test_create_get_list_and_execute"
+          ]
+        },
+        {
+          "function_id": "workflow.confirm",
+          "status": "PARTIAL",
+          "method": "POST",
+          "route": "/v1/agents/orchestrations/{run_id}/confirm",
+          "executor": "AgentResearchOSHandler.do_POST -> _require_owner -> AgentOrchestrator.confirm",
+          "authorization": "OWNER role required via _require_owner; verified session/owner identity required and run must belong to the owner",
+          "input_schema": "Path run_id; JSON body optional (read as JSON when present)",
+          "output_schema": "{run} updated with confirmed write-capable step state",
+          "approval": "Explicit owner confirmation required before write-capable step execution resumes",
+          "timeout_retry": "Single state transition; stale/foreign run returns 404/403; no automatic retry",
+          "audit": "Confirmation is recorded in orchestration run history/timeline",
+          "tests": [
+            "tools/research_os_api/test_agent_server.py::test_confirmation_route_resumes_write_capable_plan",
+            "tools/research_os_api/test_agent_server.py::test_non_owner_cannot_control_workflow"
+          ]
+        },
+        {
+          "function_id": "workflow.execute",
+          "status": "PARTIAL",
+          "method": "POST",
+          "route": "/v1/agents/orchestrations/{run_id}/execute",
+          "executor": "AgentResearchOSHandler.do_POST -> _require_owner -> AgentOrchestrator.execute",
+          "authorization": "OWNER role and verified session/owner identity required; database backend requires owner-approved per-step permission grant and matching session",
+          "input_schema": "Path run_id; JSON {confirmed:boolean}; write-capable steps require explicit confirmation",
+          "output_schema": "{run} with step execution status/results and history",
+          "approval": "Owner-initiated execution; write-capable steps remain gated on confirmation",
+          "timeout_retry": "Single orchestration execution; ambiguous provider timeout requires reconciliation before retry; no duplicate payment-free retry",
+          "audit": "Execution transitions and step results are recorded in run timeline; live two-principal staging remains open",
+          "tests": [
+            "tools/research_os_api/test_agent_server.py::test_create_get_list_and_execute",
+            "tools/research_os_api/test_agent_server.py::test_database_orchestration_requires_owner_approved_per_step_grant",
+            "tools/research_os_api/test_agent_server.py::test_changed_owner_session_revokes_grant_before_executor_dispatch"
+          ]
+        },
+        {
+          "function_id": "workflow.retry",
+          "status": "PARTIAL",
+          "method": "POST",
+          "route": "/v1/agents/orchestrations/{run_id}/retry",
+          "executor": "AgentResearchOSHandler.do_POST -> _require_owner -> AgentOrchestrator.retry",
+          "authorization": "OWNER role and verified session/owner identity required; run ownership enforced",
+          "input_schema": "Path run_id; JSON {step_id?}; failed step selection is validated by the orchestrator",
+          "output_schema": "{run} with retried step state",
+          "approval": "Explicit owner retry action; ambiguous provider timeouts require reconciliation instead of blind retry",
+          "timeout_retry": "Single bounded retry transition; no automatic repeated retry",
+          "audit": "Retry attempt and step transition recorded in run timeline",
+          "tests": [
+            "tools/research_os_api/test_agent_server.py::test_cancel_and_retry_routes",
+            "tools/research_os_api/test_agent_orchestrator.py::test_ambiguous_provider_timeout_requires_reconciliation_before_retry"
+          ]
+        },
+        {
+          "function_id": "workflow.cancel",
+          "status": "PARTIAL",
+          "method": "POST",
+          "route": "/v1/agents/orchestrations/{run_id}/cancel",
+          "executor": "AgentResearchOSHandler.do_POST -> _require_owner -> AgentOrchestrator.cancel",
+          "authorization": "OWNER role and verified session/owner identity required; run ownership enforced",
+          "input_schema": "Path run_id; JSON body optional",
+          "output_schema": "{run} with cancelled state",
+          "approval": "Explicit owner cancellation action",
+          "timeout_retry": "Single state transition; no automatic retry",
+          "audit": "Cancellation is recorded in orchestration run history/timeline",
+          "tests": [
+            "tools/research_os_api/test_agent_server.py::test_cancel_and_retry_routes",
+            "tools/research_os_api/test_agent_server.py::test_orchestration_reads_and_actions_are_owner_scoped"
+          ]
+        },
+        {
+          "function_id": "workflow.timeline",
+          "status": "PARTIAL",
+          "method": "GET",
+          "route": "/v1/agents/orchestrations/{run_id}/timeline",
+          "executor": "AgentResearchOSHandler.do_GET -> AgentOrchestrator.timeline",
+          "authorization": "Verified Research OS session required; owner_id derived from verified principal; foreign/legacy unowned runs fail closed",
+          "input_schema": "Path run_id; no body",
+          "output_schema": "{run_id, events: timeline entries}",
+          "approval": "Read-only owner-scoped timeline inspection",
+          "timeout_retry": "Single bounded read; no retry",
+          "audit": "Read-only timeline/history query",
+          "tests": [
+            "tools/research_os_api/test_agent_server.py::test_history_filters_and_timeline",
+            "tools/research_os_api/test_agent_server.py::test_orchestration_reads_and_actions_are_owner_scoped",
+            "tools/research_os_api/test_agent_orchestrator.py::test_owner_scope_and_legacy_unowned_runs_fail_closed"
+          ]
+        }
+      ]
     },
     {
       "id": "agent.runtime",
@@ -356,7 +661,94 @@
       "tests": [
         "tools/research_os_api"
       ],
-      "risk": "CRITICAL"
+      "risk": "CRITICAL",
+      "function_bindings": [
+        {
+          "function_id": "agent.register",
+          "status": "PARTIAL",
+          "method": "POST",
+          "route": "/api/v1/agents/enroll (owner grant: POST /api/v1/agents/enrollment-grants)",
+          "executor": "CloudLocalHTTP._post/_enroll -> CloudLocalStore.enroll_agent (enrollment grant from CloudLocalStore.create_enrollment_grant)",
+          "authorization": "Single-use owner-issued enrollment grant required; grant is scoped to owner_id; agent token is returned once and stored hashed by CloudLocalStore",
+          "input_schema": "JSON {enrollment_token, device_id, protocol_versions, capabilities, os_name, os_version, agent_version}; owner grant request has optional ttl_seconds",
+          "output_schema": "201 {agent, agent_token, token_delivery=one_time}; invalid/used/expired grant returns 401",
+          "approval": "Owner issues enrollment grant; agent enrollment requires that explicit grant",
+          "timeout_retry": "Single transactional enrollment; grant is marked used once; no automatic retry with a consumed grant",
+          "audit": "Agent registration and owner scope persisted in CloudLocalStore; cloud dispatch/Windows transport E2E remains open",
+          "tests": [
+            "tools/research_os_api/test_cloud_local_http.py::test_agent_enrollment_heartbeat_claim_and_lease_transition",
+            "tools/research_os_api/test_cloud_local_http.py::test_agent_token_is_required_and_grant_is_single_use"
+          ]
+        },
+        {
+          "function_id": "agent.heartbeat",
+          "status": "PARTIAL",
+          "method": "POST",
+          "route": "/api/v1/agents/heartbeat",
+          "executor": "CloudLocalHTTP._heartbeat -> CloudLocalStore.heartbeat_agent",
+          "authorization": "Agent bearer token required via CloudLocalHTTP._agent; revoked/unknown agents return 401; owner/agent identity is server-derived",
+          "input_schema": "JSON capabilities (validated); optional body fields for agent heartbeat",
+          "output_schema": "Updated agent record with lifecycle_state=ACTIVE and last_heartbeat_at",
+          "approval": "Agent liveness heartbeat; no owner approval per heartbeat",
+          "timeout_retry": "Single bounded write; no automatic retry policy at HTTP layer",
+          "audit": "Agent heartbeat state persisted in CloudLocalStore; cross-runtime lease recovery remains partially open",
+          "tests": [
+            "tools/research_os_api/test_cloud_local_http.py::test_agent_enrollment_heartbeat_claim_and_lease_transition",
+            "tools/research_os_api/test_cloud_local_http.py::test_owner_can_revoke_agent_and_revoked_token_stops_working"
+          ]
+        },
+        {
+          "function_id": "agent.ready",
+          "status": "PARTIAL",
+          "method": "GET",
+          "route": "/v1/agents/readiness",
+          "executor": "AgentResearchOSHandler.do_GET -> AgentRegistry.readiness + _execution_readiness (GovernedAgentProviderExecutor check)",
+          "authorization": "Verified Research OS session required; readiness reports registry and governed-execution configuration separately and never performs a provider call",
+          "input_schema": "No body",
+          "output_schema": "{ready, agent_registry_ready, execution_ready, execution:{executor_configured, execution_ready, state, provider_health, live_inference_verified}}",
+          "approval": "Read-only readiness inspection; ready=true requires both registry and governed execution readiness",
+          "timeout_retry": "Single bounded read; no retry",
+          "audit": "No mutation audit required for readiness read",
+          "tests": [
+            "tools/research_os_api/test_agent_server.py::test_agent_discovery_and_readiness_routes"
+          ]
+        },
+        {
+          "function_id": "agent.claim",
+          "status": "PARTIAL",
+          "method": "POST",
+          "route": "/api/v1/agents/claim",
+          "executor": "CloudLocalHTTP._claim -> CloudLocalStore.claim_local_job",
+          "authorization": "Agent bearer token required; claim is scoped to the authenticated owner/agent; repository capability is checked for repo.audit jobs",
+          "input_schema": "JSON optional lease_seconds; local/cloud eligibility enforced by store",
+          "output_schema": "{job: Job|null}; foreign or ineligible jobs are not returned",
+          "approval": "Agent pulls assigned local work under its enrollment authority",
+          "timeout_retry": "Single transactional claim with lease; no duplicate claim; lease expiry is handled separately",
+          "audit": "Claim and lease transition persisted; expired-lease recovery is explicit and audited separately",
+          "tests": [
+            "tools/research_os_api/test_cloud_local_http.py::test_agent_enrollment_heartbeat_claim_and_lease_transition",
+            "tools/research_os_api/test_cloud_local_http.py::test_agent_without_repository_inspect_cannot_claim_repo_audit"
+          ]
+        },
+        {
+          "function_id": "agent.complete",
+          "status": "PARTIAL",
+          "method": "POST",
+          "route": "/api/v1/jobs/{job_id}/transition",
+          "executor": "CloudLocalHTTP._post -> _agent_job_action(transition) -> CloudLocalStore.transition_job",
+          "authorization": "Agent bearer token and valid lease token required; job is owner-scoped; terminal transitions clear the lease",
+          "input_schema": "JSON {lease_token, status in RUNNING/CHECKPOINTING/WAITING_FOR_LOCAL_AGENT/COMPLETED/FAILED, output_refs?, checkpoint_id?, stage_id?, retryable?, failure_code?}",
+          "output_schema": "{job, evidence?}; stage_id requires job source_sha and appends evidence",
+          "approval": "Agent reports job transition/failure; retryable failures only auto-retry for allowlisted idempotent repo.audit",
+          "timeout_retry": "Single transactional transition; stale lease returns 409; evidence append is server-side and append-only",
+          "audit": "Transition and optional evidence/recovery audit persisted; exact restart/duplicate-delivery E2E remains open",
+          "tests": [
+            "tools/research_os_api/test_cloud_local_http.py::test_agent_enrollment_heartbeat_claim_and_lease_transition",
+            "tools/research_os_api/test_cloud_local_http.py::test_retryable_failure_uses_bounded_backoff_then_dead_letters",
+            "tools/research_os_api/test_cloud_local_http.py::test_agent_evidence_is_server_scoped_and_append_only"
+          ]
+        }
+      ]
     },
     {
       "id": "providers.ai",
@@ -415,6 +807,55 @@
             "tools/research_os_api/test_package_control_http.py::test_provider_status_endpoint_reports_configured_fallback_without_secrets",
             "tools/research_os_api/test_package_control_http.py::test_read_only_function_runner_dom_harness"
           ]
+        },
+        {
+          "function_id": "provider.select",
+          "status": "MISSING_EXECUTOR",
+          "method": "NONE",
+          "route": "NOT_REGISTERED (no canonical provider-selection mutation route; active provider is server env/config)",
+          "executor": "No canonical provider-selection executor route exists; provider_readiness reports RESEARCH_OS_PROVIDER and providers.build_provider resolves the server-owned provider",
+          "authorization": "NOT_VERIFIED (no owner-scoped selection API/permission contract)",
+          "input_schema": "NOT_REGISTERED",
+          "output_schema": "NOT_REGISTERED",
+          "approval": "Unsupported as a user action until a canonical owner-authorized selection contract exists",
+          "timeout_retry": "NOT_REGISTERED",
+          "audit": "NOT_BOUND",
+          "tests": []
+        },
+        {
+          "function_id": "provider.generate",
+          "status": "PARTIAL",
+          "method": "POST",
+          "route": "/v1/ai/generate",
+          "executor": "ResearchOSHandler.do_POST -> _resolve_friend_identity -> _friend_chat (default Friend route) or build_provider (direct-provider route)",
+          "authorization": "Verified owner session required on default route; provider/model selected server-side; direct-provider requires explicit RESEARCH_OS_AI_ROUTE=direct-provider",
+          "input_schema": "JSON prompt (required), optional system, provider, model, complexity/risk/parallelism/helper_budget",
+          "output_schema": "{provider, model, text, session_id, route, decision/factory/helpers metadata}",
+          "approval": "User-initiated generation through the existing Friend/provider boundary; no provider selection mutation",
+          "timeout_retry": "Single synchronous generation; no automatic retry",
+          "audit": "No mutation audit required for generation; live Ollama/Gemini staging and governed policy evidence remain open",
+          "tests": [
+            "tools/research_os_api/test_api.py::test_mock_provider_generation",
+            "tools/research_os_api/test_api.py::test_generate_routes_through_friend_by_default",
+            "tools/research_os_api/test_provider_readiness.py::test_local_ollama_environment_is_ready_without_api_key"
+          ]
+        },
+        {
+          "function_id": "provider.fallback",
+          "status": "PARTIAL",
+          "method": "POST",
+          "route": "/v1/ai/generate",
+          "executor": "ResearchOSHandler.do_POST -> _friend_chat(allow_cloud_fallback=true) -> Owner Friend ProviderRouter.complete",
+          "authorization": "Verified owner session required; fallback only when request supplies literal allow_cloud_fallback=true and cloud fallback provider is enabled; no silent fallback",
+          "input_schema": "JSON prompt plus optional allow_cloud_fallback:true",
+          "output_schema": "{provider, model, text, route, decision/metadata} identifying the server-selected provider",
+          "approval": "Explicit per-request user consent for cloud fallback; never automatic",
+          "timeout_retry": "Single request; secondary provider used only within consent; no local-first duplicate-write recovery yet",
+          "audit": "No separate mutation audit; consent-gated fallback/live staging remains open",
+          "tests": [
+            "tools/research_os_api/test_friend_provider_runtime.py::test_cloud_fallback_is_registered_only_when_explicitly_enabled_for_local_mode",
+            "tools/research_os_api/test_friend_provider_runtime.py::test_provider_router_never_uses_secondary_provider_without_per_request_consent"
+          ]
         }
       ]
     },
@@ -435,7 +876,23 @@
         "audit and rollback"
       ],
       "tests": [],
-      "risk": "CRITICAL"
+      "risk": "CRITICAL",
+      "function_bindings": [
+        {
+          "function_id": "plugin.catalog",
+          "status": "MISSING_EXECUTOR",
+          "method": "NONE",
+          "route": "NOT_REGISTERED (no general plugin marketplace HTTP/API route)",
+          "executor": "No canonical marketplace executor exists in main; v3/assistant_core/plugins.py::PluginRegistry is an internal runtime registry, not a user marketplace lifecycle",
+          "authorization": "NOT_VERIFIED (no server-owned manifest/signature/permission/secret/audit authorization boundary)",
+          "input_schema": "NOT_REGISTERED",
+          "output_schema": "NOT_REGISTERED",
+          "approval": "Unsupported until a canonical signed manifest/lifecycle executor is implemented; first-party Google Workspace connect/disconnect is a separate surface",
+          "timeout_retry": "NOT_REGISTERED",
+          "audit": "NOT_BOUND",
+          "tests": []
+        }
+      ]
     },
     {
       "id": "api.management",
@@ -496,6 +953,57 @@
             "tools/research_os_api/test_api_key_durable_store.py::DurableAPIKeyTests::test_create_verify_rotate_and_revoke_without_plaintext_persistence"
           ],
           "gap": "PARTIAL until credential store and management metadata/audit use a coordinated atomic transaction or recoverable outbox; no Function Inspector mutation control is exposed."
+        },
+        {
+          "function_id": "api.metadata.create",
+          "status": "PARTIAL",
+          "method": "POST",
+          "route": "/platform/v1/apis",
+          "executor": "ManagementHTTP.dispatch -> ManagementService.create('apis') -> JsonManagementStore",
+          "authorization": "Verified signed session with OWNER role required; non-OWNER gets 403 before resource access; metadata only, never key material",
+          "input_schema": "JSON API metadata payload; relationship validation fails closed",
+          "output_schema": "201 created ApiMetadata record; audit append in management store",
+          "approval": "Owner-only metadata creation; explicit owner action required",
+          "timeout_retry": "Single metadata write with audit; no automatic retry; durable multi-replica persistence evidence remains open",
+          "audit": "Management audit is append-only; atomicity with API-key credential store remains a separate gap",
+          "tests": [
+            "tools/research_os_api/test_management_http_rbac.py::test_non_owner_cannot_read_or_mutate_management_resources",
+            "tools/research_os_api/api_platform/test_management_service.py::test_full_metadata_hierarchy_is_durable"
+          ]
+        },
+        {
+          "function_id": "api.publish",
+          "status": "PARTIAL",
+          "method": "POST",
+          "route": "/platform/v1/apis/{api_id}/publish",
+          "executor": "ManagementHTTP.dispatch -> ManagementService.lifecycle('apis', api_id, 'publish', actor)",
+          "authorization": "Verified signed session with OWNER role required; non-OWNER gets 403; lifecycle is metadata-only and audited",
+          "input_schema": "Path api_id; no body",
+          "output_schema": "200 updated ApiMetadata lifecycle state; audit event appended",
+          "approval": "Owner-only lifecycle mutation; explicit owner action",
+          "timeout_retry": "Single bounded metadata transition; no automatic retry",
+          "audit": "Lifecycle audit append-only; production persistence and post-publish endpoint qualification remain open",
+          "tests": [
+            "tools/research_os_api/api_platform/test_management_service.py::test_lifecycle_is_metadata_only",
+            "tools/research_os_api/test_management_http_rbac.py::test_owner_can_read_management_inventory_and_audit"
+          ]
+        },
+        {
+          "function_id": "api.disable",
+          "status": "PARTIAL",
+          "method": "POST",
+          "route": "/platform/v1/apis/{api_id}/disable",
+          "executor": "ManagementHTTP.dispatch -> ManagementService.lifecycle('apis', api_id, 'disable', actor)",
+          "authorization": "Verified signed session with OWNER role required; non-OWNER gets 403; lifecycle is metadata-only and audited",
+          "input_schema": "Path api_id; no body",
+          "output_schema": "200 updated ApiMetadata lifecycle state; audit event appended",
+          "approval": "Owner-only lifecycle mutation; explicit owner action",
+          "timeout_retry": "Single bounded metadata transition; no automatic retry",
+          "audit": "Lifecycle audit append-only; production persistence and publish/disable runtime evidence remain open",
+          "tests": [
+            "tools/research_os_api/api_platform/test_management_service.py::test_lifecycle_is_metadata_only",
+            "tools/research_os_api/test_management_http_rbac.py::test_owner_can_read_management_inventory_and_audit"
+          ]
         }
       ]
     },
@@ -524,7 +1032,108 @@
         "tools/research_os_api/test_durable_backup.py",
         "tools/research_os_api/test_cloud_local_store.py"
       ],
-      "risk": "CRITICAL"
+      "risk": "CRITICAL",
+      "function_bindings": [
+        {
+          "function_id": "storage.health",
+          "status": "PARTIAL",
+          "method": "BACKEND_ONLY",
+          "route": "BACKEND_ONLY (no HTTP route; /health exposes cloud_sync configuration boolean only)",
+          "executor": "tools/research_os_api/cloud_local_store.py::CloudLocalStore.check_ready",
+          "authorization": "Backend operator/process scope; no user HTTP authorization route",
+          "input_schema": "No HTTP input; store readiness check",
+          "output_schema": "Boolean readiness from configured storage store; no HTTP contract",
+          "approval": "Backend operational check; no user UI executor",
+          "timeout_retry": "Single readiness probe; no retry",
+          "audit": "No mutation audit; operator health evidence only",
+          "tests": [
+            "tools/research_os_api/test_cloud_local_store.py"
+          ]
+        },
+        {
+          "function_id": "backup.create",
+          "status": "PARTIAL",
+          "method": "BACKEND_ONLY",
+          "route": "BACKEND_ONLY (CLI tools/research_os_api/durable_backup.py; no HTTP route)",
+          "executor": "durable_backup.build_backup -> archive + manifest",
+          "authorization": "Local operator filesystem scope; archive path must be outside/never overwrite existing archive (BackupError fail-closed)",
+          "input_schema": "Source directory and new archive path",
+          "output_schema": "Backup archive with manifest and SHA-256 entries; verified by verify_backup",
+          "approval": "Operator-initiated backup; no user HTTP mutation",
+          "timeout_retry": "Single archive write; refuses overwrite; no automatic retry",
+          "audit": "Manifest checksums provide integrity evidence; hosted volume/RPO/RTO remains open",
+          "tests": [
+            "tools/research_os_api/test_durable_backup.py::test_backup_manifest_and_sha256_verify",
+            "tools/research_os_api/test_durable_backup.py::test_archive_is_never_overwritten"
+          ]
+        },
+        {
+          "function_id": "backup.verify",
+          "status": "PARTIAL",
+          "method": "BACKEND_ONLY",
+          "route": "BACKEND_ONLY (CLI tools/research_os_api/durable_backup.py; no HTTP route)",
+          "executor": "durable_backup.verify_backup",
+          "authorization": "Local operator filesystem scope; archive paths validated against traversal/symlink",
+          "input_schema": "Archive path",
+          "output_schema": "Verification report with checksum/size/path validation; corruption fails closed",
+          "approval": "Read-only operator verification; no mutation",
+          "timeout_retry": "Single bounded verification; no retry",
+          "audit": "Checksum verification evidence; no external audit store",
+          "tests": [
+            "tools/research_os_api/test_durable_backup.py::test_backup_manifest_and_sha256_verify",
+            "tools/research_os_api/test_durable_backup.py::test_corrupted_payload_fails_checksum"
+          ]
+        },
+        {
+          "function_id": "restore.preview",
+          "status": "PARTIAL",
+          "method": "BACKEND_ONLY",
+          "route": "BACKEND_ONLY (CLI tools/research_os_api/durable_backup.py; no HTTP route)",
+          "executor": "durable_backup.restore_backup(apply=False)",
+          "authorization": "Local operator filesystem scope; default dry run validates archive and destination safety",
+          "input_schema": "Archive path and destination path",
+          "output_schema": "Dry-run restore report; source and destination unchanged",
+          "approval": "Preview is non-destructive; apply requires explicit apply=True",
+          "timeout_retry": "Single validation pass; no retry",
+          "audit": "No mutation in preview; manifest checksum evidence",
+          "tests": [
+            "tools/research_os_api/test_durable_backup.py::test_restore_defaults_to_dry_run_and_preserves_source"
+          ]
+        },
+        {
+          "function_id": "restore.apply",
+          "status": "PARTIAL",
+          "method": "BACKEND_ONLY",
+          "route": "BACKEND_ONLY (CLI tools/research_os_api/durable_backup.py; no HTTP route; PowerShell wrapper scripts/restore-research-os.ps1)",
+          "executor": "durable_backup.restore_backup(apply=True)",
+          "authorization": "Local operator filesystem scope; refuses overwrite of existing files and symlink destinations; explicit apply=True required",
+          "input_schema": "Archive path and empty/safe destination path",
+          "output_schema": "Restored files with byte verification; refusal/Error on existing/symlink targets",
+          "approval": "Explicit destructive restore requires operator confirmation and verified backup archive",
+          "timeout_retry": "Single restore pass; refuses overwrite/symlink; no automatic retry",
+          "audit": "Restore verification evidence; hosted durable volume/restore drill remains open",
+          "tests": [
+            "tools/research_os_api/test_durable_backup.py::test_restore_apply_and_verify_bytes",
+            "tools/research_os_api/test_durable_backup.py::test_restore_refuses_to_overwrite_any_existing_file"
+          ]
+        },
+        {
+          "function_id": "migration.dry_run",
+          "status": "PARTIAL",
+          "method": "BACKEND_ONLY",
+          "route": "BACKEND_ONLY (CLI/library tools/research_os_api/legacy_migration.py; no HTTP route)",
+          "executor": "legacy_migration.migrate_records(apply=False)",
+          "authorization": "Local operator scope; source records are scoped/validated by sink contract",
+          "input_schema": "Iterable MigrationRecord and sink; apply defaults false",
+          "output_schema": "Dry-run migration report; target and checkpoint unchanged",
+          "approval": "Preview is read-only; apply requires explicit apply=True",
+          "timeout_retry": "Single deterministic pass; duplicate source identity/conflict rejected; no retry",
+          "audit": "No mutation in dry run; durable hosted migration rehearsal remains open",
+          "tests": [
+            "tools/research_os_api/test_legacy_migration.py::test_dry_run_never_writes_target_or_checkpoint"
+          ]
+        }
+      ]
     },
     {
       "id": "worker.queue",
@@ -588,6 +1197,106 @@
             "tools/research_os_api/test_cloud_local_http.py::test_expired_agent_lease_is_explicitly_failed_and_audited_without_retry",
             "tools/research_os_api/test_cloud_local_http.py::test_active_lease_cannot_be_recovered_without_expired_preview"
           ]
+        },
+        {
+          "function_id": "queue.enqueue",
+          "status": "PARTIAL",
+          "method": "POST",
+          "route": "/api/v1/jobs",
+          "executor": "CloudLocalHTTP._post -> _create_job -> CloudLocalStore.create_job",
+          "authorization": "Verified Research OS session required; owner_id and actor derived from verified principal; LOCAL_ONLY data is restricted to LOCAL/HYBRID execution",
+          "input_schema": "JSON job payload with execution_mode, data_classification, input_refs, task/policy fields; locality/classification validated",
+          "output_schema": "201 Job record with owner scope, policy_decision_id and correlation_id",
+          "approval": "User-initiated enqueue; explicit locality policy enforced",
+          "timeout_retry": "Single transactional create with idempotent job handling; validation failures fail closed; no automatic retry",
+          "audit": "Job/policy_decision evidence persisted; cross-runtime durable dispatch remains open",
+          "tests": [
+            "tools/research_os_api/test_cloud_local_http.py::test_job_owner_and_actor_are_derived_from_session",
+            "tools/research_os_api/test_cloud_local_http.py::test_local_only_job_is_rejected_for_cloud_or_auto"
+          ]
+        },
+        {
+          "function_id": "queue.claim",
+          "status": "PARTIAL",
+          "method": "POST",
+          "route": "/api/v1/agents/claim",
+          "executor": "CloudLocalHTTP._claim -> CloudLocalStore.claim_local_job",
+          "authorization": "Agent bearer token required; claim scoped to authenticated owner/agent; repository capability checked for repo.audit",
+          "input_schema": "JSON optional lease_seconds",
+          "output_schema": "{job: Job|null} with lease token for claimed work",
+          "approval": "Agent worker claims assigned work under enrollment authority",
+          "timeout_retry": "Single transactional claim with lease; stale/ineligible work not returned; no duplicate claim",
+          "audit": "Claim/lease persisted; restart and duplicate-delivery E2E remain open",
+          "tests": [
+            "tools/research_os_api/test_cloud_local_http.py::test_agent_enrollment_heartbeat_claim_and_lease_transition",
+            "tools/research_os_api/test_cloud_local_http.py::test_agent_without_repository_inspect_cannot_claim_repo_audit"
+          ]
+        },
+        {
+          "function_id": "queue.lease.renew",
+          "status": "PARTIAL",
+          "method": "POST",
+          "route": "/api/v1/jobs/{job_id}/lease/renew",
+          "executor": "CloudLocalHTTP._post -> _agent_job_action(lease) -> CloudLocalStore.renew_lease",
+          "authorization": "Agent bearer token and valid lease token required; lease is owner/agent scoped; stale lease returns 409",
+          "input_schema": "JSON {lease_token, lease_seconds}",
+          "output_schema": "200 {job} with renewed lease_expires_at; 409 lease_invalid_or_expired",
+          "approval": "Agent lease maintenance; no separate owner approval",
+          "timeout_retry": "Single transactional renewal; stale lease rejected; no retry loop",
+          "audit": "Lease state persisted; lease expiry recovery is explicit and audited separately",
+          "tests": [
+            "tools/research_os_api/test_cloud_local_http.py::test_agent_enrollment_heartbeat_claim_and_lease_transition"
+          ]
+        },
+        {
+          "function_id": "queue.retry",
+          "status": "PARTIAL",
+          "method": "POST",
+          "route": "/api/v1/jobs/{job_id}/transition (FAILED with retryable=true; bounded backoff for allowlisted idempotent repo.audit)",
+          "executor": "CloudLocalHTTP._agent_job_action(transition) -> CloudLocalStore.transition_job failure/backoff logic",
+          "authorization": "Agent bearer token and lease token required; owner/job scoped; automatic retry only for allowlisted idempotent repo.audit task",
+          "input_schema": "JSON {lease_token, status:'FAILED', retryable:true, failure_code?, stage_id?}",
+          "output_schema": "Job enters FAILED/RETRY_WAIT according to bounded attempt policy; non-idempotent tasks are never auto-retried",
+          "approval": "Agent-reported failure; no blind retry for non-idempotent work",
+          "timeout_retry": "Bounded max_attempts (1-5, default 3) with backoff; exhausted/permanent failures dead-lettered",
+          "audit": "Transition/evidence and recovery audit persisted; cross-runtime retry integration remains open",
+          "tests": [
+            "tools/research_os_api/test_cloud_local_http.py::test_retryable_failure_uses_bounded_backoff_then_dead_letters",
+            "tools/research_os_api/test_cloud_local_http.py::test_non_idempotent_task_cannot_be_automatically_retried"
+          ]
+        },
+        {
+          "function_id": "queue.dead_letter",
+          "status": "PARTIAL",
+          "method": "POST",
+          "route": "/api/v1/jobs/{job_id}/transition (permanent/exhausted FAILED sets dead_lettered_at)",
+          "executor": "CloudLocalHTTP._agent_job_action(transition) -> CloudLocalStore.transition_job dead-letter handling",
+          "authorization": "Agent bearer token and lease token required; owner/job scoped; failure_code allowlisted/validated",
+          "input_schema": "JSON {lease_token, status:'FAILED', retryable:false or exhausted, failure_code}",
+          "output_schema": "FAILED job with dead_lettered_at and failure_code; lease cleared",
+          "approval": "Agent reports terminal failure; no automatic retry after exhaustion",
+          "timeout_retry": "Single terminal transition; dead-lettered jobs are not auto-retried",
+          "audit": "Failure/evidence persisted; cross-runtime dead-letter integration remains open",
+          "tests": [
+            "tools/research_os_api/test_cloud_local_http.py::test_permanent_agent_failure_is_dead_lettered_without_retry"
+          ]
+        },
+        {
+          "function_id": "queue.recover",
+          "status": "PARTIAL",
+          "method": "POST",
+          "route": "/api/v1/jobs/{job_id}/lease/recover",
+          "executor": "CloudLocalHTTP._post -> CloudLocalStore.recover_expired_lease (requires fresh GET preview fingerprint)",
+          "authorization": "Verified Research OS session/owner scope; confirm=true and exact lease_fingerprint required; foreign jobs return 404",
+          "input_schema": "JSON {confirm:true, lease_fingerprint:<64 hex from preview>}",
+          "output_schema": "{job, recovery_audit_appended:true, automatic_retry:false, recovery_state:MANUAL_REVIEW_REQUIRED}",
+          "approval": "Explicit owner confirmation after preview; expired leases are failed for manual review, not auto-replayed",
+          "timeout_retry": "Single atomic transaction with expected fingerprint; stale preview returns 409; no double recovery",
+          "audit": "cloud_local_recovery_audit appended atomically with FAILED transition",
+          "tests": [
+            "tools/research_os_api/test_cloud_local_http.py::test_expired_agent_lease_is_explicitly_failed_and_audited_without_retry",
+            "tools/research_os_api/test_cloud_local_http.py::test_active_lease_cannot_be_recovered_without_expired_preview"
+          ]
         }
       ]
     },
@@ -612,7 +1321,78 @@
       "tests": [
         "tools/research_os_api"
       ],
-      "risk": "CRITICAL"
+      "risk": "CRITICAL",
+      "function_bindings": [
+        {
+          "function_id": "local.health",
+          "status": "OBSERVE_ONLY",
+          "method": "GET",
+          "route": "/v1/ai/connections (configuration status) and provider_readiness CLI (no live Ollama health route)",
+          "executor": "provider_readiness.inspect_provider('local') / providers.build_provider('local') -> OpenAI-compatible chat completions endpoint",
+          "authorization": "Secret-safe configuration check only; never returns credentials and explicitly does not claim a live provider connection",
+          "input_schema": "No body; environment OLLAMA_BASE_URL/OLLAMA_MODEL or RESEARCH_OS_OPENAI_ENDPOINT/MODEL",
+          "output_schema": "{provider, ready, missing, endpoint_configured, model_configured}; live health remains not_checked",
+          "approval": "Read-only local provider readiness inspection",
+          "timeout_retry": "Single configuration read; no live network probe in readiness; no retry",
+          "audit": "No mutation audit required for configuration readiness; live Ollama validation remains open",
+          "tests": [
+            "tools/research_os_api/test_provider_readiness.py::test_local_ready_without_api_key",
+            "tools/research_os_api/test_provider_readiness.py::test_configuration_readiness_does_not_claim_live_connection"
+          ]
+        },
+        {
+          "function_id": "local.generate",
+          "status": "PARTIAL",
+          "method": "POST",
+          "route": "/v1/ai/generate",
+          "executor": "ResearchOSHandler.do_POST -> _resolve_friend_identity -> _friend_chat (Friend/Ollama local route) or build_provider('local') when direct-provider is explicitly configured",
+          "authorization": "Verified owner session required on default route; local provider identity is server-owned; local failure does not silently fall back to cloud or mock",
+          "input_schema": "JSON prompt (required), optional system, provider, model, complexity/risk/parallelism/helper_budget",
+          "output_schema": "{provider, model, text, session_id, route, decision/factory/helpers metadata}",
+          "approval": "User-initiated local generation; explicit route configuration required for direct-provider",
+          "timeout_retry": "Single synchronous generation; provider timeout policy applies; no silent cloud fallback",
+          "audit": "No mutation audit required for generation; local failure evidence stays in response/error",
+          "tests": [
+            "tools/research_os_api/test_api.py::test_generate_routes_through_friend_by_default",
+            "tools/research_os_api/test_friend_provider_runtime.py::test_local_mode_selects_ollama_provider",
+            "tools/research_os_api/test_friend_provider_runtime.py::test_local_runtime_failure_does_not_fall_back_to_cloud_or_mock"
+          ]
+        },
+        {
+          "function_id": "cloud.fallback.preview",
+          "status": "MISSING_EXECUTOR",
+          "method": "NONE",
+          "route": "NOT_REGISTERED (no preview route; only per-request allow_cloud_fallback consent flag)",
+          "executor": "No canonical preview executor exists; ResearchOSHandler._friend_chat validates allow_cloud_fallback is True and Owner Special Flutter exposes a per-request consent chip",
+          "authorization": "No server preview authorization contract verified; local-first/consent boundary remains a package gap",
+          "input_schema": "NOT_REGISTERED",
+          "output_schema": "NOT_REGISTERED",
+          "approval": "No preview executor; explicit per-request consent is not a dry-run contract",
+          "timeout_retry": "NOT_REGISTERED",
+          "audit": "NOT_BOUND",
+          "tests": [
+            "tools/research_os_api/test_friend_provider_runtime.py::test_cloud_fallback_is_registered_only_when_explicitly_enabled_for_local_mode"
+          ]
+        },
+        {
+          "function_id": "cloud.fallback.execute",
+          "status": "PARTIAL",
+          "method": "POST",
+          "route": "/v1/ai/generate",
+          "executor": "ResearchOSHandler.do_POST -> _friend_chat -> Owner Friend /owner/chat -> ProviderRouter.complete(allow_cloud_fallback=true)",
+          "authorization": "Verified owner session required; cloud fallback occurs only when the authenticated request supplies literal allow_cloud_fallback=true and cloud fallback provider is explicitly enabled in local mode",
+          "input_schema": "JSON prompt plus allow_cloud_fallback:true; no silent fallback from untrusted context",
+          "output_schema": "{provider, model, text, route=friend, decision/metadata}",
+          "approval": "Explicit one-request user consent required; provider fallback is never automatic without consent",
+          "timeout_retry": "Single request; secondary provider used only within consent; no local-first duplicate-write recovery yet",
+          "audit": "No separate mutation audit; provider/router evidence remains separate; local-first proof and recovery remain open",
+          "tests": [
+            "tools/research_os_api/test_friend_provider_runtime.py::test_cloud_fallback_is_registered_only_when_explicitly_enabled_for_local_mode",
+            "tools/research_os_api/test_friend_provider_runtime.py::test_provider_router_never_uses_secondary_provider_without_per_request_consent",
+            "tools/research_os_api/test_api.py::test_generate_routes_through_friend_by_default"
+          ]
+        }
+      ]
     },
     {
       "id": "windows.lifecycle",
@@ -638,7 +1418,125 @@
       "tests": [
         ".github/workflows/research-os-phase-e-unified-windows-distribution.yml"
       ],
-      "risk": "CRITICAL"
+      "risk": "CRITICAL",
+      "function_bindings": [
+        {
+          "function_id": "install",
+          "status": "PARTIAL",
+          "method": "BACKEND_ONLY",
+          "route": "BACKEND_ONLY (workflow_dispatch/pull_request .github/workflows/research-os-phase-e-unified-windows-distribution.yml; no HTTP route)",
+          "executor": "Owner Special Setup.exe + owner_special/installer/install-platform-zip.ps1 + scripts/setup-research-os-windows.ps1; Phase E workflow installer install run uninstall E2E",
+          "authorization": "Repository-owner distribution workflow with explicit signing authorization; installer runs as Windows operator with code-signing environment gate",
+          "input_schema": "Staged canonical Platform ZIP, exact target SHA, optional signing authorization inputs",
+          "output_schema": "Installed Platform + Owner Special artifacts; install E2E evidence JSON",
+          "approval": "Explicit owner-triggered release/install workflow; unsigned candidates are marked explicitly",
+          "timeout_retry": "Exact-SHA validation and bounded installer E2E; no automatic release/deploy retry",
+          "audit": "Workflow uploads install E2E and provenance evidence; disposable VM and signature/provenance audit remain open",
+          "tests": [
+            "tools/test_phase_e_unified_windows_distribution.py::test_installer_e2e_is_bound",
+            "tools/test_phase_e_unified_windows_distribution.py::test_installer_e2e_runs_for_relevant_pull_requests",
+            "tools/test_phase_e_unified_windows_distribution.py::test_installer_uses_compatible_zip_extraction_overload"
+          ]
+        },
+        {
+          "function_id": "upgrade",
+          "status": "PARTIAL",
+          "method": "BACKEND_ONLY",
+          "route": "BACKEND_ONLY (.github/workflows/owner-special-friend.yml in-place upgrade validation; no HTTP route)",
+          "executor": "owner_special/scripts/validate-owner-installer.ps1 -Phase upgrade (workflow step 'In-place upgrade validation')",
+          "authorization": "Owner-triggered Windows workflow with installer validation and installed release provenance checks; operator/admin host required",
+          "input_schema": "Existing installed Owner Special setup and new Setup.exe path",
+          "output_schema": "In-place upgrade validation result and provenance evidence; no HTTP contract",
+          "approval": "Explicit workflow-triggered upgrade validation; not a user UI action",
+          "timeout_retry": "Single installer validation run; no automatic retry",
+          "audit": "Workflow logs and provenance verification; preserve-user-data proof and disposable VM lifecycle remain open",
+          "tests": [
+            "tools/test_phase_e_unified_windows_distribution.py::test_contract_reconciles"
+          ]
+        },
+        {
+          "function_id": "rollback",
+          "status": "MISSING_EXECUTOR",
+          "method": "NONE",
+          "route": "NOT_REGISTERED (no canonical installer rollback executor; backup restore is a separate storage function)",
+          "executor": "No canonical installer rollback executor verified; existing restore utilities are storage backup/restore only and do not roll back installed service artifacts",
+          "authorization": "NOT_VERIFIED",
+          "input_schema": "NOT_REGISTERED",
+          "output_schema": "NOT_REGISTERED",
+          "approval": "Unsupported until a verified installer rollback executor and signature/provenance evidence exist",
+          "timeout_retry": "NOT_REGISTERED",
+          "audit": "NOT_BOUND",
+          "tests": []
+        },
+        {
+          "function_id": "service.start",
+          "status": "PARTIAL",
+          "method": "BACKEND_ONLY",
+          "route": "BACKEND_ONLY (scripts/research-os-service.ps1 -Action start; no HTTP route)",
+          "executor": "scripts/research-os-service.ps1 -> ResearchOS.ServiceHost.exe (tools/research_os_service/ResearchOS.ServiceHost.csproj) -> canonical server.py entrypoint",
+          "authorization": "Requires Windows administrator and installed Research OS Service; service host is the canonical API entrypoint",
+          "input_schema": "Service name (default ResearchOSService), data dir; installed service state",
+          "output_schema": "Running Research OS Service and bounded API listener readiness",
+          "approval": "Operator/admin service start; no HTTP mutation",
+          "timeout_retry": "Wait-ServiceState bounded to 20 seconds; service recovery restart policy configured; no HTTP retry",
+          "audit": "Windows service state/recovery configuration; runtime diagnostics are separate operator evidence",
+          "tests": [
+            "tools/test_phase_e_unified_windows_distribution.py::test_windows_service_uses_canonical_api_entrypoint"
+          ]
+        },
+        {
+          "function_id": "service.stop",
+          "status": "PARTIAL",
+          "method": "BACKEND_ONLY",
+          "route": "BACKEND_ONLY (scripts/research-os-service.ps1 -Action stop; no HTTP route)",
+          "executor": "scripts/research-os-service.ps1 -> Stop-ResearchOsServiceAndApi",
+          "authorization": "Requires Windows administrator and installed Research OS Service; stops only positively identified service/API listener",
+          "input_schema": "Service name (default ResearchOSService)",
+          "output_schema": "Stopped Research OS Service with API listener released",
+          "approval": "Operator/admin service stop; no HTTP mutation",
+          "timeout_retry": "Bounded stop with listener cleanup; no automatic retry",
+          "audit": "Windows service state and diagnostics; no user audit store",
+          "tests": [
+            "tools/test_phase_e_unified_windows_distribution.py::test_windows_service_uses_canonical_api_entrypoint",
+            "tools/test_windows_service_runtime_diagnostics.py::test_collects_service_process_socket_http_log_and_event_evidence"
+          ]
+        },
+        {
+          "function_id": "uninstall",
+          "status": "PARTIAL",
+          "method": "BACKEND_ONLY",
+          "route": "BACKEND_ONLY (scripts/research-os-service.ps1 -Action uninstall and installer E2E uninstall; no HTTP route)",
+          "executor": "scripts/research-os-service.ps1 -Action uninstall + owner-special installer uninstaller + Phase E workflow 'Installer install run uninstall E2E'",
+          "authorization": "Requires Windows administrator; uninstall E2E verifies services absent and ports released under repository-owner workflow authority",
+          "input_schema": "Installed distribution/root and service name",
+          "output_schema": "Services and install root removed; ports released; uninstall evidence",
+          "approval": "Operator/admin uninstall after explicit workflow run",
+          "timeout_retry": "Bounded environment cleanup; no automatic retry",
+          "audit": "Phase E uninstall evidence JSON; disposable VM/user-data preservation proof remains open",
+          "tests": [
+            "tools/test_phase_e_unified_windows_distribution.py::test_uninstall_run_uses_native_powershell_and_unique_ids",
+            "tools/test_phase_e_unified_windows_distribution.py::test_installer_e2e_requires_uninstall"
+          ]
+        },
+        {
+          "function_id": "artifact.verify",
+          "status": "PARTIAL",
+          "method": "BACKEND_ONLY",
+          "route": "BACKEND_ONLY (tools/verify_windows_authenticode_release.py + Phase E workflow sign/verify steps; no HTTP route)",
+          "executor": "tools/verify_windows_authenticode_release.py::verify_release -> verify_signature; Phase E workflow Authenticode sign and verify steps",
+          "authorization": "Owner-authorized code-signing environment only; verifier requires trusted non-self-issued CA signer and exact SHA evidence",
+          "input_schema": "Release root, target_sha, CA file; signing/evidence JSON",
+          "output_schema": "Signature verification report; mixed signers/self-signed/missing evidence fail closed",
+          "approval": "Explicit owner-authorized signing/verification workflow; unsigned candidates marked NOT_SIGNED",
+          "timeout_retry": "Fail-closed verification with no automatic retry",
+          "audit": "CODE_SIGNING_EVIDENCE.json and workflow evidence; disposable VM installer qualification remains open",
+          "tests": [
+            "tools/test_verify_windows_authenticode_release.py::test_accepts_exact_sha_signed_setup_and_every_zip_exe",
+            "tools/test_verify_windows_authenticode_release.py::test_rejects_self_issued_certificate",
+            "tools/test_verify_windows_authenticode_release.py::test_rejects_missing_signing_evidence"
+          ]
+        }
+      ]
     },
     {
       "id": "evidence.audit",
@@ -678,6 +1576,56 @@
           "tests": [
             "tools/research_os_api/test_package_control_playwright.js",
             "tools/research_os_api/test_control_center_audit_store.py"
+          ]
+        },
+        {
+          "function_id": "evidence.write",
+          "status": "PARTIAL",
+          "method": "POST",
+          "route": "/api/v1/evidence",
+          "executor": "CloudLocalHTTP._append_evidence -> CloudLocalStore.append_evidence",
+          "authorization": "Agent bearer token required; job/owner scoped to authenticated agent; evidence is server-scoped and append-only",
+          "input_schema": "JSON job_id, stage_id?, event_type, result?, source_sha?, lease_fingerprint?, artifact_hashes?, previous_evidence_id?",
+          "output_schema": "201 appended Evidence record with correlation_id and policy_decision_id",
+          "approval": "Agent appends execution evidence for its own job; no owner approval per event",
+          "timeout_retry": "Single append-only write; validation errors fail closed; no retry",
+          "audit": "Evidence records are append-only in CloudLocalStore; unified provenance/atomicity across all stores remains open",
+          "tests": [
+            "tools/research_os_api/test_cloud_local_http.py::test_agent_evidence_is_server_scoped_and_append_only"
+          ]
+        },
+        {
+          "function_id": "evidence.read",
+          "status": "OBSERVE_ONLY",
+          "method": "GET",
+          "route": "/api/v1/jobs/{job_id}/evidence?limit=...&offset=...",
+          "executor": "CloudLocalHTTP._get -> CloudLocalStore.list_evidence (job owner existence checked first)",
+          "authorization": "Verified Research OS session required; owner_id derived from principal; foreign job returns 404; bounded pagination",
+          "input_schema": "job_id path; limit (1-250), offset (0-1000000)",
+          "output_schema": "{evidence, count, limit, offset, has_more}",
+          "approval": "Read-only owner-scoped evidence inspection",
+          "timeout_retry": "Single bounded read; no retry",
+          "audit": "Read-only evidence query; records remain append-only",
+          "tests": [
+            "tools/research_os_api/test_cloud_local_http.py::test_jobs_agents_and_evidence_reads_are_authenticated_and_owner_scoped",
+            "tools/research_os_api/test_cloud_local_http.py::test_agent_and_evidence_reads_support_bounded_owner_scoped_pagination"
+          ]
+        },
+        {
+          "function_id": "audit.append",
+          "status": "PARTIAL",
+          "method": "POST",
+          "route": "/v1/control-center/audits",
+          "executor": "ResearchOSHandler.do_POST -> save_control_center_audit (plus CloudLocalStore.append_recovery_audit for lease recovery)",
+          "authorization": "Verified signed Research OS session required; audit records scoped to session user_id; recovery audit is server-generated within the recovery transaction",
+          "input_schema": "JSON audit snapshot {audit_id, observed_at, status, source, checks}; validated and bounded",
+          "output_schema": "201 persisted audit record; duplicate audit_id is idempotent; recovery audit is linked to recovery response",
+          "approval": "User-initiated audit snapshot or server-generated recovery audit; no generic impersonation",
+          "timeout_retry": "Single bounded write; duplicate idempotent; no automatic retry",
+          "audit": "Persisted owner-scoped audit store; unified cross-store provenance/atomicity and retention remain open",
+          "tests": [
+            "tools/research_os_api/test_control_center_audit_http.py::test_audit_history_is_persisted_and_scoped_to_session_identity",
+            "tools/research_os_api/test_control_center_audit_store.py::test_duplicate_audit_id_is_idempotent"
           ]
         }
       ]
@@ -759,7 +1707,59 @@
         "no general package executor"
       ],
       "tests": [],
-      "risk": "MEDIUM"
+      "risk": "MEDIUM",
+      "function_bindings": [
+        {
+          "function_id": "repository.inspect",
+          "status": "OBSERVE_ONLY",
+          "method": "GET",
+          "route": "/v1/github/repositories?account_id=...&page=... and /v1/github/dashboard?repository=owner/name",
+          "executor": "ResearchOSHandler.do_GET -> _authorize_github_account_control -> github_status.repositories / github_status.dashboard",
+          "authorization": "Read-only GitHub API integration; account catalog tokens stay server-side and explicit account selection is required when multiple accounts exist; dashboard account_id only invokes account control when supplied",
+          "input_schema": "Query account_id, page; dashboard repository owner/name and optional account_id",
+          "output_schema": "{account_id, repositories:[...], page, per_page, has_more, read_only=true}; dashboard commits/pull_requests/workflow_runs/artifacts summary",
+          "approval": "Read-only repository inspection; no write capability or mutation UI",
+          "timeout_retry": "Bounded GitHub API GET; per_page clamped to 100; no automatic retry policy in handler",
+          "audit": "No mutation audit required for read-only GitHub observation; credentials never returned",
+          "tests": [
+            "tools/research_os_api/test_github_status_accounts.py::test_repository_listing_uses_selected_token",
+            "tools/research_os_api/test_github_status_accounts.py::test_multiple_accounts_require_explicit_selection",
+            "tools/research_os_api/test_github_status_accounts.py::test_account_catalog_never_returns_token"
+          ]
+        },
+        {
+          "function_id": "workflow.inspect",
+          "status": "OBSERVE_ONLY",
+          "method": "GET",
+          "route": "/v1/github/dashboard?repository=owner/name",
+          "executor": "ResearchOSHandler.do_GET -> github_status.dashboard (workflow_runs projection from /actions/runs?per_page=5)",
+          "authorization": "Read-only GitHub API observation; repository path validated as owner/name; no write capability",
+          "input_schema": "Query repository owner/name, optional account_id",
+          "output_schema": "Dashboard workflow_runs:[name,status,conclusion,branch,event,updated_at,url]",
+          "approval": "Read-only workflow inspection; no workflow trigger or mutation",
+          "timeout_retry": "Single bounded GitHub API read; no retry",
+          "audit": "No mutation audit required; read-only observation",
+          "tests": [
+            "tools/research_os_api/test_github_status_accounts.py::test_multiple_accounts_require_explicit_selection"
+          ]
+        },
+        {
+          "function_id": "artifact.inspect",
+          "status": "OBSERVE_ONLY",
+          "method": "GET",
+          "route": "/v1/github/dashboard?repository=owner/name (artifacts projection; helper github_status.artifacts has no dedicated HTTP route)",
+          "executor": "ResearchOSHandler.do_GET -> github_status.dashboard -> _artifact_items (helper github_status.artifacts exists without route)",
+          "authorization": "Read-only GitHub API observation; repository path validated; artifact archive download URL is metadata only, no download/write action",
+          "input_schema": "Query repository owner/name, optional account_id",
+          "output_schema": "Dashboard artifacts:[id,name,size_in_bytes,created_at,expires_at,expired,digest,workflow_run metadata]",
+          "approval": "Read-only artifact metadata inspection; no artifact download or write",
+          "timeout_retry": "Single bounded GitHub API read (per_page=30); no retry",
+          "audit": "No mutation audit required; read-only observation",
+          "tests": [
+            "tools/research_os_api/test_github_status_accounts.py::test_repository_listing_uses_selected_token"
+          ]
+        }
+      ]
     },
     {
       "id": "owner.friend",
@@ -776,7 +1776,26 @@
         "never share generic user tenant control plane"
       ],
       "tests": [],
-      "risk": "CRITICAL"
+      "risk": "CRITICAL",
+      "function_bindings": [
+        {
+          "function_id": "owner.health.inspect",
+          "status": "BLOCKED_EXTERNAL",
+          "method": "GET",
+          "route": "GET /owner/health on the separate loopback-only Owner Special service (not a user-tenant Research OS API route)",
+          "executor": "owner_special/research_os_friend/service.py do_GET /owner/health -> {status:ok, edition:owner-special, version, loopback_only:true}",
+          "authorization": "Separate protected Owner Friend service and data root; loopback-only service, never merged into user tenant control plane; external backup/recovery approval remains blocked",
+          "input_schema": "No body; loopback request",
+          "output_schema": "{status:'ok', edition:'owner-special', version, loopback_only:true}",
+          "approval": "Read-only Owner health probe; separate approved backup/recovery plan still required",
+          "timeout_retry": "Single loopback health probe; installer validation retries within bounded timeout",
+          "audit": "No mutation audit; protected Owner Friend logs are separate from user tenant evidence",
+          "tests": [
+            "tools/test_phase_e_unified_windows_distribution.py::test_owner_friend_lifecycle_health_monitor_tolerates_transient_latency",
+            "owner_special/scripts/validate-owner-installer.ps1"
+          ]
+        }
+      ]
     }
   ],
   "required_gates": [

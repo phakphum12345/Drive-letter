@@ -6,9 +6,9 @@ import unittest
 from pathlib import Path
 
 try:
-    from .package_control_inventory import load_package_inventory
+    from .package_control_inventory import ALLOWED_FUNCTION_STATES, load_package_inventory
 except ImportError:
-    from package_control_inventory import load_package_inventory
+    from package_control_inventory import ALLOWED_FUNCTION_STATES, load_package_inventory
 
 
 class PackageControlInventoryTests(unittest.TestCase):
@@ -115,6 +115,33 @@ class PackageControlInventoryTests(unittest.TestCase):
             path.write_text("{broken", encoding="utf-8")
             with self.assertRaisesRegex(RuntimeError, "unavailable or invalid"):
                 load_package_inventory(path)
+
+    def test_every_declared_function_has_a_disposition_and_source_reference(self):
+        inventory = load_package_inventory()
+        self.assertEqual(18, inventory["count"])
+        declared = 0
+        for package in inventory["packages"]:
+            bindings = package.get("function_bindings", [])
+            binding_ids = [binding["function_id"] for binding in bindings]
+            self.assertEqual(len(binding_ids), len(set(binding_ids)), package["id"])
+            self.assertEqual(set(package["functions"]), set(binding_ids), package["id"])
+            for binding in bindings:
+                declared += 1
+                self.assertIn(binding["status"], ALLOWED_FUNCTION_STATES, binding)
+                self.assertTrue(str(binding.get("executor", "")).strip(), binding)
+                source_reference = " ".join(
+                    str(binding.get(field, ""))
+                    for field in ("executor", "route", "method")
+                )
+                self.assertTrue(
+                    any(
+                        token in source_reference
+                        for token in (".py", ".ps1", ".yml", ".dart", "/", "::", "NOT_REGISTERED")
+                    ),
+                    binding,
+                )
+                self.assertIsInstance(binding.get("tests"), list, binding)
+        self.assertEqual(76, declared)
 
 
 if __name__ == "__main__":

@@ -27,7 +27,7 @@ The consolidated implementation has passing exact-head repository CI and passing
 - Local-first Ollama and explicit one-request-consent Gemini fallback; no silent cloud transfer.
 - Package/function inventory and Function Inspector with allowlisted reads, owner scope, redaction, pagination, bounded output, Chromium E2E and lockout for unbound functions.
 
-Inventory: **18 packages, 76 declared functions, 16 verified executor bindings, 1 source-backed partial binding, and 59 functions without verified executor bindings**. Remaining functions are partial/unknown/blocked; no UI-only or fake executor is treated as a working server action.
+Inventory: **18 packages, 76 declared functions, 16 verified executor bindings, 47 source-backed partial bindings, and 13 functions without verified executor bindings**. Every declared function has a machine-readable disposition and source reference; remaining non-verified dispositions are OBSERVE_ONLY/MISSING_EXECUTOR/BLOCKED_EXTERNAL, and no UI-only or fake executor is treated as a working server action.
 
 ## Exact PR-head CI
 
@@ -60,7 +60,7 @@ PR #129 was merged into main as commit `3faca55e0afd017c7970c576339d0af3b16ae977
 
 ## Package and function inventory reconciliation — 2026-11-29
 
-The machine-readable inventory describes **18 packages and 76 declared functions**. **16 functions across 8 packages have verified executor bindings**, with **1 source-backed partial binding** and **59 functions have no verified executor binding**. All 60 non-verified functions remain non-executable in the Function Inspector. The inventory is a capability map, not a claim that every declared function is implemented.
+The machine-readable inventory describes **18 packages and 76 declared functions**. **16 functions across 8 packages have verified executor bindings**, with **47 source-backed partial bindings** and **13 functions have no verified executor binding** outside the partial-contract set (OBSERVE_ONLY/MISSING_EXECUTOR/BLOCKED_EXTERNAL). Every declared function now has an explicit machine-readable disposition and source reference. All 60 non-verified functions remain non-executable in the Function Inspector. The inventory is a capability map, not a claim that every declared function is implemented.
 
 API-key lifecycle remains PARTIAL because credential digest storage and management metadata/audit are separate persistence writes without coordinated atomicity. Workspace list/search now have verified owner-scoped GET executors, correlated content-free access events, and read-only Function Inspector runners. Runtime log retention/central collection, approved legacy owner mapping, and durable staging/UI acceptance remain open. Production remains **NOT_READY_FOR_PRODUCTION** until the approved external acceptance gates in this report are closed.
 
@@ -105,7 +105,7 @@ API-key lifecycle remains PARTIAL because credential digest storage and manageme
 - The V2 workspace catalog and knowledge search now enforce owner scope derived only from the verified session principal. Foreign-owner and legacy ownerless workspace reads return the same 404 response.
 - Workspace index schema v2 reads schema-v1 data without destructive migration; ownerless legacy workspaces remain stored but are hidden pending an approved ownership mapping. Record identity is workspace-scoped and regression-tested across restart.
 - Test evidence: 6 workspace-engine tests, 9 V2 HTTP tests, 10 inventory-validator tests, and the complete API suite (520 tests, 5 skipped) passed. New workspace creation rejects missing owner assignment.
-- The machine inventory counts now stand at 18 packages / 76 functions / 16 verified bindings / 1 partial binding / 59 unbound. Workspace list/search have verified owner-scoped GET executors, correlated content-free access events and read-only Function Inspector runners. Runtime log retention/central collection, approved legacy owner mapping and local/durable staging acceptance remain open.
+- The machine inventory counts now stand at 18 packages / 76 functions / 16 verified bindings / 47 partial bindings / 13 other non-executable dispositions (OBSERVE_ONLY, MISSING_EXECUTOR, BLOCKED_EXTERNAL). Every declared function has a disposition and source reference. Workspace list/search have verified owner-scoped GET executors, correlated content-free access events and read-only Function Inspector runners. Runtime log retention/central collection, approved legacy owner mapping and local/durable staging acceptance remain open.
 - This is source/CI evidence only. Workspace onboarding on approved durable staging and the full user journey remain BLOCKED; overall status remains **NOT_READY_FOR_PRODUCTION**.
 
 
