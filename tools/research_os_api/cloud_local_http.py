@@ -181,6 +181,8 @@ class CloudLocalHTTP:
             return self._heartbeat(headers, body)
         if parts == ["api", "v1", "agents", "claim"]:
             return self._claim(headers, body)
+        if parts == ["api", "v1", "agents", "token", "rotate"]:
+            return self._rotate_agent_token(headers)
         if parts == ["api", "v1", "evidence"]:
             return self._append_evidence(headers, body)
         if len(parts) == 6 and parts[:3] == ["api", "v1", "jobs"] and parts[4:] == ["evidence", "recover"]:
@@ -231,6 +233,18 @@ class CloudLocalHTTP:
         if len(parts) == 5 and parts[:3] == ["api", "v1", "agents"] and parts[4] == "revoke":
             revoked = self.store.revoke_agent(owner_id, parts[3])
             return self._response(200, revoked=True) if revoked else self._response(404, error="agent_not_found")
+        if len(parts) == 5 and parts[:3] == ["api", "v1", "agents"] and parts[4] == "rotate-token":
+            rotated = self.store.rotate_agent_token(owner_id, parts[3])
+            if not rotated:
+                return self._response(404, error="agent_not_found")
+            agent, token = rotated
+            error = self._validate("agent", agent)
+            if error:
+                raise ValueError(error)
+            return self._response(
+                200, agent=agent, agent_token=token, token_delivery="one_time",
+                token_expires_at=agent.get("token_expires_at"),
+            )
 
         # Agent-only routes must never fall through to user-session authorization.
         if len(parts) == 5 and parts[:3] == ["api", "v1", "jobs"] and parts[4] in {"lease", "transition"}:
@@ -320,7 +334,10 @@ class CloudLocalHTTP:
         if error:
             self.store.revoke_agent(owner_id, agent["agent_id"])
             raise ValueError(error)
-        return self._response(201, agent=agent, agent_token=token, token_delivery="one_time")
+        return self._response(
+            201, agent=agent, agent_token=token, token_delivery="one_time",
+            token_expires_at=agent.get("token_expires_at"),
+        )
 
     def _heartbeat(self, headers: Any, body: dict[str, Any]) -> tuple[int, dict[str, Any]]:
         identity = self._agent(headers)
@@ -345,9 +362,35 @@ class CloudLocalHTTP:
         identity = self._agent(headers)
         if identity is None:
             return self._response(401, error="agent_authentication_required")
-        job = self.store.claim_local_job(identity["owner_id"], identity["agent_id"],
-                                         int(body.get("lease_seconds", 60)))
+        if identity["agent"].get("lifecycle_state") == "OFFLINE":
+            return self._response(409, error="agent_offline")
+        try:
+            job = self.store.claim_local_job(identity["owner_id"], identity["agent_id"],
+                                             int(body.get("lease_seconds", 60)))
+        except ValueError as exc:
+            code = str(exc)
+            if code == "agent_offline":
+                return self._response(409, error=code)
+            if code == "agent_token_expired":
+                return self._response(401, error=code)
+            raise
         return self._response(200, job=job)
+
+    def _rotate_agent_token(self, headers: Any) -> tuple[int, dict[str, Any]]:
+        identity = self._agent(headers)
+        if identity is None:
+            return self._response(401, error="agent_authentication_required")
+        rotated = self.store.rotate_agent_token(identity["owner_id"], identity["agent_id"])
+        if not rotated:
+            return self._response(409, error="agent_revoked")
+        agent, token = rotated
+        error = self._validate("agent", agent)
+        if error:
+            raise ValueError(error)
+        return self._response(
+            200, agent=agent, agent_token=token, token_delivery="one_time",
+            token_expires_at=agent.get("token_expires_at"),
+        )
 
     def _create_checkpoint(self, headers: Any, body: dict[str, Any], job_id: str) -> tuple[int, dict[str, Any]]:
         identity = self._agent(headers)

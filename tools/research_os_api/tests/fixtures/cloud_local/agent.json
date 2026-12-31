@@ -22,5 +22,9 @@
   "agent_version": "0.1.0",
   "last_heartbeat_at": "2026-11-03T00:00:00Z",
   "registered_at": "2026-11-02T00:00:00Z",
-  "revoked_at": null
+  "revoked_at": null,
+  "token_expires_at": "2026-11-03T01:00:00Z",
+  "token_rotated_at": null,
+  "token_generation": 1,
+  "negotiated_protocol_version": "1.0"
 }

@@ -82,6 +82,31 @@ class CloudLocalContractTests(unittest.TestCase):
         validator = Draft202012Validator(self.schemas["agent.schema.json"])
         self.assertFalse(validator.is_valid(agent))
 
+    def test_agent_token_metadata_is_valid_but_raw_tokens_are_rejected(self):
+        validator = Draft202012Validator(
+            self.schemas["agent.schema.json"], format_checker=FormatChecker()
+        )
+        agent = self.load_json(FIXTURE_ROOT / "agent.json")
+        agent.update(
+            token_expires_at="2026-11-03T01:00:00Z", token_rotated_at=None,
+            token_generation=1, negotiated_protocol_version="1.0",
+        )
+        self.assertTrue(validator.is_valid(agent))
+        agent["agent_token"] = "must-not-be-serialized"
+        self.assertFalse(validator.is_valid(agent))
+
+    def test_agent_token_metadata_types_are_enforced(self):
+        validator = Draft202012Validator(self.schemas["agent.schema.json"])
+        agent = self.load_json(FIXTURE_ROOT / "agent.json")
+        agent["token_generation"] = 0
+        self.assertFalse(validator.is_valid(agent))
+        agent = self.load_json(FIXTURE_ROOT / "agent.json")
+        agent["token_expires_at"] = 12345
+        self.assertFalse(validator.is_valid(agent))
+        agent = self.load_json(FIXTURE_ROOT / "agent.json")
+        agent["negotiated_protocol_version"] = "v1"
+        self.assertFalse(validator.is_valid(agent))
+
     def test_checkpoint_rejects_transcript_or_reasoning_fields(self):
         checkpoint = self.load_json(FIXTURE_ROOT / "checkpoint.json")
         checkpoint["full_transcript"] = "not permitted"

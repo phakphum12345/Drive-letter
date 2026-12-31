@@ -34,10 +34,67 @@ def _digest(token: str) -> str:
     return hashlib.sha256(token.encode("utf-8")).hexdigest()
 
 
+def _parse_stamp(value: Any) -> datetime | None:
+    if not value:
+        return None
+    try:
+        parsed = datetime.fromisoformat(str(value).replace("Z", "+00:00"))
+    except ValueError:
+        return None
+    return parsed if parsed.tzinfo is not None else parsed.replace(tzinfo=timezone.utc)
+
+
+def _version_tuple(value: Any) -> tuple[int, ...]:
+    parts = str(value or "").strip().split(".")
+    if not parts or not all(part.isdigit() for part in parts):
+        raise ValueError("agent_version_invalid")
+    return tuple(int(part) for part in parts)
+
+
+def _version_lt(left: tuple[int, ...], right: tuple[int, ...]) -> bool:
+    width = max(len(left), len(right))
+    return left + (0,) * (width - len(left)) < right + (0,) * (width - len(right))
+
+
+def _bounded_int(raw: Any, default: int, low: int, high: int) -> int:
+    try:
+        value = int(raw)
+    except (TypeError, ValueError):
+        value = default
+    return max(low, min(value, high))
+
+
 class CloudLocalStore:
     """Transactional storage with owner scoping and lease fencing."""
 
-    def __init__(self, database_url: str | None = None, *, sqlite_path: str | Path | None = None):
+    def __init__(
+        self,
+        database_url: str | None = None,
+        *,
+        sqlite_path: str | Path | None = None,
+        agent_token_ttl_seconds: int | None = None,
+        agent_offline_after_seconds: int | None = None,
+        supported_protocol_versions: tuple[str, ...] | list[str] | None = None,
+        min_agent_version: str | None = None,
+    ):
+        self.agent_token_ttl_seconds = _bounded_int(
+            agent_token_ttl_seconds if agent_token_ttl_seconds is not None else os.getenv("RESEARCH_OS_LOCAL_AGENT_TOKEN_TTL_SECONDS", "3600"),
+            3600, 60, 86400,
+        )
+        self.agent_offline_after_seconds = _bounded_int(
+            agent_offline_after_seconds if agent_offline_after_seconds is not None else os.getenv("RESEARCH_OS_LOCAL_AGENT_OFFLINE_AFTER_SECONDS", "90"),
+            90, 30, 3600,
+        )
+        if supported_protocol_versions is None:
+            raw_protocols = os.getenv("RESEARCH_OS_LOCAL_AGENT_SUPPORTED_PROTOCOLS", "1.0").split(",")
+        elif isinstance(supported_protocol_versions, str):
+            raw_protocols = supported_protocol_versions.split(",")
+        else:
+            raw_protocols = list(supported_protocol_versions)
+        protocols = tuple(str(item).strip() for item in raw_protocols if str(item).strip())
+        self.supported_protocol_versions = protocols or ("1.0",)
+        self.min_agent_version = str(min_agent_version or os.getenv("RESEARCH_OS_LOCAL_AGENT_MIN_VERSION", "1.0.0")).strip() or "1.0.0"
+        _version_tuple(self.min_agent_version)
         configured = (database_url or os.getenv("RESEARCH_OS_DATABASE_URL") or "").strip()
         self._pg_pool = None
         if configured.startswith(("postgres://", "postgresql://")):
@@ -280,17 +337,46 @@ class CloudLocalStore:
                 return None
             return str(row["owner_id"])
 
+    def validate_agent_compatibility(self, protocol_versions: Any, agent_version: Any) -> str:
+        """Return the negotiated protocol version or fail closed with an explicit code."""
+        if not isinstance(protocol_versions, list):
+            raise ValueError("unsupported_protocol_version")
+        common = [
+            item for item in protocol_versions
+            if isinstance(item, str) and item in self.supported_protocol_versions
+        ]
+        if not common:
+            raise ValueError("unsupported_protocol_version")
+        negotiated = max(common, key=_version_tuple)
+        parsed_version = _version_tuple(agent_version)
+        if _version_lt(parsed_version, _version_tuple(self.min_agent_version)):
+            raise ValueError("agent_version_unsupported")
+        return negotiated
+
+    @staticmethod
+    def _agent_token_expired(payload: dict[str, Any], now: datetime | None = None) -> bool:
+        expires = _parse_stamp(payload.get("token_expires_at"))
+        return expires is None or expires <= (now or _now())
+
+    def _agent_stale(self, payload: dict[str, Any], now: datetime | None = None) -> bool:
+        last = _parse_stamp(payload.get("last_heartbeat_at"))
+        return last is None or ((now or _now()) - last) > timedelta(seconds=self.agent_offline_after_seconds)
+
     def enroll_agent(self, grant_token: str, *, owner_id: str, device_id: str,
                      protocol_versions: list[str], capabilities: list[dict[str, str]],
                      os_name: str, agent_version: str, os_version: str = "") -> tuple[dict[str, Any], str]:
+        negotiated = self.validate_agent_compatibility(protocol_versions, agent_version)
         now, agent_id, token = _now(), "agent-" + uuid.uuid4().hex, secrets.token_urlsafe(48)
         stamp = _stamp(now)
+        token_expires_at = _stamp(now + timedelta(seconds=self.agent_token_ttl_seconds))
         payload = {
             "contract_version": "1.0", "agent_id": agent_id, "owner_id": owner_id,
             "device_id": device_id, "protocol_versions": protocol_versions,
             "capabilities": capabilities, "lifecycle_state": "ACTIVE", "os_name": os_name,
             "os_version": os_version, "agent_version": agent_version,
             "last_heartbeat_at": stamp, "registered_at": stamp, "revoked_at": None,
+            "token_expires_at": token_expires_at, "token_rotated_at": None,
+            "token_generation": 1, "negotiated_protocol_version": negotiated,
         }
         with self._transaction() as db:
             grant = self._execute(db, "SELECT owner_id,expires_at,used_at FROM cloud_local_enrollment_grants WHERE grant_hash=?",
@@ -307,43 +393,124 @@ class CloudLocalStore:
         return payload, token
 
     def authenticate_agent(self, token: str) -> dict[str, Any] | None:
-        with self._reader() as db:
+        with self._transaction() as db:
             row = self._execute(db, "SELECT owner_id,agent_id,lifecycle_state,payload FROM cloud_local_agents WHERE token_hash=?",
                                 (_digest(token),)).fetchone()
-            if not row or row["lifecycle_state"] != "ACTIVE":
+            if not row or row["lifecycle_state"] == "REVOKED":
                 return None
-            return {"owner_id": row["owner_id"], "agent_id": row["agent_id"], "agent": self._payload(row)}
+            payload = self._payload(row)
+            now = _now()
+            if self._agent_token_expired(payload, now):
+                return None
+            state = str(row["lifecycle_state"])
+            negotiated = None
+            try:
+                negotiated = self.validate_agent_compatibility(
+                    payload.get("protocol_versions"), payload.get("agent_version")
+                )
+            except ValueError:
+                state = "DEGRADED"
+            if state == "ACTIVE" and self._agent_stale(payload, now):
+                state = "OFFLINE"
+            changed = False
+            if payload.get("lifecycle_state") != state or str(row["lifecycle_state"]) != state:
+                payload["lifecycle_state"] = state
+                changed = True
+            if negotiated is not None and payload.get("negotiated_protocol_version") != negotiated:
+                payload["negotiated_protocol_version"] = negotiated
+                changed = True
+            if changed:
+                self._execute(
+                    db,
+                    "UPDATE cloud_local_agents SET lifecycle_state=?,payload=? WHERE owner_id=? AND agent_id=?",
+                    (state, json.dumps(payload, ensure_ascii=False, sort_keys=True),
+                     row["owner_id"], row["agent_id"]),
+                )
+            return {"owner_id": row["owner_id"], "agent_id": row["agent_id"], "agent": payload}
 
     def heartbeat_agent(self, owner_id: str, agent_id: str,
                         capabilities: list[dict[str, str]] | None = None) -> dict[str, Any] | None:
-        stamp = _stamp()
+        now = _now()
+        stamp = _stamp(now)
+        error = None
         with self._transaction() as db:
             row = self._execute(db, "SELECT payload,lifecycle_state FROM cloud_local_agents WHERE owner_id=? AND agent_id=?",
                                 (owner_id, agent_id)).fetchone()
             if not row or row["lifecycle_state"] == "REVOKED":
                 return None
             payload = self._payload(row)
-            if capabilities is not None:
-                payload["capabilities"] = capabilities
-            payload.update(lifecycle_state="ACTIVE", last_heartbeat_at=stamp)
-            self._execute(db, """UPDATE cloud_local_agents SET lifecycle_state='ACTIVE',payload=?,last_heartbeat_at=?
+            if self._agent_token_expired(payload, now):
+                return None
+            try:
+                negotiated = self.validate_agent_compatibility(
+                    payload.get("protocol_versions"), payload.get("agent_version")
+                )
+            except ValueError as exc:
+                error = str(exc)
+                payload["lifecycle_state"] = "DEGRADED"
+                self._execute(db, """UPDATE cloud_local_agents SET lifecycle_state='DEGRADED',payload=?
+                    WHERE owner_id=? AND agent_id=?""",
+                    (json.dumps(payload, ensure_ascii=False, sort_keys=True), owner_id, agent_id))
+            else:
+                if capabilities is not None:
+                    payload["capabilities"] = capabilities
+                payload.update(
+                    lifecycle_state="ACTIVE", last_heartbeat_at=stamp,
+                    negotiated_protocol_version=negotiated,
+                )
+                self._execute(db, """UPDATE cloud_local_agents SET lifecycle_state='ACTIVE',payload=?,last_heartbeat_at=?
+                    WHERE owner_id=? AND agent_id=?""",
+                    (json.dumps(payload, ensure_ascii=False, sort_keys=True), stamp, owner_id, agent_id))
+                return payload
+        if error:
+            raise ValueError(error)
+        return None
+
+    def rotate_agent_token(self, owner_id: str, agent_id: str) -> tuple[dict[str, Any], str] | None:
+        """Rotate an Agent bearer token; the old token stops authenticating immediately."""
+        now, token = _now(), secrets.token_urlsafe(48)
+        stamp = _stamp(now)
+        with self._transaction() as db:
+            row = self._execute(db, "SELECT payload,lifecycle_state FROM cloud_local_agents WHERE owner_id=? AND agent_id=?",
+                                (owner_id, agent_id)).fetchone()
+            if not row or row["lifecycle_state"] == "REVOKED":
+                return None
+            payload = self._payload(row)
+            payload.update(
+                token_expires_at=_stamp(now + timedelta(seconds=self.agent_token_ttl_seconds)),
+                token_rotated_at=stamp,
+                token_generation=int(payload.get("token_generation") or 1) + 1,
+            )
+            self._execute(db, """UPDATE cloud_local_agents SET token_hash=?,payload=?
                 WHERE owner_id=? AND agent_id=?""",
-                (json.dumps(payload, ensure_ascii=False, sort_keys=True), stamp, owner_id, agent_id))
-            return payload
+                (_digest(token), json.dumps(payload, ensure_ascii=False, sort_keys=True), owner_id, agent_id))
+            return payload, token
 
     def list_agents(
         self, owner_id: str, limit: int = 50, offset: int = 0
     ) -> list[dict[str, Any]]:
         bounded_limit = max(1, min(int(limit), 101))
         bounded_offset = max(0, min(int(offset), 1_000_000))
-        with self._reader() as db:
+        now = _now()
+        with self._transaction() as db:
             rows = self._execute(
                 db,
-                """SELECT payload FROM cloud_local_agents WHERE owner_id=?
+                """SELECT agent_id,payload FROM cloud_local_agents WHERE owner_id=?
                    ORDER BY created_at DESC, agent_id DESC LIMIT ? OFFSET ?""",
                 (owner_id, bounded_limit, bounded_offset),
             ).fetchall()
-            return [self._payload(row) for row in rows]
+            agents = []
+            for row in rows:
+                payload = self._payload(row)
+                if payload.get("lifecycle_state") == "ACTIVE" and self._agent_stale(payload, now):
+                    payload["lifecycle_state"] = "OFFLINE"
+                    self._execute(
+                        db,
+                        "UPDATE cloud_local_agents SET lifecycle_state='OFFLINE',payload=? WHERE owner_id=? AND agent_id=?",
+                        (json.dumps(payload, ensure_ascii=False, sort_keys=True), owner_id, row["agent_id"]),
+                    )
+                agents.append(payload)
+            return agents
 
     def transition_job(self, owner_id: str, agent_id: str, job_id: str, lease_token: str,
                        status: str, output_refs: list[dict[str, Any]] | None = None,
@@ -459,9 +626,36 @@ class CloudLocalStore:
 
             agent_row = self._execute(db, "SELECT payload,lifecycle_state FROM cloud_local_agents WHERE owner_id=? AND agent_id=?",
                                       (owner_id, agent_id)).fetchone()
-            if not agent_row or agent_row["lifecycle_state"] != "ACTIVE":
+            if not agent_row or agent_row["lifecycle_state"] == "REVOKED":
                 raise ValueError("agent_not_active")
-            capabilities = {item.get("name") for item in self._payload(agent_row).get("capabilities", [])}
+            agent_payload = self._payload(agent_row)
+            try:
+                self.validate_agent_compatibility(
+                    agent_payload.get("protocol_versions"), agent_payload.get("agent_version")
+                )
+            except ValueError:
+                if agent_row["lifecycle_state"] != "DEGRADED":
+                    agent_payload["lifecycle_state"] = "DEGRADED"
+                    self._execute(
+                        db, "UPDATE cloud_local_agents SET lifecycle_state='DEGRADED',payload=? WHERE owner_id=? AND agent_id=?",
+                        (json.dumps(agent_payload, ensure_ascii=False, sort_keys=True), owner_id, agent_id),
+                    )
+                raise
+            if self._agent_token_expired(agent_payload, now):
+                raise ValueError("agent_token_expired")
+            agent_state = str(agent_row["lifecycle_state"])
+            if agent_state == "ACTIVE" and self._agent_stale(agent_payload, now):
+                agent_payload["lifecycle_state"] = "OFFLINE"
+                self._execute(
+                    db, "UPDATE cloud_local_agents SET lifecycle_state='OFFLINE',payload=? WHERE owner_id=? AND agent_id=?",
+                    (json.dumps(agent_payload, ensure_ascii=False, sort_keys=True), owner_id, agent_id),
+                )
+                agent_state = "OFFLINE"
+            if agent_state == "OFFLINE":
+                raise ValueError("agent_offline")
+            if agent_state != "ACTIVE":
+                raise ValueError("agent_not_active")
+            capabilities = {item.get("name") for item in agent_payload.get("capabilities", [])}
             sql = """SELECT job_id,payload FROM cloud_local_jobs WHERE owner_id=?
                 AND status IN ('QUEUED','WAITING_FOR_LOCAL_AGENT') AND execution_mode IN ('LOCAL','HYBRID')
                 ORDER BY created_at"""

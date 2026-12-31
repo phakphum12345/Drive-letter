@@ -650,6 +650,102 @@ class CloudLocalHTTPTests(unittest.TestCase):
         self.assertEqual(200, status)
         self.assertEqual("READY", resume["resume"]["status"])
 
+    def test_agent_token_rotation_expiry_and_offline_liveness(self):
+        base = datetime(2026, 11, 29, 9, 0, 0, tzinfo=timezone.utc)
+        with patch.object(cloud_local_store_module, "_now", return_value=base):
+            self.create_local_job()
+            agent, headers = self.enroll_agent()
+            status, rotated = self.request("POST", "/api/v1/agents/token/rotate", headers, {})
+            self.assertEqual(200, status, rotated)
+            self.assertEqual("one_time", rotated["token_delivery"])
+            self.assertEqual(2, rotated["agent"]["token_generation"])
+            new_headers = {"Authorization": "Bearer " + rotated["agent_token"]}
+            status, old = self.request("POST", "/api/v1/agents/heartbeat", headers, {})
+            self.assertEqual(401, status, old)
+            self.assertEqual("agent_authentication_required", old["error"])
+        with patch.object(cloud_local_store_module, "_now", return_value=base + timedelta(seconds=91)):
+            status, offline = self.request("POST", "/api/v1/agents/claim", new_headers, {})
+            self.assertEqual(409, status, offline)
+            self.assertEqual("agent_offline", offline["error"])
+            status, beat = self.request("POST", "/api/v1/agents/heartbeat", new_headers, {})
+            self.assertEqual(200, status, beat)
+            self.assertEqual("ACTIVE", beat["agent"]["lifecycle_state"])
+            status, claim = self.request("POST", "/api/v1/agents/claim", new_headers, {})
+            self.assertEqual(200, status, claim)
+        with patch.object(cloud_local_store_module, "_now", return_value=base + timedelta(seconds=3601)):
+            status, expired = self.request("POST", "/api/v1/agents/heartbeat", new_headers, {})
+            self.assertEqual(401, status, expired)
+            status, owner_rotated = self.request(
+                "POST", f"/api/v1/agents/{agent['agent_id']}/rotate-token", self.user_headers, {}
+            )
+            self.assertEqual(200, status, owner_rotated)
+            recovered_headers = {"Authorization": "Bearer " + owner_rotated["agent_token"]}
+            status, recovered = self.request("POST", "/api/v1/agents/heartbeat", recovered_headers, {})
+            self.assertEqual(200, status, recovered)
+            self.assertEqual("ACTIVE", recovered["agent"]["lifecycle_state"])
+
+    def test_foreign_owner_cannot_rotate_agent_token(self):
+        agent, headers = self.enroll_agent()
+        status, result = self.request(
+            "POST", f"/api/v1/agents/{agent['agent_id']}/rotate-token", {"X-Test-User": "user-b"}, {}
+        )
+        self.assertEqual(404, status, result)
+        status, still_valid = self.request("POST", "/api/v1/agents/heartbeat", headers, {})
+        self.assertEqual(200, status, still_valid)
+
+    def test_agent_protocol_and_version_compatibility_errors(self):
+        temp = tempfile.TemporaryDirectory()
+        store = CloudLocalStore(
+            sqlite_path=Path(temp.name) / "compat.sqlite3",
+            supported_protocol_versions=["1.0"], min_agent_version="1.2.0",
+        )
+
+        def resolve(headers):
+            user_id = headers.get("X-Test-User")
+            if not user_id:
+                raise ValueError("missing session")
+            return {"user_id": user_id, "email": user_id + "@example.test", "role": "OWNER"}
+
+        try:
+            api = CloudLocalHTTP(store, resolve)
+            status, grant = api.dispatch("POST", "/api/v1/agents/enrollment-grants", self.user_headers, {"ttl_seconds": 600})
+            self.assertEqual(201, status, grant)
+            body = {
+                "enrollment_token": grant["enrollment_token"], "device_id": "device-1",
+                "protocol_versions": ["2.0"], "capabilities": [], "os_name": "Windows",
+                "os_version": "11", "agent_version": "1.2.0",
+            }
+            status, bad_protocol = api.dispatch("POST", "/api/v1/agents/enroll", {}, body)
+            self.assertEqual(400, status, bad_protocol)
+            self.assertIn("unsupported_protocol_version", bad_protocol.get("detail", ""))
+            body["protocol_versions"] = ["1.0"]
+            body["agent_version"] = "1.0.9"
+            status, bad_version = api.dispatch("POST", "/api/v1/agents/enroll", {}, body)
+            self.assertEqual(400, status, bad_version)
+            self.assertIn("agent_version_unsupported", bad_version.get("detail", ""))
+            body["agent_version"] = "1.2.0"
+            status, enrolled = api.dispatch("POST", "/api/v1/agents/enroll", {}, body)
+            self.assertEqual(201, status, enrolled)
+            self.assertEqual("1.0", enrolled["agent"]["negotiated_protocol_version"])
+            store.close()
+
+            upgraded = CloudLocalStore(
+                sqlite_path=Path(temp.name) / "compat.sqlite3", min_agent_version="2.0.0"
+            )
+            try:
+                api2 = CloudLocalHTTP(upgraded, resolve)
+                headers = {"Authorization": "Bearer " + enrolled["agent_token"]}
+                status, degraded = api2.dispatch("POST", "/api/v1/agents/heartbeat", headers, {})
+                self.assertEqual(400, status, degraded)
+                self.assertIn("agent_version_unsupported", degraded.get("detail", ""))
+                status, claim_denied = api2.dispatch("POST", "/api/v1/agents/claim", headers, {})
+                self.assertEqual(400, status, claim_denied)
+                self.assertIn("agent_version_unsupported", claim_denied.get("detail", ""))
+            finally:
+                upgraded.close()
+        finally:
+            temp.cleanup()
+
     def test_owner_can_revoke_agent_and_revoked_token_stops_working(self):
         agent, headers = self.enroll_agent()
         status, result = self.request(

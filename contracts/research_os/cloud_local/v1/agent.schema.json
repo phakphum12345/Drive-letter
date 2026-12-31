@@ -109,6 +109,28 @@
         "null"
       ],
       "format": "date-time"
+    },
+    "token_expires_at": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "format": "date-time"
+    },
+    "token_rotated_at": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "format": "date-time"
+    },
+    "token_generation": {
+      "type": "integer",
+      "minimum": 1
+    },
+    "negotiated_protocol_version": {
+      "type": "string",
+      "pattern": "^[0-9]+\\.[0-9]+$"
     }
   }
 }

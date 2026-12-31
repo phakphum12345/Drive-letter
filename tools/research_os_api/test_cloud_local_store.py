@@ -6,8 +6,10 @@ from pathlib import Path
 
 try:
     from .cloud_local_store import CloudLocalStore
+    from . import cloud_local_store as cloud_local_store_module
 except ImportError:  # pragma: no cover - direct unittest discovery
     from cloud_local_store import CloudLocalStore
+    import cloud_local_store as cloud_local_store_module
 
 
 def sample_job(owner="user-a", job_id="job-1", key="idempotency-key-0001"):
@@ -210,6 +212,129 @@ class CloudLocalStoreTests(unittest.TestCase):
         self.assertEqual(1, created_count)
         self.assertEqual(1, len(self.store.list_evidence("user-a", "job-concurrent")))
 
+
+    def test_agent_token_expiry_and_rotation(self):
+        from datetime import datetime, timedelta, timezone
+        from unittest.mock import patch
+
+        base = datetime(2026, 11, 29, 8, 0, 0, tzinfo=timezone.utc)
+        with patch.object(cloud_local_store_module, "_now", return_value=base):
+            agent, token = self.enroll()
+            self.assertEqual("2026-11-29T09:00:00Z", agent["token_expires_at"])
+            self.assertEqual(1, agent["token_generation"])
+            self.assertIsNone(agent["token_rotated_at"])
+            self.assertNotIn("token", agent)
+            self.assertIsNotNone(self.store.authenticate_agent(token))
+            rotated = self.store.rotate_agent_token("user-a", agent["agent_id"])
+            self.assertIsNotNone(rotated)
+            rotated_agent, rotated_token = rotated
+            self.assertEqual(2, rotated_agent["token_generation"])
+            self.assertEqual("2026-11-29T08:00:00Z", rotated_agent["token_rotated_at"])
+            self.assertEqual("2026-11-29T09:00:00Z", rotated_agent["token_expires_at"])
+            self.assertNotEqual(token, rotated_token)
+            self.assertIsNone(self.store.authenticate_agent(token))
+            self.assertIsNotNone(self.store.authenticate_agent(rotated_token))
+        with patch.object(cloud_local_store_module, "_now", return_value=base + timedelta(seconds=3601)):
+            self.assertIsNone(self.store.authenticate_agent(rotated_token))
+            recovered = self.store.rotate_agent_token("user-a", agent["agent_id"])
+            self.assertIsNotNone(recovered)
+            recovered_agent, recovered_token = recovered
+            self.assertEqual(3, recovered_agent["token_generation"])
+            self.assertEqual("2026-11-29T10:00:01Z", recovered_agent["token_expires_at"])
+            self.assertIsNotNone(self.store.authenticate_agent(recovered_token))
+
+    def test_revoked_or_foreign_agent_cannot_rotate_token(self):
+        agent, token = self.enroll()
+        self.assertIsNone(self.store.rotate_agent_token("user-b", agent["agent_id"]))
+        self.assertTrue(self.store.revoke_agent("user-a", agent["agent_id"]))
+        self.assertIsNone(self.store.rotate_agent_token("user-a", agent["agent_id"]))
+        self.assertIsNone(self.store.authenticate_agent(token))
+
+    def test_stale_heartbeat_marks_agent_offline_and_heartbeat_recovers(self):
+        from datetime import datetime, timedelta, timezone
+        from unittest.mock import patch
+
+        base = datetime(2026, 11, 29, 8, 0, 0, tzinfo=timezone.utc)
+        with patch.object(cloud_local_store_module, "_now", return_value=base):
+            agent, token = self.enroll()
+            self.store.create_job(sample_job())
+            self.assertEqual("ACTIVE", self.store.authenticate_agent(token)["agent"]["lifecycle_state"])
+        with patch.object(cloud_local_store_module, "_now", return_value=base + timedelta(seconds=91)):
+            identity = self.store.authenticate_agent(token)
+            self.assertIsNotNone(identity)
+            self.assertEqual("OFFLINE", identity["agent"]["lifecycle_state"])
+            self.assertEqual("OFFLINE", self.store.list_agents("user-a")[0]["lifecycle_state"])
+            with self.assertRaisesRegex(ValueError, "agent_offline"):
+                self.store.claim_local_job("user-a", agent["agent_id"])
+            heartbeat = self.store.heartbeat_agent("user-a", agent["agent_id"])
+            self.assertEqual("ACTIVE", heartbeat["lifecycle_state"])
+            self.assertEqual("2026-11-29T08:01:31Z", heartbeat["last_heartbeat_at"])
+            claimed = self.store.claim_local_job("user-a", agent["agent_id"])
+            self.assertEqual("ASSIGNED", claimed["status"])
+
+    def test_agent_protocol_and_version_compatibility_are_enforced(self):
+        from datetime import datetime, timedelta, timezone
+        from unittest.mock import patch
+
+        base = datetime(2026, 11, 29, 8, 0, 0, tzinfo=timezone.utc)
+        with patch.object(cloud_local_store_module, "_now", return_value=base):
+            grant = self.store.create_enrollment_grant("user-a")
+            with self.assertRaisesRegex(ValueError, "unsupported_protocol_version"):
+                self.store.enroll_agent(
+                    grant, owner_id="user-a", device_id="device-1", protocol_versions=["2.0"],
+                    capabilities=[], os_name="Windows", agent_version="1.0.0",
+                )
+            # Failed compatibility checks must not consume the single-use grant.
+            agent, token = self.store.enroll_agent(
+                grant, owner_id="user-a", device_id="device-1", protocol_versions=["1.0"],
+                capabilities=[], os_name="Windows", agent_version="1.0.0",
+            )
+            self.assertEqual("1.0", agent["negotiated_protocol_version"])
+
+            strict = CloudLocalStore(
+                sqlite_path=Path(self.temp.name) / "compat.sqlite3",
+                supported_protocol_versions=["1.0", "1.1"],
+                min_agent_version="1.2.0",
+            )
+            try:
+                compat_grant = strict.create_enrollment_grant("user-a")
+                with self.assertRaisesRegex(ValueError, "agent_version_unsupported"):
+                    strict.enroll_agent(
+                        compat_grant, owner_id="user-a", device_id="device-1", protocol_versions=["1.0"],
+                        capabilities=[], os_name="Windows", agent_version="1.1.9",
+                    )
+                compat_agent, _ = strict.enroll_agent(
+                    compat_grant, owner_id="user-a", device_id="device-1", protocol_versions=["1.0", "1.1"],
+                    capabilities=[], os_name="Windows", agent_version="1.2.0",
+                )
+                self.assertEqual("1.1", compat_agent["negotiated_protocol_version"])
+                with self.assertRaisesRegex(ValueError, "unsupported_protocol_version"):
+                    strict.enroll_agent(
+                        strict.create_enrollment_grant("user-a"), owner_id="user-a", device_id="device-2",
+                        protocol_versions=["2.0"], capabilities=[], os_name="Windows", agent_version="1.2.0",
+                    )
+                with self.assertRaisesRegex(ValueError, "agent_version_invalid"):
+                    strict.enroll_agent(
+                        strict.create_enrollment_grant("user-a"), owner_id="user-a", device_id="device-3",
+                        protocol_versions=["1.0"], capabilities=[], os_name="Windows", agent_version="not-a-version",
+                    )
+            finally:
+                strict.close()
+
+        upgraded = CloudLocalStore(
+            sqlite_path=Path(self.temp.name) / "runtime.sqlite3", min_agent_version="2.0.0"
+        )
+        try:
+            with patch.object(cloud_local_store_module, "_now", return_value=base + timedelta(seconds=1)):
+                identity = upgraded.authenticate_agent(token)
+                self.assertIsNotNone(identity)
+                self.assertEqual("DEGRADED", identity["agent"]["lifecycle_state"])
+                with self.assertRaisesRegex(ValueError, "agent_version_unsupported"):
+                    upgraded.heartbeat_agent("user-a", agent["agent_id"])
+                with self.assertRaisesRegex(ValueError, "agent_version_unsupported"):
+                    upgraded.claim_local_job("user-a", agent["agent_id"])
+        finally:
+            upgraded.close()
 
     def test_recovery_audit_is_append_only_and_owner_scoped(self):
         record = {
