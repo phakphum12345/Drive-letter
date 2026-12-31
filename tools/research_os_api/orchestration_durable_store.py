@@ -398,6 +398,29 @@ class DurableOrchestrationStore:
             renewed["lease_expires_at_ms"] = lease_until
             return renewed
 
+    def claim_is_current(self, claim: dict[str, Any]) -> bool:
+        """Return whether a claim still owns the active run fencing generation."""
+        required = ("owner_id", "run_id", "claimant", "claim_token", "fencing_token")
+        if not isinstance(claim, dict) or any(not claim.get(name) for name in required):
+            return False
+        with self.store._reader() as db:
+            row = self.store._execute(
+                db,
+                """SELECT claim_owner,claim_token_hash,fencing_token,lease_expires_at_ms
+                   FROM research_os_orchestration_runs WHERE owner_id=? AND run_id=?""",
+                (claim["owner_id"], claim["run_id"]),
+            ).fetchone()
+            if row is None:
+                return False
+            now = self._db_now_ms(db)
+        return bool(
+            row["claim_owner"] == claim["claimant"]
+            and row["claim_token_hash"] == _token_hash(str(claim["claim_token"]))
+            and int(row["fencing_token"]) == int(claim["fencing_token"])
+            and row["lease_expires_at_ms"] is not None
+            and int(row["lease_expires_at_ms"]) > now
+        )
+
     def save_run(self, claim: dict[str, Any], payload: dict[str, Any]) -> int | None:
         if payload.get("run_id") != claim.get("run_id") or payload.get("owner_id") != claim.get("owner_id"):
             raise ValueError("orchestration_record_scope_mismatch")

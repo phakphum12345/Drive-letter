@@ -108,6 +108,112 @@ class DurableTaskQueue:
             )
             self._append_outbox(db, "task.queued", task.task_id, now, {"research_id": task.research_id})
 
+    def enqueue_once(self, task: QueueTask) -> bool:
+        """Insert a deterministic task once; identical retries are idempotent."""
+        now = datetime.now(timezone.utc).isoformat()
+        payload = json.dumps(dict(task.payload), sort_keys=True)
+        with self._connect() as db:
+            db.execute("BEGIN IMMEDIATE")
+            existing = db.execute(
+                "SELECT research_id,payload FROM research_queue WHERE task_id=?",
+                (task.task_id,),
+            ).fetchone()
+            if existing is not None:
+                if existing[0] != task.research_id or existing[1] != payload:
+                    raise ValueError("queue_task_conflict")
+                return False
+            db.execute(
+                "INSERT INTO research_queue "
+                "(task_id,research_id,payload,attempts,status,available_at,updated_at) "
+                "VALUES (?,?,?,?,?,?,?)",
+                (task.task_id, task.research_id, payload, task.attempts, "queued", now, now),
+            )
+            self._append_outbox(db, "task.queued", task.task_id, now, {"research_id": task.research_id})
+        return True
+
+    def get_task(self, task_id: str) -> QueueTask | None:
+        with self._connect() as db:
+            row = db.execute(
+                "SELECT task_id,research_id,payload,attempts,lease_id,lease_until "
+                "FROM research_queue WHERE task_id=?",
+                (task_id,),
+            ).fetchone()
+        if row is None:
+            return None
+        return QueueTask(row[0], row[1], json.loads(row[2]), row[3], row[4], row[5])
+
+    def task_status(self, task_id: str) -> str | None:
+        with self._connect() as db:
+            row = db.execute(
+                "SELECT status FROM research_queue WHERE task_id=?", (task_id,)
+            ).fetchone()
+        return str(row[0]) if row is not None else None
+
+    def validate_lease(self, task_id: str, lease_id: str) -> bool:
+        now_iso = datetime.now(timezone.utc).isoformat()
+        with self._connect() as db:
+            row = db.execute(
+                "SELECT 1 FROM research_queue "
+                "WHERE task_id=? AND status='running' AND lease_id=? AND lease_until>?",
+                (task_id, lease_id, now_iso),
+            ).fetchone()
+        return row is not None
+
+    def claim_task(
+        self,
+        task_id: str,
+        *,
+        worker_id: str | None = None,
+        lease_seconds: int | None = None,
+    ) -> QueueTask | None:
+        """Claim one named task atomically under the same lease fence as claim()."""
+        lease_seconds = self.default_lease_seconds if lease_seconds is None else lease_seconds
+        if lease_seconds < 1:
+            raise ValueError("lease_seconds must be at least 1")
+        now = datetime.now(timezone.utc)
+        now_iso = now.isoformat()
+        lease_until = (now + timedelta(seconds=lease_seconds)).isoformat()
+        lease_id = uuid.uuid4().hex
+        with self._connect() as db:
+            db.execute("BEGIN IMMEDIATE")
+            row = db.execute(
+                "SELECT task_id,research_id,payload,attempts FROM research_queue "
+                "WHERE task_id=? AND status='queued' AND available_at<=?",
+                (task_id, now_iso),
+            ).fetchone()
+            if row is None:
+                return None
+            db.execute(
+                "UPDATE research_queue SET status='running', updated_at=?, lease_id=?, lease_until=?, worker_id=? WHERE task_id=?",
+                (now_iso, lease_id, lease_until, worker_id, row[0]),
+            )
+            self._append_outbox(db, "task.started", row[0], now_iso, {"worker_id": worker_id or ""})
+        return QueueTask(row[0], row[1], json.loads(row[2]), row[3], lease_id, lease_until)
+
+    def quarantine_task(self, task_id: str, *, reason: str = "reconciliation_required") -> bool:
+        """Stop redelivery of a task whose dispatch outcome is ambiguous."""
+        if not reason.strip():
+            raise ValueError("quarantine reason is required")
+        now_iso = datetime.now(timezone.utc).isoformat()
+        with self._connect() as db:
+            db.execute("BEGIN IMMEDIATE")
+            row = db.execute(
+                "SELECT status FROM research_queue WHERE task_id=?", (task_id,)
+            ).fetchone()
+            if row is None:
+                return False
+            if row[0] in {"completed", "failed"}:
+                return False
+            db.execute(
+                "UPDATE research_queue SET status='failed', updated_at=?, lease_id=NULL, "
+                "lease_until=NULL, worker_id=NULL WHERE task_id=?",
+                (now_iso, task_id),
+            )
+            self._append_outbox(
+                db, "task.reconciliation_required", task_id, now_iso, {"reason": reason}
+            )
+        return True
+
     def claim(self, *, worker_id: str | None = None, lease_seconds: int | None = None) -> QueueTask | None:
         lease_seconds = self.default_lease_seconds if lease_seconds is None else lease_seconds
         if lease_seconds < 1:

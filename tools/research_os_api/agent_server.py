@@ -9,6 +9,7 @@ import hmac
 import json
 import os
 import time
+from pathlib import Path
 from http import HTTPStatus
 from http.server import ThreadingHTTPServer
 from urllib.parse import parse_qs, urlsplit
@@ -59,9 +60,20 @@ def _configured_orchestrator() -> AgentOrchestrator:
     try:
         durable_store = DurableOrchestrationStore(store)
         permission_store = OrchestrationPermissionStore(store)
+        v3_handoff = None
+        queue_path = os.getenv("RESEARCH_OS_V3_QUEUE_PATH", "").strip()
+        if queue_path:
+            try:
+                from orchestration_v3_handoff import V3DispatchHandoff
+                from v3.research_os_v3.queue import DurableTaskQueue
+            except ImportError:  # pragma: no cover - package import fallback
+                from .orchestration_v3_handoff import V3DispatchHandoff
+                from v3.research_os_v3.queue import DurableTaskQueue
+            v3_handoff = V3DispatchHandoff(durable_store, DurableTaskQueue(Path(queue_path)))
         return AgentOrchestrator(
             durable_store=durable_store,
             permission_store=permission_store,
+            v3_handoff=v3_handoff,
         )
     except Exception:
         store.close()

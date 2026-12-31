@@ -97,6 +97,7 @@ class AgentOrchestrator:
         storage_path: str | Path | None = None,
         durable_store: Any | None = None,
         permission_store: Any | None = None,
+        v3_handoff: Any | None = None,
         require_permission_grants: bool | None = None,
         claimant_id: str | None = None,
         load_existing: bool = True,
@@ -108,6 +109,9 @@ class AgentOrchestrator:
         self._active_runs: set[str] = set()
         self.durable_store = durable_store
         self.permission_store = permission_store
+        if v3_handoff is not None and durable_store is None:
+            raise ValueError("V3 handoff requires durable database orchestration")
+        self.v3_handoff = v3_handoff
         self.require_permission_grants = (
             durable_store is not None
             if require_permission_grants is None
@@ -601,22 +605,28 @@ class AgentOrchestrator:
                                 self._refresh_run_status(run)
                                 self._persist()
                                 return self._public_payload(run)
-                        started = self.durable_store.transition_dispatch(
-                            claim, dispatch_key,
-                            expected_status="prepared", status="dispatching",
-                        )
-                        if started is None:
-                            step.status = "reconciliation_required"
-                            step.error = "dispatch intent could not enter the executor boundary safely"
-                            run.status = "reconciliation_required"
-                            self._record_event(
-                                run, "step.reconciliation_required", step_id=step.step_id,
-                                detail={"attempt": step.attempt_count, "reason": "dispatch_start_conflict"},
+                        if self.v3_handoff is not None:
+                            # V3DispatchHandoff owns the prepared -> dispatching
+                            # transition and the idempotent V3 queue delivery.
+                            context["idempotency_key"] = dispatch_key
+                            context["request_fingerprint"] = intent["request_fingerprint"]
+                        else:
+                            started = self.durable_store.transition_dispatch(
+                                claim, dispatch_key,
+                                expected_status="prepared", status="dispatching",
                             )
-                            self._persist()
-                            return self._public_payload(run)
-                        context["idempotency_key"] = dispatch_key
-                        context["request_fingerprint"] = intent["request_fingerprint"]
+                            if started is None:
+                                step.status = "reconciliation_required"
+                                step.error = "dispatch intent could not enter the executor boundary safely"
+                                run.status = "reconciliation_required"
+                                self._record_event(
+                                    run, "step.reconciliation_required", step_id=step.step_id,
+                                    detail={"attempt": step.attempt_count, "reason": "dispatch_start_conflict"},
+                                )
+                                self._persist()
+                                return self._public_payload(run)
+                            context["idempotency_key"] = dispatch_key
+                            context["request_fingerprint"] = intent["request_fingerprint"]
                     else:
                         # A dispatching intent may already have crossed the
                         # external boundary. Never blindly submit it again.
@@ -631,18 +641,32 @@ class AgentOrchestrator:
                         return self._public_payload(run)
                 try:
                     if not dispatch_replayed:
-                        submit_kwargs = {
-                            "requested_agent": step.requested_agent,
-                            "context": context,
-                            "confirmed": dispatch_confirmed,
-                        }
-                        # Runtime execution identity comes only from the
-                        # authenticated owner stored on the orchestration run.
-                        # It is passed out-of-band and never copied into the
-                        # user-controlled step context or task response.
-                        if isinstance(self.runtime, AgentTaskQueue):
-                            submit_kwargs["trusted_principal_id"] = run.owner_id
-                        task = self.runtime.submit(step.objective, **submit_kwargs)
+                        if self.v3_handoff is not None:
+                            delivered = self.v3_handoff.deliver(claim, dispatch_key)
+                            delivery_status = str(delivered.get("status") or "")
+                            if delivery_status not in {
+                                "dispatching", "accepted", "completed", "failed",
+                            }:
+                                raise ValueError("v3_handoff_reconciliation_required")
+                            task = {
+                                "task_id": delivered.get("task_id"),
+                                "status": "queued",
+                                "result": None,
+                                "error": None,
+                            }
+                        else:
+                            submit_kwargs = {
+                                "requested_agent": step.requested_agent,
+                                "context": context,
+                                "confirmed": dispatch_confirmed,
+                            }
+                            # Runtime execution identity comes only from the
+                            # authenticated owner stored on the orchestration run.
+                            # It is passed out-of-band and never copied into the
+                            # user-controlled step context or task response.
+                            if isinstance(self.runtime, AgentTaskQueue):
+                                submit_kwargs["trusted_principal_id"] = run.owner_id
+                            task = self.runtime.submit(step.objective, **submit_kwargs)
                 except Exception as exc:
                     if self.durable_store is not None and dispatch_key:
                         claim = self._claim_context.claims.get(run.run_id)
