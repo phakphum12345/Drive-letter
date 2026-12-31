@@ -15,6 +15,7 @@ from typing import Any, Callable
 from urllib.parse import parse_qs, urlsplit
 
 from tools.research_os_api.api_platform.management_service import ManagementService
+from tools.research_os_api.api_platform.quota_admin import QuotaAdminError, QuotaPolicyAdmin
 from tools.research_os_api.api_platform.sdk_metadata import build_sdk_metadata
 
 RESOURCE_BY_SEGMENT = {
@@ -27,9 +28,11 @@ STATUS = {"GET": 200, "POST": 201, "PATCH": 200}
 
 
 class ManagementHTTP:
-    def __init__(self, service: ManagementService, authenticate: Callable[[Any], dict[str, Any] | None]) -> None:
+    def __init__(self, service: ManagementService, authenticate: Callable[[Any], dict[str, Any] | None],
+                 *, quota_admin: QuotaPolicyAdmin | None = None) -> None:
         self.service = service
         self.authenticate = authenticate
+        self.quota_admin = quota_admin
 
     @staticmethod
     def _segments(path: str) -> list[str]:
@@ -166,6 +169,62 @@ class ManagementHTTP:
             return 200, {"service": "research-os-api-management", "namespace": "/platform/v1", "status": "ready"}
         if parts[0] == "sdk-metadata" and method == "GET":
             return 200, build_sdk_metadata()
+
+        if parts[0] in {"quota-policies", "quotas"}:
+            admin = self.quota_admin or getattr(self.service, "quota_admin", None)
+            if admin is None:
+                return 503, {"error": "quota_admin_not_configured", "retryable": False}
+            if len(parts) > 3:
+                return 404, {"error": "not_found", "retryable": False}
+            try:
+                if len(parts) == 1:
+                    if method == "GET":
+                        query = parse_qs(urlsplit(path).query)
+                        values = admin.list(
+                            actor,
+                            project_id=(query.get("project_id") or [None])[0],
+                            principal_id=(query.get("principal_id") or [None])[0],
+                            limit=int((query.get("limit") or [100])[0]),
+                        )
+                        return 200, {"items": values, "count": len(values), "source": "canonical-governance"}
+                    if method == "POST":
+                        if body.get("owner_id") is not None and body.get("owner_id") != actor:
+                            raise QuotaAdminError("SCOPE_DENIED", "owner_id must match the verified owner")
+                        if "owner_id" in body:
+                            body = {key: value for key, value in body.items() if key != "owner_id"}
+                        policy = admin.create(
+                            actor, str(body.get("policy_id") or ""), str(body.get("project_id") or ""),
+                            str(body.get("principal_id") or ""), body.get("limits"),
+                            application_id=body.get("application_id"),
+                        )
+                        return 201, policy
+                    return 405, {"error": "method_not_allowed", "retryable": False}
+                policy_id = parts[1]
+                if len(parts) == 2:
+                    if method == "GET":
+                        query = parse_qs(urlsplit(path).query)
+                        return 200, admin.get(
+                            actor, policy_id, project_id=(query.get("project_id") or [None])[0]
+                        )
+                    if method == "PATCH":
+                        if "owner_id" in body:
+                            raise QuotaAdminError("SCOPE_DENIED", "owner_id cannot be changed")
+                        payload = admin.update(
+                            actor, policy_id, str(body.get("project_id") or ""),
+                            body.get("expected_version"), body.get("limits"),
+                            principal_id=body.get("principal_id"),
+                            application_id=body.get("application_id"),
+                        )
+                        return 200, payload
+                    return 405, {"error": "method_not_allowed", "retryable": False}
+                return 405, {"error": "method_not_allowed", "retryable": False}
+            except KeyError:
+                return 404, {"error": "not_found", "retryable": False}
+            except QuotaAdminError as exc:
+                status = 403 if exc.code == "SCOPE_DENIED" else 422
+                return status, {"error": exc.code.lower(), "retryable": False}
+            except (TypeError, ValueError):
+                return 422, {"error": "invalid_quota_policy", "retryable": False}
 
         # Nested collections.
         if parts[0] == "developer-portal":

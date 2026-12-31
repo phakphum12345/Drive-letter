@@ -40,17 +40,33 @@ class QuotaError(ValueError):
     """Invalid quota configuration or accounting input."""
 
 
+MAX_QUOTA_VALUE = 10**12
+
+
 @dataclass(frozen=True)
 class Limit:
     dimension: QuotaDimension
     window: Window
     amount: int
+    burst: int = 0
 
     def __post_init__(self) -> None:
+        if not isinstance(self.dimension, QuotaDimension):
+            raise QuotaError("quota dimension must be a canonical QuotaDimension")
+        if not isinstance(self.window, Window):
+            raise QuotaError("quota window must be a canonical Window")
         if not isinstance(self.amount, int) or isinstance(self.amount, bool):
             raise QuotaError("quota amount must be an integer")
         if self.amount < 0:
             raise QuotaError("quota amount must be non-negative")
+        if self.amount > MAX_QUOTA_VALUE:
+            raise QuotaError("quota amount must be bounded")
+        if not isinstance(self.burst, int) or isinstance(self.burst, bool):
+            raise QuotaError("quota burst must be an integer")
+        if self.burst < 0:
+            raise QuotaError("quota burst must be non-negative")
+        if self.burst > MAX_QUOTA_VALUE:
+            raise QuotaError("quota burst must be bounded")
 
 
 @dataclass(frozen=True)
@@ -165,6 +181,12 @@ class ResourceGovernance:
         with self._lock:
             self._principals[principal_id] = _PrincipalState(entitlement=entitlement)
 
+    def update_entitlement(self, principal_id: str, entitlement: Entitlement) -> None:
+        """Replace future limits without discarding admitted usage or reservations."""
+        with self._lock:
+            state = self._state(principal_id)
+            state.entitlement = entitlement
+
     def entitlement(self, principal_id: str) -> Entitlement:
         with self._lock:
             return self._state(principal_id).entitlement
@@ -185,7 +207,7 @@ class ResourceGovernance:
                     for r in state.reservations.values()
                     if r.expires_at > now
                 )
-                if used + reserved + requested > limit.amount:
+                if used + reserved + requested > limit.amount + limit.burst:
                     return DecisionRecord(Decision.DENY, principal_id, f"quota_exceeded:{limit.dimension.value}:{limit.window.value}", None, now, state.entitlement.tier)
             concurrent = usage.concurrent_jobs
             if concurrent:
@@ -239,6 +261,7 @@ class ResourceGovernance:
             for limit in state.entitlement.limits:
                 key = (limit.dimension, limit.window, _window_start(now, limit.window))
                 result[f"{limit.dimension.value}:{limit.window.value}:limit"] = limit.amount
+                result[f"{limit.dimension.value}:{limit.window.value}:burst"] = limit.burst
                 result[f"{limit.dimension.value}:{limit.window.value}:used"] = state.usage.get(key, 0)
             return result
 

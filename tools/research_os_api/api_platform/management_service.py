@@ -136,19 +136,23 @@ class JsonManagementStore:
         actor: str,
         action: str,
         outcome: str = "success",
+        details: dict[str, Any] | None = None,
     ) -> None:
         """Persist a metadata mutation and its audit event in one atomic file replace."""
         with self._lock:
             state = self._read()
             state["resources"].setdefault(resource, {})[identifier] = _jsonable(payload)
-            state.setdefault("audit", []).append({
+            event = {
                 "actor": actor,
                 "resource": resource,
                 "identifier": identifier,
                 "action": action,
                 "outcome": outcome,
                 "timestamp": datetime.now(timezone.utc).isoformat().replace("+00:00", "Z"),
-            })
+            }
+            if details:
+                event["details"] = _jsonable(details)
+            state.setdefault("audit", []).append(event)
             self._write(state)
 
     def begin_key_rotation(self, operation_id: str, intent: dict[str, Any]) -> None:
