@@ -19,7 +19,8 @@ Baseline: `main` @ `a06f0b7`
 | Durable append-only workflow event log | Workflow Runtime contract | durable event store not wired | gap |
 | Metrics backend/export | No production metrics exporter identified | no deployment evidence | gap |
 | Distributed tracing backend | Correlation exists, trace propagation/export is absent | no deployment evidence | gap |
-| Alerting/dashboard | Workflow evidence exists; operational alert policy absent | no production evidence | gap |
+| Local alert rule evaluation | `v2_observability.evaluate_alerts()` fixed rule set; owner-only `GET /v1/observability/alerts`; redacted summary in diagnostics bundle | `test_v2_observability.py`, `test_observability_http.py` | verified locally |
+| Alert delivery/routing and dashboards | No alert routing, ownership or dashboard backend identified | delivery `configured: false`; no production evidence | gap |
 
 ## Current event fields
 
@@ -30,7 +31,7 @@ Structured events include timestamp, event type, correlation ID, run/task IDs an
 1. Select a metrics backend/scrape target and define counters, gauges and latency histograms without coupling the V3 contract to a vendor.
 2. Propagate correlation/trace IDs across API, workflow engine, queue, runner and event consumers.
 3. Persist lifecycle events through the durable event store described in `docs/DURABLE_RUNTIME_GAP_ANALYSIS.md`.
-4. Define dashboard panels and alert thresholds for queue depth, lease expiry, retry exhaustion, DLQ growth, worker saturation, API errors and provider circuit state.
+4. Configure alert delivery/routing and dashboard panels. Local deterministic rule evaluation covers API 5xx responses, storage readiness, storage free capacity, provider readiness, runtime components and durable failed deliveries; queue age, expired leases, disconnected agents and durable delivery metrics are evaluated only when the caller supplies those signals and otherwise report `unknown`, never `ok`. Alert delivery is not configured in-process.
 5. Attach exact-SHA deployment evidence, scrape/alert configuration and a log/secret-redaction review to release certification.
 
 ## Release decision

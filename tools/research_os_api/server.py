@@ -49,7 +49,7 @@ from memory import build_context, search_memory
 from multi_login import MultiLoginError, begin_login
 from multi_login_runtime import MultiLoginRuntimeError, begin_runtime_login, complete_runtime_login
 from oauth_handoff import consume_handoff, create_handoff, handoff_root
-from v2_observability import correlation_id as safe_correlation_id, normalize_route, record_request, request_metrics_snapshot, structured_event
+from v2_observability import correlation_id as safe_correlation_id, evaluate_alerts, normalize_route, readiness_snapshot, record_request, request_metrics_snapshot, storage_capacity, structured_event
 from qr_pairing import QRPairingError, cancel_pairing, create_pairing, get_status, claim_pairing_approval, release_pairing_approval, complete_pairing
 _PROJECT_ROOT = Path(__file__).resolve().parents[2]
 # The API supports both repository-root module execution and direct execution
@@ -646,6 +646,23 @@ class ResearchOSHandler(BaseHTTPRequestHandler):
                         "service": "research-os-api",
                         "uptime_seconds": round(time.monotonic() - _PROCESS_STARTED_AT, 3),
                         "metrics": request_metrics_snapshot(),
+                    },
+                )
+                return
+            if path == "/v1/observability/alerts":
+                identity = self._resolve_friend_identity(owner_only=True)
+                if identity is None:
+                    return
+                self._send(
+                    HTTPStatus.OK,
+                    {
+                        "service": "research-os-api",
+                        "uptime_seconds": round(time.monotonic() - _PROCESS_STARTED_AT, 3),
+                        "alerts": evaluate_alerts(
+                            metrics=request_metrics_snapshot(),
+                            readiness=readiness_snapshot(),
+                            storage=storage_capacity(),
+                        ),
                     },
                 )
                 return

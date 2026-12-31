@@ -8,8 +8,10 @@ from pathlib import Path
 from unittest.mock import patch
 
 from v2_observability import (
+    ALERT_RULES,
     correlation_id,
     diagnostics_bundle,
+    evaluate_alerts,
     normalize_route,
     readiness_snapshot,
     record_request,
@@ -95,6 +97,55 @@ class V2ObservabilityTests(unittest.TestCase):
             self.assertEqual(written, target)
             self.assertTrue(target.exists())
             self.assertNotIn("must-not-leak", target.read_text(encoding="utf-8"))
+            self.assertIn("alerts", bundle)
+            self.assertFalse(bundle["alerts"]["delivery"]["configured"])
+            self.assertLessEqual(len(bundle["alerts"]["rules"]), 20)
+
+    def test_alert_evaluation_fires_on_live_signals(self) -> None:
+        reset_request_metrics()
+        for _ in range(5):
+            record_request("GET", "/health", 503, 1.0)
+        result = evaluate_alerts(
+            metrics=request_metrics_snapshot(),
+            readiness={"storage": {"ready": False, "writable": False}, "provider": {"ready": False}},
+            storage={"available": True, "free_ratio": 0.05},
+            runtime={"task_queue": "active", "event_bus": "active"},
+            durable={"delivery_failed": 2},
+            telemetry={"queue_age_seconds": 600, "expired_leases": 3, "disconnected_agents": 1},
+        )
+        by_id = {rule["rule_id"]: rule for rule in result["rules"]}
+        self.assertEqual(result["status"], "firing")
+        self.assertTrue(result["delivery"]["configured"] is False)
+        for rule_id in (
+            "api_5xx_errors", "storage_not_writable", "storage_capacity_low",
+            "provider_not_ready", "queue_age_high", "expired_leases_present",
+            "agent_disconnected", "failed_event_deliveries",
+        ):
+            self.assertIn(rule_id, by_id)
+            self.assertEqual(by_id[rule_id]["status"], "firing", by_id[rule_id])
+        self.assertEqual(result["counts"]["firing"], 8)
+        self.assertEqual(by_id["runtime_components"]["status"], "ok")
+        self.assertEqual(len(result["rules"]), len(ALERT_RULES))
+
+    def test_alert_evaluation_ok_and_unknown_without_sources(self) -> None:
+        healthy = evaluate_alerts(
+            metrics={"responses_by_status": {"200": 10}},
+            readiness={"storage": {"ready": True, "writable": True}, "provider": {"ready": True}},
+            storage={"available": True, "free_ratio": 0.5},
+            runtime={"task_queue": "active", "event_bus": "active"},
+            durable={"delivery_failed": 0},
+            telemetry={"queue_age_seconds": 1, "expired_leases": 0, "disconnected_agents": 0},
+        )
+        self.assertEqual(healthy["status"], "ok")
+        self.assertEqual(healthy["counts"]["firing"], 0)
+        self.assertEqual(healthy["counts"]["unknown"], 0)
+
+        missing = evaluate_alerts()
+        self.assertEqual(missing["status"], "unknown")
+        by_id = {rule["rule_id"]: rule for rule in missing["rules"]}
+        for rule_id in ("queue_age_high", "expired_leases_present", "agent_disconnected"):
+            self.assertEqual(by_id[rule_id]["status"], "unknown")
+        self.assertEqual(len(missing["rules"]), len(ALERT_RULES))
 
 
 if __name__ == "__main__":

@@ -47,7 +47,25 @@ python v3/scripts/export_runtime_metrics.py \
 
 The output is dependency-free Prometheus text. It contains counts only, not event payloads, credentials or session data. Expose it through the deployment's approved metrics endpoint or sidecar; do not expose the SQLite file or secrets over HTTP.
 
-## Recommended alerts
+## Local alert evaluation
+
+The API exposes owner-only `GET /v1/observability/alerts` and includes the same redacted, bounded summary in `diagnostics_bundle()`. `v2_observability.evaluate_alerts()` evaluates this fixed rule set:
+
+| Rule ID | Signal source | Initial threshold | Status |
+|---|---|---:|---|
+| `api_5xx_errors` | in-process request metrics | 5xx responses >= 5 | live in API process |
+| `storage_not_writable` | readiness snapshot | ready or writable is false | live in API process |
+| `storage_capacity_low` | data-root disk usage | free ratio < 0.10 | live in API process |
+| `provider_not_ready` | provider readiness | active provider ready is false | live in API process |
+| `runtime_components` | runtime readiness | task_queue or event_bus is not active | live in API process |
+| `queue_age_high` | supplied telemetry `queue_age_seconds` | > 300 seconds | `unknown` until telemetry is supplied |
+| `expired_leases_present` | supplied telemetry `expired_leases` | >= 1 | `unknown` until telemetry is supplied |
+| `agent_disconnected` | supplied telemetry `disconnected_agents` | >= 1 | `unknown` until telemetry is supplied |
+| `failed_event_deliveries` | supplied durable metrics `delivery_failed` | >= 1 | `unknown` until durable metrics are supplied |
+
+A rule with no available signal reports `unknown`; it must never be treated as `ok`. The response reports `delivery.configured: false` until alert routing and ownership exist. Alert delivery and dashboards are not yet verified.
+
+## Recommended external alerts
 
 | Signal | Initial threshold | Response |
 |---|---:|---|

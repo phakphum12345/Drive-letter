@@ -14,11 +14,11 @@ from unittest.mock import patch
 try:
     from . import server as server_module
     from .auth_session import issue_session
-    from .v2_observability import reset_request_metrics
+    from .v2_observability import record_request, reset_request_metrics
 except ImportError:  # pragma: no cover
     import server as server_module
     from auth_session import issue_session
-    from v2_observability import reset_request_metrics
+    from v2_observability import record_request, reset_request_metrics
 
 
 class ResearchOSObservabilityHttpTests(unittest.TestCase):
@@ -99,6 +99,31 @@ class ResearchOSObservabilityHttpTests(unittest.TestCase):
         self.assertIn("GET /v1/*", metrics["requests_by_route"])
         self.assertNotIn(member, json.dumps(payload))
         self.assertNotIn(owner, json.dumps(payload))
+
+    def test_alerts_endpoint_requires_owner_and_evaluates_live_metrics(self) -> None:
+        status, unauthorized, _ = self.request("/v1/observability/alerts")
+        self.assertEqual(status, 401, unauthorized)
+
+        member = issue_session({"user_id": "alerts-member", "email": "member@example.test", "role": "member"})
+        status, forbidden, _ = self.request("/v1/observability/alerts", session=member)
+        self.assertEqual(status, 403, forbidden)
+
+        for _ in range(5):
+            record_request("GET", "/health", 503, 1.0)
+        owner = issue_session({"user_id": "alerts-owner", "email": "owner@example.test", "role": "owner"})
+        status, payload, _ = self.request("/v1/observability/alerts", session=owner)
+        self.assertEqual(status, 200, payload)
+        self.assertEqual(payload["service"], "research-os-api")
+        alerts = payload["alerts"]
+        self.assertIn(alerts["status"], {"ok", "firing", "unknown"})
+        self.assertLessEqual(len(alerts["rules"]), 20)
+        by_id = {rule["rule_id"]: rule for rule in alerts["rules"]}
+        self.assertEqual(by_id["api_5xx_errors"]["status"], "firing")
+        self.assertIn("delivery", alerts)
+        self.assertFalse(alerts["delivery"]["configured"])
+        serialized = json.dumps(payload)
+        self.assertNotIn("owner@example.test", serialized)
+        self.assertNotIn("alerts-owner", serialized)
 
 
 if __name__ == "__main__":
