@@ -128,17 +128,20 @@ class DurableResourceControlStore:
             if self.db.backend == "postgres":
                 lock_sql += " FOR UPDATE"
             row = self.db._execute(conn, lock_sql, (principal_id,)).fetchone()
-            if row and str(row["budget_currency"]) != budget.currency:
-                if Decimal(str(row["budget_committed"])) or Decimal(str(row["budget_reserved"])):
-                    raise ValueError("cannot_change_budget_currency_with_accounting")
-            if row and budget.amount < Decimal(str(row["budget_committed"])) + Decimal(str(row["budget_reserved"])):
-                raise ValueError("budget_limit_below_committed_and_reserved")
             if row:
                 active = self.db._execute(
                     conn, "SELECT COUNT(*) AS n FROM resource_control_reservations WHERE principal_id=? AND status IN ('RESERVED','EXECUTION_STARTED','MEASURED','RECONCILIATION_REQUIRED')",
                     (principal_id,),
                 ).fetchone()
-                if int(active["n"]) and json.loads(row["entitlement"]) != json.loads(encoded):
+                has_active = int(active["n"]) > 0
+                if str(row["budget_currency"]) != budget.currency:
+                    if has_active:
+                        raise ValueError("cannot_change_budget_currency_with_active_reservations")
+                    if Decimal(str(row["budget_committed"])) or Decimal(str(row["budget_reserved"])):
+                        raise ValueError("cannot_change_budget_currency_with_accounting")
+                if budget.amount < Decimal(str(row["budget_committed"])) + Decimal(str(row["budget_reserved"])):
+                    raise ValueError("budget_limit_below_committed_and_reserved")
+                if has_active and json.loads(row["entitlement"]) != json.loads(encoded):
                     raise ValueError("cannot_change_entitlement_with_active_reservations")
             self.db._execute(
                 conn,
