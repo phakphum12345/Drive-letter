@@ -159,8 +159,12 @@ class DurableResourceControlStore:
         now: datetime | None = None,
     ) -> dict[str, Any]:
         now = (now or datetime.now(timezone.utc)).astimezone(timezone.utc)
-        if not idempotency_key or len(idempotency_key) > 256:
+        if not isinstance(principal_id, str) or not principal_id.strip() or not isinstance(request_id, str) or not request_id.strip():
+            raise ValueError("resource_control_identity_required")
+        if not isinstance(idempotency_key, str) or not idempotency_key or len(idempotency_key) > 256:
             raise ValueError("durable_idempotency_key_required")
+        if isinstance(ttl_seconds, bool) or not isinstance(ttl_seconds, int) or not 1 <= ttl_seconds <= 86400:
+            raise ValueError("resource_control_reservation_ttl_invalid")
         if not isinstance(usage, Usage) or not isinstance(estimated_cost, Decimal):
             raise TypeError("durable_reservation_measurement_invalid")
         if not estimated_cost.is_finite() or estimated_cost < 0:
@@ -280,6 +284,8 @@ class DurableResourceControlStore:
     ) -> None:
         if not isinstance(usage, Usage) or not isinstance(cost, Decimal) or not cost.is_finite() or cost < 0:
             raise ValueError("resource_control_measurement_invalid")
+        if not isinstance(provider, str) or not provider.strip() or not isinstance(model, str) or not model.strip():
+            raise ValueError("resource_control_provider_identity_invalid")
         currency = currency.strip().upper()
         with self.db._transaction() as conn:
             self._locked_principal(conn, principal_id)
@@ -329,6 +335,14 @@ class DurableResourceControlStore:
         reserved_usage = json.loads(row["usage_reserved"])
         measured = json.loads(row["measured"])
         actual_usage = measured["usage"]
+        for field in Usage.__dataclass_fields__:
+            if int(actual_usage[field]) > int(reserved_usage[field]):
+                raise RuntimeError("resource_control_durable_measurement_exceeds_reservation")
+        estimate, actual_cost = Decimal(str(row["estimated_cost"])), Decimal(str(measured["cost"]))
+        if actual_cost < 0 or actual_cost > estimate or measured["currency"] != row["currency"]:
+            raise RuntimeError("resource_control_durable_cost_exceeds_reservation")
+        if Decimal(str(principal["budget_reserved"])) < estimate or int(principal["active_concurrency"]) < int(reserved_usage["concurrent_jobs"]):
+            raise RuntimeError("resource_control_accounting_counter_inconsistent")
         now = datetime.fromisoformat(_stamp())
         entitlement = json.loads(principal["entitlement"])
         for limit in entitlement["limits"]:
@@ -336,13 +350,18 @@ class DurableResourceControlStore:
             requested, actual = int(reserved_usage[dimension]), int(actual_usage[dimension])
             if requested:
                 start = _window_start(datetime.fromisoformat(row["created_at"]), Window(window))
+                quota_row = self.db._execute(
+                    conn, "SELECT reserved FROM resource_control_quota_usage WHERE principal_id=? AND dimension=? AND window=? AND window_start=?",
+                    (principal_id, dimension, window, start),
+                ).fetchone()
+                if quota_row is None or int(quota_row["reserved"]) < requested:
+                    raise RuntimeError("resource_control_quota_reservation_inconsistent")
                 self.db._execute(
                     conn, """UPDATE resource_control_quota_usage
                              SET reserved=reserved-?,used=used+?
                              WHERE principal_id=? AND dimension=? AND window=? AND window_start=?""",
                     (requested, actual, principal_id, dimension, window, start),
                 )
-        estimate, actual_cost = Decimal(str(row["estimated_cost"])), Decimal(str(measured["cost"]))
         self.db._execute(
             conn, """UPDATE resource_control_principals SET
                      budget_committed=?, budget_reserved=?, active_concurrency=active_concurrency-?
@@ -425,12 +444,20 @@ class DurableResourceControlStore:
         principal_id = row["principal_id"]
         principal = self._locked_principal(conn, principal_id)
         reserved_usage = json.loads(row["usage_reserved"])
+        if Decimal(str(principal["budget_reserved"])) < Decimal(str(row["estimated_cost"])) or int(principal["active_concurrency"]) < int(reserved_usage["concurrent_jobs"]):
+            raise RuntimeError("resource_control_accounting_counter_inconsistent")
         entitlement = json.loads(principal["entitlement"])
         created = datetime.fromisoformat(row["created_at"])
         for limit in entitlement["limits"]:
             dimension, window = limit["dimension"], limit["window"]
             amount = int(reserved_usage[dimension])
             if amount:
+                quota_row = self.db._execute(
+                    conn, "SELECT reserved FROM resource_control_quota_usage WHERE principal_id=? AND dimension=? AND window=? AND window_start=?",
+                    (principal_id, dimension, window, _window_start(created, Window(window))),
+                ).fetchone()
+                if quota_row is None or int(quota_row["reserved"]) < amount:
+                    raise RuntimeError("resource_control_quota_reservation_inconsistent")
                 self.db._execute(
                     conn, """UPDATE resource_control_quota_usage SET reserved=reserved-?
                              WHERE principal_id=? AND dimension=? AND window=? AND window_start=?""",
