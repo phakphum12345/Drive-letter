@@ -185,6 +185,11 @@ class DurableResourceControlStoreTests(unittest.TestCase):
     def test_restart_quarantines_unknown_provider_outcome_without_replay(self) -> None:
         reservation = self._reserve(key="restart-unknown")
         self.store.mark_execution_started("owner-a", reservation)
+        with self.cloud._transaction() as conn:
+            self.cloud._execute(
+                conn, "UPDATE resource_control_reservations SET expires_at=? WHERE principal_id=? AND reservation_id=?",
+                ("2000-01-01T00:00:00+00:00", "owner-a", reservation),
+            )
         self.cloud.close()
 
         reopened_cloud = CloudLocalStore(sqlite_path=self.db_path)
@@ -329,6 +334,18 @@ class DurableResourceControlPostgresTests(unittest.TestCase):
         self.assertEqual(1, sum(item["finalized_measurements"] for item in outcomes))
         self.assertEqual(1, len(self.store.ledger(self.owner)))
         self.assertEqual(1, len(self.store.evidence(self.owner)))
+
+    def test_postgres_restart_quarantines_expired_unknown_provider_outcome(self) -> None:
+        reservation = self._reserve("unknown-expired", "unknown-expired-request")
+        self.store.mark_execution_started(self.owner, reservation)
+        with self.cloud._transaction() as conn:
+            self.cloud._execute(
+                conn, "UPDATE resource_control_reservations SET expires_at=? WHERE principal_id=? AND reservation_id=?",
+                ("2000-01-01T00:00:00+00:00", self.owner, reservation),
+            )
+        self.assertEqual(1, self.store.recover()["reconciliation_required"])
+        with self.assertRaises(ResourceControlReplay):
+            self._reserve("unknown-expired", "unknown-expired-request")
 
     def test_postgres_restart_recovers_measured_record_once(self) -> None:
         reservation = self._reserve("restart-recovery", "restart-request")
