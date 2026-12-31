@@ -68,7 +68,36 @@ def _configured_orchestrator() -> AgentOrchestrator:
         raise
 
 
-ORCHESTRATOR = _configured_orchestrator()
+class _LazyOrchestrator:
+    """Resolve the configured orchestrator on use, never at import time."""
+
+    def __init__(self) -> None:
+        self._instance: AgentOrchestrator | None = None
+
+    def _resolve(self) -> AgentOrchestrator:
+        if self._instance is None:
+            self._instance = _configured_orchestrator()
+        return self._instance
+
+    def __getattr__(self, name: str):
+        return getattr(self._resolve(), name)
+
+    def close(self) -> None:
+        if self._instance is not None:
+            self._instance.close()
+
+    def __bool__(self) -> bool:
+        return True
+
+
+ORCHESTRATOR: AgentOrchestrator | _LazyOrchestrator = _LazyOrchestrator()
+
+
+def _initialize_orchestrator() -> AgentOrchestrator:
+    """Explicitly construct the configured backend during application startup."""
+    global ORCHESTRATOR
+    ORCHESTRATOR = _configured_orchestrator()
+    return ORCHESTRATOR
 
 
 def _execution_readiness(orchestrator: AgentOrchestrator | None = None) -> dict[str, object]:
@@ -608,6 +637,7 @@ def main() -> int:
     parser.add_argument("--host", default=os.getenv("RESEARCH_OS_API_HOST", "127.0.0.1"))
     parser.add_argument("--port", type=int, default=int(os.getenv("RESEARCH_OS_API_PORT", "8787")))
     args = parser.parse_args()
+    orchestrator = _initialize_orchestrator()
     server = ThreadingHTTPServer((args.host, args.port), AgentResearchOSHandler)
     print(f"Research OS Agent API listening on http://{args.host}:{args.port}")
     try:
@@ -616,7 +646,7 @@ def main() -> int:
         pass
     finally:
         server.server_close()
-        ORCHESTRATOR.close()
+        orchestrator.close()
     return 0
 
 

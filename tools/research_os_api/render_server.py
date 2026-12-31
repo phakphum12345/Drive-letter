@@ -12,6 +12,7 @@ from http.server import ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import urlsplit
 
+import agent_server
 from v2_server import V2ResearchOSHandler
 
 
@@ -190,6 +191,7 @@ class CloudResearchOSHandler(V2ResearchOSHandler):
 def main() -> int:
     host = os.getenv("HOST", "0.0.0.0")
     port = int(os.getenv("PORT", "10000"))
+    orchestrator = agent_server._initialize_orchestrator()
     friend_service = _ensure_friend_service()
     server = None
     try:
@@ -203,6 +205,7 @@ def main() -> int:
     finally:
         if server is not None:
             server.server_close()
+        orchestrator.close()
         if friend_service is not None:
             friend_service.close()
     return 0
