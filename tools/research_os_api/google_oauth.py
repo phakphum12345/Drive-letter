@@ -3,6 +3,7 @@ from __future__ import annotations
 import json
 import os
 import secrets
+import threading
 import time
 from pathlib import Path
 from typing import Any
@@ -16,6 +17,7 @@ AUTH_ENDPOINT = "https://accounts.google.com/o/oauth2/v2/auth"
 TOKEN_ENDPOINT = "https://oauth2.googleapis.com/token"
 USERINFO_ENDPOINT = "https://openidconnect.googleapis.com/v1/userinfo"
 IDENTITY_SCOPES = ("openid", "email", "profile")
+_STATE_LOCK = threading.Lock()
 
 
 class GoogleOAuthError(RuntimeError):
@@ -119,13 +121,27 @@ class GoogleOAuthBroker:
                 return error
         return f"http_{exc.code}"
 
+    def _consume_state(self, state: str) -> dict[str, Any]:
+        """Atomically validate and consume OAuth state before any token exchange.
+
+        A state value is single-use. Concurrent callbacks serialize on the lock;
+        the first callback removes the state file before network I/O starts, so
+        a replay cannot pass validation even if the first exchange is slow or
+        fails.
+        """
+        with _STATE_LOCK:
+            expected = self._read_state()
+            created_at = int(expected.get("created_at", 0))
+            if not secrets.compare_digest(str(expected.get("state", "")), state):
+                raise GoogleOAuthError("OAuth state mismatch")
+            if int(time.time()) - created_at > 600:
+                self.state_path.unlink(missing_ok=True)
+                raise GoogleOAuthError("OAuth state expired")
+            self.state_path.unlink(missing_ok=True)
+            return expected
+
     def complete(self, *, code: str, state: str) -> dict[str, Any]:
-        expected = self._read_state()
-        created_at = int(expected.get("created_at", 0))
-        if not secrets.compare_digest(str(expected.get("state", "")), state):
-            raise GoogleOAuthError("OAuth state mismatch")
-        if int(time.time()) - created_at > 600:
-            raise GoogleOAuthError("OAuth state expired")
+        self._consume_state(state)
         body = urlencode(
             {
                 "code": code,
