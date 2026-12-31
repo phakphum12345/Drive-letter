@@ -206,8 +206,10 @@ class ResourceControlPlane:
     def release(self, reservation_id: str):
         return self.router.release(reservation_id)
 
-    def ledger(self) -> tuple[UsageLedgerEntry, ...]:
+    def ledger(self, principal_id: str | None = None) -> tuple[UsageLedgerEntry, ...]:
         if self.durable_store is not None:
+            principals = [principal_id] if principal_id is not None else sorted(self._principals)
+            records = [item for owner in principals for item in self.durable_store.ledger(owner)]
             return tuple(
                 UsageLedgerEntry(
                     int(item["sequence"]), item["request_id"], item["principal_id"],
@@ -216,14 +218,15 @@ class ResourceControlPlane:
                     item["status"], datetime.fromisoformat(item["recorded_at"]),
                     item["previous_hash"], item["entry_hash"],
                 )
-                for item in self.durable_store.ledger()
+                for item in records
             )
         with self._lock:
             return tuple(self._ledger)
 
-    def evidence(self) -> tuple[dict[str, Any], ...]:
+    def evidence(self, principal_id: str | None = None) -> tuple[dict[str, Any], ...]:
         if self.durable_store is not None:
-            return self.durable_store.evidence()
+            principals = [principal_id] if principal_id is not None else sorted(self._principals)
+            return tuple(item for owner in principals for item in self.durable_store.evidence(owner))
         with self._lock:
             return tuple(self._evidence)
 
@@ -234,8 +237,8 @@ class ResourceControlPlane:
                 return self.durable_store.snapshot(principals[0])
             return {
                 "principals": principals,
-                "ledger_entries": len(self.durable_store.ledger()),
-                "evidence_entries": len(self.durable_store.evidence()),
+                "ledger_entries": sum(len(self.durable_store.ledger(owner)) for owner in principals),
+                "evidence_entries": sum(len(self.durable_store.evidence(owner)) for owner in principals),
             }
         with self._lock:
             return {"principals": sorted(self._principals), "ledger_entries": len(self._ledger), "evidence_entries": len(self._evidence), "evidence_root": self._evidence_root, "ledger_hashes": [entry.entry_hash for entry in self._ledger]}
