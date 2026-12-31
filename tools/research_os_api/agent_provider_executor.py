@@ -15,10 +15,12 @@ try:
     from .agent_runtime import AgentExecutionDenied, RuntimeTask
     from .execution_contract import ExecutionContext, MeasuredExecution
     from .resource_control_provider import ProviderControlRequest, ProviderResourceControlAdapter
+    from .policy import PolicyContext
 except ImportError:  # Support the legacy flat-module execution surface.
     from agent_runtime import AgentExecutionDenied, RuntimeTask
     from execution_contract import ExecutionContext, MeasuredExecution
     from resource_control_provider import ProviderControlRequest, ProviderResourceControlAdapter
+    from policy import PolicyContext
 
 
 RequestResolver = Callable[[RuntimeTask, str], ProviderControlRequest]
@@ -80,6 +82,12 @@ class GovernedAgentProviderExecutor:
         principal_id = str(trusted_principal_id or "").strip()
         if not principal_id:
             raise AgentExecutionDenied("trusted_execution_principal_required")
+        control_plane = self._adapter.control_plane
+        if getattr(control_plane, "durable_store", None) is None:
+            raise AgentExecutionDenied("durable_resource_control_store_required")
+        policy = getattr(control_plane, "policy", None)
+        if policy is None or not policy.snapshot():
+            raise AgentExecutionDenied("resource_control_policy_not_configured")
 
         # Do not expose user-controlled task context to the policy/request
         # resolver. It receives only stable task identity and the trusted owner.
@@ -100,6 +108,12 @@ class GovernedAgentProviderExecutor:
             raise AgentExecutionDenied("provider_request_identity_mismatch")
         if request.requested_agent != task.selected_agent:
             raise AgentExecutionDenied("provider_request_agent_mismatch")
+        policy_decision = policy.evaluate(
+            PolicyContext(request.principal_id, request.scopes, request.principal_type),
+            request.estimated_usage,
+        )
+        if policy_decision.rule_id == "default":
+            raise AgentExecutionDenied("resource_control_policy_not_matched")
         if not request.idempotency_key:
             raise AgentExecutionDenied("provider_request_resolver_invalid")
 

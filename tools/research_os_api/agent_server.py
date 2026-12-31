@@ -83,13 +83,25 @@ def _execution_readiness(orchestrator: AgentOrchestrator | None = None) -> dict[
     runtime = getattr(target, "runtime", None)
     executor = getattr(runtime, "executor", None)
     configured = isinstance(executor, GovernedAgentProviderExecutor)
+    adapter = getattr(executor, "_adapter", None) if configured else None
+    control_plane = getattr(adapter, "control_plane", None)
+    durable_accounting = getattr(control_plane, "durable_store", None) is not None
+    policy = getattr(control_plane, "policy", None)
+    policy_configured = policy is not None and bool(policy.snapshot())
+    if not configured:
+        state = "governed_executor_not_configured"
+    elif not durable_accounting:
+        state = "durable_resource_control_store_missing"
+    elif not policy_configured:
+        state = "resource_control_policy_not_configured"
+    else:
+        state = "governed_executor_durable_unverified"
     return {
         "executor_configured": configured,
+        "durable_accounting_ready": durable_accounting,
+        "policy_configured": policy_configured,
         "execution_ready": False,
-        "state": (
-            "governed_executor_configured_unverified"
-            if configured else "governed_executor_not_configured"
-        ),
+        "state": state,
         "provider_health": "not_checked",
         "live_inference_verified": False,
     }
