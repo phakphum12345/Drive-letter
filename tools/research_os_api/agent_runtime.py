@@ -595,13 +595,25 @@ class AgentTaskQueue:
         if isinstance(ledger_recorded_at, datetime):
             ledger_recorded_at = ledger_recorded_at.isoformat()
 
+        ledger_result_digest = ledger_entry.get("result_digest")
+        ledger_has_result_digest = "result_digest" in ledger_entry
         ledger_fields = {
             "sequence", "request_id", "principal_id", "admission_id",
             "provider", "model", "usage", "cost", "currency", "status",
             "recorded_at", "previous_hash", "entry_hash",
-        }
+        } | ({"result_digest"} if ledger_has_result_digest else set())
         if (
             set(ledger_entry) != ledger_fields
+            or (
+                ledger_has_result_digest
+                and (
+                    not cls._is_sha256(ledger_result_digest)
+                    or not hmac.compare_digest(
+                        ledger_result_digest,
+                        hashlib.sha256(value["text"].encode("utf-8")).hexdigest(),
+                    )
+                )
+            )
             or not isinstance(ledger_request_id, str) or not ledger_request_id.strip()
             or not isinstance(ledger_provider, str) or ledger_provider != value["provider"]
             or not isinstance(ledger_model, str) or ledger_model != value["model"]
@@ -634,6 +646,8 @@ class AgentTaskQueue:
                 "recorded_at": ledger_recorded_at,
                 "previous_hash": ledger_previous_hash,
             }
+            if ledger_has_result_digest:
+                ledger_payload["result_digest"] = ledger_result_digest
             expected_ledger_hash = hashlib.sha256(
                 json.dumps(ledger_payload, sort_keys=True, separators=(",", ":")).encode()
             ).hexdigest()
@@ -659,12 +673,23 @@ class AgentTaskQueue:
         evidence_sequence = evidence.get("sequence")
         evidence_previous_hash = evidence.get("previous_hash")
         evidence_recorded_at = evidence.get("recorded_at")
+        evidence_result_digest = evidence.get("result_digest")
+        evidence_has_result_digest = "result_digest" in evidence
+        evidence_fields = {
+            "request_id", "principal_id", "admission_id", "provider", "model",
+            "usage", "cost", "currency", "ledger_hash", "sequence",
+            "previous_hash", "recorded_at", "evidence_hash",
+        } | ({"result_digest"} if evidence_has_result_digest else set())
         if (
-            set(evidence) != {
-                "request_id", "principal_id", "admission_id", "provider", "model",
-                "usage", "cost", "currency", "ledger_hash", "sequence",
-                "previous_hash", "recorded_at", "evidence_hash",
-            }
+            set(evidence) != evidence_fields
+            or evidence_has_result_digest != ledger_has_result_digest
+            or (
+                evidence_has_result_digest
+                and (
+                    evidence_result_digest != ledger_result_digest
+                    or not cls._is_sha256(evidence_result_digest)
+                )
+            )
             or evidence.get("request_id") != ledger_request_id
             or evidence.get("principal_id") != ledger_principal_id
             or evidence.get("admission_id") != ledger_admission_id
@@ -697,6 +722,8 @@ class AgentTaskQueue:
                 "previous_hash": evidence_previous_hash,
                 "recorded_at": evidence_recorded_at,
             }
+            if evidence_has_result_digest:
+                evidence_payload["result_digest"] = evidence_result_digest
             expected_evidence_hash = hashlib.sha256(
                 json.dumps(evidence_payload, sort_keys=True, separators=(",", ":")).encode()
             ).hexdigest()
