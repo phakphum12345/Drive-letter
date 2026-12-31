@@ -381,7 +381,8 @@ class DurableResourceControlStore:
             "sequence": sequence, "request_id": row["request_id"], "principal_id": principal_id,
             "admission_id": row["reservation_id"], "provider": measured["provider"],
             "model": measured["model"], "usage": actual_usage, "cost": measured["cost"],
-            "currency": measured["currency"], "status": "committed", "recorded_at": _stamp(now),
+            "currency": measured["currency"], "result_digest": measured.get("result_digest"),
+            "status": "committed", "recorded_at": _stamp(now),
             "previous_hash": previous_hash,
         }
         entry_hash = hashlib.sha256(_json(ledger_payload).encode()).hexdigest()
@@ -402,7 +403,8 @@ class DurableResourceControlStore:
             "sequence": ev_sequence, "request_id": row["request_id"], "principal_id": principal_id,
             "admission_id": row["reservation_id"], "provider": measured["provider"],
             "model": measured["model"], "usage": actual_usage, "cost": measured["cost"],
-            "currency": measured["currency"], "ledger_hash": entry_hash,
+            "currency": measured["currency"], "result_digest": measured.get("result_digest"),
+            "ledger_hash": entry_hash,
             "recorded_at": _stamp(now), "previous_hash": prev_hash,
         }
         evidence_hash = hashlib.sha256(_json(evidence_payload).encode()).hexdigest()
@@ -537,20 +539,24 @@ class DurableResourceControlStore:
                         counts["finalized_measurements"] += 1
         return counts
 
-    def ledger(self, principal_id: str | None = None) -> tuple[dict[str, Any], ...]:
+    def ledger(self, principal_id: str) -> tuple[dict[str, Any], ...]:
+        if not isinstance(principal_id, str) or not principal_id.strip():
+            raise ValueError("resource_control_principal_scope_required")
         with self.db._reader() as conn:
-            if principal_id:
-                rows = self.db._execute(conn, "SELECT payload,entry_hash FROM resource_control_usage_ledger WHERE principal_id=? ORDER BY sequence", (principal_id,)).fetchall()
-            else:
-                rows = self.db._execute(conn, "SELECT payload,entry_hash FROM resource_control_usage_ledger ORDER BY principal_id,sequence").fetchall()
+            rows = self.db._execute(
+                conn, "SELECT payload,entry_hash FROM resource_control_usage_ledger WHERE principal_id=? ORDER BY sequence",
+                (principal_id,),
+            ).fetchall()
             return tuple(json.loads(row["payload"]) | {"entry_hash": row["entry_hash"]} for row in rows)
 
-    def evidence(self, principal_id: str | None = None) -> tuple[dict[str, Any], ...]:
+    def evidence(self, principal_id: str) -> tuple[dict[str, Any], ...]:
+        if not isinstance(principal_id, str) or not principal_id.strip():
+            raise ValueError("resource_control_principal_scope_required")
         with self.db._reader() as conn:
-            if principal_id:
-                rows = self.db._execute(conn, "SELECT payload FROM resource_control_evidence WHERE principal_id=? ORDER BY sequence", (principal_id,)).fetchall()
-            else:
-                rows = self.db._execute(conn, "SELECT payload FROM resource_control_evidence ORDER BY principal_id,sequence").fetchall()
+            rows = self.db._execute(
+                conn, "SELECT payload FROM resource_control_evidence WHERE principal_id=? ORDER BY sequence",
+                (principal_id,),
+            ).fetchall()
             return tuple(json.loads(row["payload"]) for row in rows)
 
     def snapshot(self, principal_id: str) -> dict[str, Any]:
