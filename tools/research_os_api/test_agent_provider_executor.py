@@ -11,6 +11,8 @@ from agent_orchestrator import AgentOrchestrator
 from agent_provider_executor import GovernedAgentProviderExecutor
 from agent_runtime import AgentTaskQueue, SharedContextStore
 from budgets import BudgetLimit
+from cloud_local_store import CloudLocalStore
+from resource_control_durable_store import DurableResourceControlStore
 from execution_contract import MeasuredExecution
 from policy import PolicyEffect, PolicyRule
 from resource_control_plane import ResourceControlPlane
@@ -18,8 +20,10 @@ from resource_control_provider import ProviderControlRequest, ProviderResourceCo
 from resource_governance import Entitlement, Limit, QuotaDimension, Usage, Window
 
 
-def _executor(*, request_limit: int = 10, provider_failure: Exception | None = None):
-    plane = ResourceControlPlane()
+def _executor(*, store_path: Path, request_limit: int = 10, provider_failure: Exception | None = None):
+    cloud_store = CloudLocalStore(sqlite_path=store_path)
+    durable_store = DurableResourceControlStore(cloud_store)
+    plane = ResourceControlPlane(durable_store=durable_store)
     plane.register_principal(
         "owner-1",
         Entitlement(
@@ -98,7 +102,7 @@ def _executor(*, request_limit: int = 10, provider_failure: Exception | None = N
 class GovernedAgentProviderExecutorTests(unittest.TestCase):
     def test_agent_task_completes_only_after_governed_measured_provider_call(self):
         with tempfile.TemporaryDirectory() as tmp:
-            executor, plane, observed = _executor()
+            executor, plane, observed = _executor(store_path=Path(tmp) / "resource-control.sqlite3")
             runtime = AgentTaskQueue(
                 context_store=SharedContextStore(tmp),
                 executor=executor,
@@ -135,6 +139,22 @@ class GovernedAgentProviderExecutorTests(unittest.TestCase):
                 task["result"]["evidence_ref"],
                 task["result"]["evidence"]["evidence_hash"],
             )
+            expected_result_digest = hashlib.sha256(
+                "governed test inference".encode("utf-8")
+            ).hexdigest()
+            self.assertEqual(
+                expected_result_digest,
+                task["result"]["ledger_entry"]["result_digest"],
+            )
+            self.assertEqual(
+                expected_result_digest,
+                task["result"]["evidence"]["result_digest"],
+            )
+            tampered = dict(task["result"])
+            tampered["ledger_entry"] = dict(task["result"]["ledger_entry"])
+            tampered["ledger_entry"]["result_digest"] = "0" * 64
+            with self.assertRaisesRegex(ValueError, "invalid_ledger_entry"):
+                AgentTaskQueue._validate_governed_result(tampered)
             self.assertEqual(
                 len(plane.ledger()),
                 1,
@@ -145,9 +165,70 @@ class GovernedAgentProviderExecutorTests(unittest.TestCase):
             self.assertNotIn('"trusted_principal_id"', serialized)
             self.assertNotIn("attacker-controlled", observed["prompt"])
 
+    def test_agent_provider_execution_fails_closed_without_durable_accounting(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            executor, plane, observed = _executor(store_path=Path(tmp) / "resource-control.sqlite3")
+            plane.durable_store = None
+            runtime = AgentTaskQueue(
+                context_store=SharedContextStore(tmp),
+                executor=executor,
+            )
+            task = runtime.submit(
+                "durable accounting is mandatory",
+                requested_agent="research",
+                trusted_principal_id="owner-1",
+            )
+            self.assertEqual("failed", task["status"])
+            self.assertEqual("execution_denied", task["error"])
+            self.assertEqual(0, observed["calls"])
+            self.assertEqual((), plane.ledger())
+
+    def test_agent_provider_execution_fails_closed_without_policy(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            executor, plane, observed = _executor(store_path=Path(tmp) / "resource-control.sqlite3")
+            plane.policy.remove_rule("agent-run")
+            runtime = AgentTaskQueue(
+                context_store=SharedContextStore(tmp),
+                executor=executor,
+            )
+            task = runtime.submit(
+                "policy is mandatory",
+                requested_agent="research",
+                trusted_principal_id="owner-1",
+            )
+            self.assertEqual("failed", task["status"])
+            self.assertEqual("execution_denied", task["error"])
+            self.assertEqual(0, observed["calls"])
+            self.assertEqual((), plane.ledger())
+
+    def test_agent_provider_execution_fails_closed_when_policy_does_not_match(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            executor, plane, observed = _executor(store_path=Path(tmp) / "resource-control.sqlite3")
+            plane.policy.remove_rule("agent-run")
+            plane.add_policy_rule(
+                PolicyRule(
+                    "wrong-scope",
+                    PolicyEffect.ALLOW,
+                    required_scopes=frozenset({"memory:read"}),
+                )
+            )
+            runtime = AgentTaskQueue(
+                context_store=SharedContextStore(tmp),
+                executor=executor,
+            )
+            task = runtime.submit(
+                "non-matching policy is not authority",
+                requested_agent="research",
+                trusted_principal_id="owner-1",
+            )
+            self.assertEqual("failed", task["status"])
+            self.assertEqual("execution_denied", task["error"])
+            self.assertEqual(0, observed["calls"])
+            self.assertEqual((), plane.ledger())
+
     def test_user_supplied_context_cannot_forge_trusted_principal(self):
         with tempfile.TemporaryDirectory() as tmp:
-            executor, plane, observed = _executor()
+            executor, plane, observed = _executor(store_path=Path(tmp) / "resource-control.sqlite3")
             runtime = AgentTaskQueue(
                 context_store=SharedContextStore(tmp),
                 executor=executor,
@@ -166,7 +247,7 @@ class GovernedAgentProviderExecutorTests(unittest.TestCase):
 
     def test_orchestrator_passes_authenticated_owner_out_of_band(self):
         with tempfile.TemporaryDirectory() as tmp:
-            executor, plane, observed = _executor()
+            executor, plane, observed = _executor(store_path=Path(tmp) / "resource-control.sqlite3")
             runtime = AgentTaskQueue(
                 context_store=SharedContextStore(tmp),
                 executor=executor,
@@ -197,7 +278,7 @@ class GovernedAgentProviderExecutorTests(unittest.TestCase):
 
     def test_admission_denial_fails_before_provider_invocation(self):
         with tempfile.TemporaryDirectory() as tmp:
-            executor, plane, observed = _executor(request_limit=0)
+            executor, plane, observed = _executor(store_path=Path(tmp) / "resource-control.sqlite3", request_limit=0)
             runtime = AgentTaskQueue(
                 context_store=SharedContextStore(tmp),
                 executor=executor,
@@ -218,6 +299,7 @@ class GovernedAgentProviderExecutorTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             secret_text = "provider-internal-sensitive-response"
             executor, plane, observed = _executor(
+                store_path=Path(tmp) / "resource-control.sqlite3",
                 provider_failure=RuntimeError("provider failed: " + secret_text)
             )
             runtime = AgentTaskQueue(

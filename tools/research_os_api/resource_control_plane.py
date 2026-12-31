@@ -42,6 +42,7 @@ class UsageLedgerEntry:
     recorded_at: datetime
     previous_hash: str
     entry_hash: str
+    result_digest: str | None = None
 
 
 @dataclass(frozen=True)
@@ -69,7 +70,7 @@ class _Principal:
 class ResourceControlPlane:
     """One composition root for governed Research OS resource execution."""
 
-    def __init__(self, *, api_keys: APIKeyManager | None = None, governance: ResourceGovernance | None = None, policy: PolicyEngine | None = None, budget: BudgetLedger | None = None, router: AgentRouter | None = None) -> None:
+    def __init__(self, *, api_keys: APIKeyManager | None = None, governance: ResourceGovernance | None = None, policy: PolicyEngine | None = None, budget: BudgetLedger | None = None, router: AgentRouter | None = None, durable_store: Any | None = None) -> None:
         self.api_keys = api_keys or APIKeyManager()
         self.governance = governance or ResourceGovernance()
         self.policy = policy or PolicyEngine()
@@ -81,6 +82,9 @@ class ResourceControlPlane:
         self._evidence: list[dict[str, Any]] = []
         self._evidence_root = "0" * 64
         self._lock = RLock()
+        self.durable_store = durable_store
+        if self.durable_store is not None:
+            self.durable_store.recover()
 
     def register_principal(self, principal_id: str, entitlement: Entitlement, budget: BudgetLimit) -> None:
         principal_id = principal_id.strip()
@@ -90,6 +94,8 @@ class ResourceControlPlane:
         self.budget.register(principal_id, budget)
         with self._lock:
             self._principals[principal_id] = _Principal(principal_id, entitlement, budget)
+        if self.durable_store is not None:
+            self.durable_store.register_principal(principal_id, entitlement, budget)
 
     def add_policy_rule(self, rule: PolicyRule) -> None:
         self.policy.add_rule(rule)
@@ -121,15 +127,66 @@ class ResourceControlPlane:
         if not governed.allowed or governed.admission.reservation_id is None:
             return ExecutionResult(request_id, governed.admission, None)
         reservation_id = governed.admission.reservation_id
+        durable_reservation_id: str | None = None
+        durable_started = False
         try:
+            if self.durable_store is not None:
+                if not idempotency_key:
+                    raise TypeError("durable_resource_control_requires_idempotency_key")
+                durable = self.durable_store.reserve(
+                    principal_id=principal_id,
+                    request_id=request_id,
+                    idempotency_key=idempotency_key,
+                    usage=usage,
+                    estimated_cost=estimated_cost,
+                    currency=currency,
+                    scopes=scopes,
+                    ttl_seconds=max(1, int(self.admission._reservation_ttl.total_seconds())),
+                )
+                durable_reservation_id = durable["reservation_id"]
+                self.durable_store.mark_execution_started(principal_id, durable_reservation_id)
+                durable_started = True
+
             value = executor(governed.route or {})
             measured, execution_value = self._resolve_measurement(value, admission_currency=currency, estimated_usage=usage, estimated_cost=estimated_cost, actual_usage=actual_usage, actual_cost=actual_cost)
             provider, model, text = self._normalize_execution(execution_value, governed.route)
+
+            if self.durable_store is not None:
+                result_digest = sha256((text or "").encode("utf-8")).hexdigest()
+                self.durable_store.save_measurement(
+                    principal_id,
+                    durable_reservation_id,
+                    usage=measured.usage,
+                    cost=measured.cost,
+                    currency=measured.currency,
+                    provider=provider,
+                    model=model,
+                    result_digest=result_digest,
+                )
+                durable_entry, evidence = self.durable_store.finalize(principal_id, durable_reservation_id)
+                entry = UsageLedgerEntry(
+                    int(durable_entry["sequence"]), durable_entry["request_id"],
+                    durable_entry["principal_id"], durable_entry["admission_id"],
+                    durable_entry["provider"], durable_entry["model"],
+                    Usage(**durable_entry["usage"]), Decimal(durable_entry["cost"]),
+                    durable_entry["currency"], durable_entry["status"],
+                    datetime.fromisoformat(durable_entry["recorded_at"]),
+                    durable_entry["previous_hash"], durable_entry["entry_hash"],
+                    durable_entry.get("result_digest"),
+                )
+                self.router.release(reservation_id)
+                return ExecutionResult(request_id, governed.admission, governed.route, provider, model, text, measured.usage, measured.cost, measured.currency, entry, evidence)
+
             committed = self.router.commit(reservation_id, actual_usage=measured.usage, actual_cost=measured.cost)
             entry = self._record_usage(request_id=request_id, principal_id=principal_id, admission_id=reservation_id, provider=provider, model=model, usage=measured.usage, cost=measured.cost, currency=measured.currency, status=committed.status.value)
             evidence = self._record_evidence(request_id=request_id, principal_id=principal_id, admission_id=reservation_id, provider=provider, model=model, usage=measured.usage, cost=measured.cost, currency=measured.currency, ledger_hash=entry.entry_hash)
             return ExecutionResult(request_id, governed.admission, governed.route, provider, model, text, measured.usage, measured.cost, measured.currency, entry, evidence)
         except Exception:
+            if self.durable_store is not None and durable_reservation_id is not None:
+                if durable_started:
+                    self.durable_store.mark_reconciliation_required(principal_id, durable_reservation_id)
+                else:
+                    self.durable_store.release_before_execution(principal_id, durable_reservation_id)
             self.router.release(reservation_id)
             raise
 
@@ -151,15 +208,52 @@ class ResourceControlPlane:
     def release(self, reservation_id: str):
         return self.router.release(reservation_id)
 
-    def ledger(self) -> tuple[UsageLedgerEntry, ...]:
-        with self._lock:
-            return tuple(self._ledger)
+    def ledger(self, principal_id: str | None = None) -> tuple[UsageLedgerEntry, ...]:
+        if principal_id is None:
+            if len(self._principals) != 1:
+                raise PermissionError("resource_control_principal_scope_required")
+            principal_id = next(iter(self._principals))
+        elif principal_id not in self._principals:
+            raise PermissionError("resource_control_principal_not_registered")
 
-    def evidence(self) -> tuple[dict[str, Any], ...]:
+        if self.durable_store is not None:
+            records = self.durable_store.ledger(principal_id)
+            return tuple(
+                UsageLedgerEntry(
+                    int(item["sequence"]), item["request_id"], item["principal_id"],
+                    item["admission_id"], item["provider"], item["model"],
+                    Usage(**item["usage"]), Decimal(item["cost"]), item["currency"],
+                    item["status"], datetime.fromisoformat(item["recorded_at"]),
+                    item["previous_hash"], item["entry_hash"],
+                )
+                for item in records
+            )
         with self._lock:
-            return tuple(self._evidence)
+            return tuple(entry for entry in self._ledger if entry.principal_id == principal_id)
+
+    def evidence(self, principal_id: str | None = None) -> tuple[dict[str, Any], ...]:
+        if principal_id is None:
+            if len(self._principals) != 1:
+                raise PermissionError("resource_control_principal_scope_required")
+            principal_id = next(iter(self._principals))
+        elif principal_id not in self._principals:
+            raise PermissionError("resource_control_principal_not_registered")
+
+        if self.durable_store is not None:
+            return self.durable_store.evidence(principal_id)
+        with self._lock:
+            return tuple(item for item in self._evidence if item.get("principal_id") == principal_id)
 
     def forensic_snapshot(self) -> dict[str, Any]:
+        if self.durable_store is not None:
+            principals = sorted(self._principals)
+            if len(principals) == 1:
+                return self.durable_store.snapshot(principals[0])
+            return {
+                "principals": principals,
+                "ledger_entries": sum(len(self.durable_store.ledger(owner)) for owner in principals),
+                "evidence_entries": sum(len(self.durable_store.evidence(owner)) for owner in principals),
+            }
         with self._lock:
             return {"principals": sorted(self._principals), "ledger_entries": len(self._ledger), "evidence_entries": len(self._evidence), "evidence_root": self._evidence_root, "ledger_hashes": [entry.entry_hash for entry in self._ledger]}
 
