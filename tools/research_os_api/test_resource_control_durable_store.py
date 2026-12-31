@@ -175,7 +175,7 @@ class DurableResourceControlStoreTests(unittest.TestCase):
             with self.assertRaisesRegex(OSError, "injected_reserve_failure"):
                 self._reserve(key="failed-reservation")
         snapshot = self.store.snapshot("owner-a")
-        self.assertEqual("0.00", snapshot["budget_reserved"])
+        self.assertEqual("0", snapshot["budget_reserved"])
         self.assertEqual(0, snapshot["active_concurrency"])
         retry = self._reserve(key="failed-reservation")
         self.assertTrue(retry.startswith("rcres_"))
@@ -230,6 +230,9 @@ class DurableResourceControlStoreTests(unittest.TestCase):
             self._reserve(key="active-execution-lease")
 
     def test_new_admission_quarantines_expired_unknown_execution_and_keeps_capacity_held(self) -> None:
+        # Fill the budget with the unknown in-flight execution so a second
+        # admission is denied while reconciliation deliberately retains capacity.
+        self._register("owner-a", request_limit=5, budget="1.00", concurrency=3)
         reservation = self._reserve(key="expired-active-execution")
         self.store.mark_execution_started("owner-a", reservation)
         with self.cloud._transaction() as conn:
