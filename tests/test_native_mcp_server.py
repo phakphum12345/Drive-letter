@@ -1,13 +1,51 @@
 """Protocol-level and official-client tests for the DCP read-only MCP stdio adapter."""
 import asyncio
+import io
 import json
+import queue
 import subprocess
 import sys
 import tempfile
+import threading
+import time
 import unittest
 from pathlib import Path
+from unittest.mock import patch
 
-from tools.mcp_engine.server import LEGACY_PROTOCOL_VERSION, PROTOCOL_VERSION, _tool_specs
+from tools.mcp_engine import server as mcp_server
+from tools.mcp_engine.server import (
+    DEFAULT_CALL_TIMEOUT_SECONDS,
+    LEGACY_PROTOCOL_VERSION,
+    PROTOCOL_VERSION,
+    TIMEOUT_ERROR_CODE,
+    _tool_specs,
+)
+
+
+class _PipeInput:
+    """Blocking binary stdin substitute for in-process server tests."""
+
+    def __init__(self):
+        self._lines = queue.Queue()
+        self._closed = False
+
+    def feed(self, message):
+        self._lines.put((json.dumps(message) + "\n").encode("utf-8"))
+
+    def close(self):
+        if not self._closed:
+            self._closed = True
+            self._lines.put(None)
+
+    def readline(self, limit=-1):
+        if self._closed and self._lines.empty():
+            return b""
+        item = self._lines.get(timeout=5)
+        if item is None:
+            return b""
+        if limit is not None and limit >= 0 and len(item) > limit:
+            return item[:limit]
+        return item
 
 
 class McpStdioServerTests(unittest.TestCase):
@@ -50,6 +88,9 @@ class McpStdioServerTests(unittest.TestCase):
             "version": "2.4.0",
             "requirements_file": "tools/mcp_engine/test-requirements.txt",
         })
+        self.assertEqual(contract["capabilities"]["cancellation"], "notifications/cancelled")
+        self.assertEqual(contract["limits"]["tool_timeout_seconds"], DEFAULT_CALL_TIMEOUT_SECONDS)
+        self.assertEqual(contract["limits"]["tool_timeout_error_code"], TIMEOUT_ERROR_CODE)
         self.assertIn("mcp==2.4.0", requirements)
         self.assertFalse(contract["capabilities"]["write_tools"])
         self.assertEqual(
@@ -190,6 +231,139 @@ class McpStdioServerTests(unittest.TestCase):
                        "name": "inspect_file", "arguments": {"path": "a.txt"}},
         }])
         self.assertEqual(sorted(p.name for p in self.root.iterdir()), before)
+
+    def modern(self, request_id, method, **params):
+        return {
+            "jsonrpc": "2.0",
+            "id": request_id,
+            "method": method,
+            "params": {
+                "_meta": {"io.modelcontextprotocol/protocolVersion": PROTOCOL_VERSION},
+                **params,
+            },
+        }
+
+    def start_inprocess_server(self, *, call_timeout=5.0, eof_grace=0.15):
+        pipe = _PipeInput()
+        output = io.StringIO()
+        result = {}
+
+        def run():
+            try:
+                result["code"] = mcp_server.serve(
+                    str(self.root),
+                    input_stream=pipe,
+                    output_stream=output,
+                    call_timeout=call_timeout,
+                    eof_grace=eof_grace,
+                )
+            except BaseException as exc:  # pragma: no cover - test failure detail
+                result["error"] = exc
+
+        thread = threading.Thread(target=run, daemon=True)
+        thread.start()
+        return pipe, output, thread, result
+
+    @staticmethod
+    def parsed_output(output):
+        return [json.loads(line) for line in output.getvalue().splitlines() if line.strip()]
+
+    def wait_for_replies(self, output, count, timeout=3.0):
+        deadline = time.monotonic() + timeout
+        while time.monotonic() < deadline:
+            replies = self.parsed_output(output)
+            if len(replies) >= count:
+                return replies
+            time.sleep(0.01)
+        self.fail(f"expected {count} replies, saw {output.getvalue()!r}")
+
+    def test_cancelled_in_flight_tool_call_suppresses_response_and_allows_next_request(self):
+        started = threading.Event()
+        release = threading.Event()
+
+        def slow_inspect(root, path):
+            started.set()
+            if not release.wait(5):
+                raise RuntimeError("test did not release slow tool")
+            return {
+                "status": "PASS", "operation": "READ_ONLY", "root": str(root),
+                "path": path, "size_bytes": 0, "sha256": "0" * 64, "encoding": "utf-8",
+            }
+
+        pipe, output, thread, result = self.start_inprocess_server()
+        with patch.object(mcp_server, "inspect_file", side_effect=slow_inspect):
+            pipe.feed(self.modern(501, "tools/call", name="inspect_file", arguments={"path": "a.txt"}))
+            self.assertTrue(started.wait(2), "slow tool call did not start")
+            pipe.feed({
+                "jsonrpc": "2.0",
+                "method": "notifications/cancelled",
+                "params": {"requestId": 501, "reason": "test cancellation"},
+            })
+            pipe.feed(self.modern(502, "tools/list"))
+            replies = self.wait_for_replies(output, 1)
+            self.assertEqual(replies[0]["id"], 502)
+            self.assertIn("inspect_file", {tool["name"] for tool in replies[0]["result"]["tools"]})
+            release.set()
+            pipe.close()
+            thread.join(2)
+            self.assertFalse(thread.is_alive())
+            self.assertEqual(result.get("code"), 0, result.get("error"))
+            self.assertEqual([reply.get("id") for reply in self.parsed_output(output)], [502])
+
+    def test_tool_timeout_returns_bounded_error_and_server_recovers(self):
+        started = threading.Event()
+        release = threading.Event()
+
+        def slow_inspect(root, path):
+            started.set()
+            if not release.wait(5):
+                raise RuntimeError("test did not release slow tool")
+            return {"status": "PASS", "operation": "READ_ONLY"}
+
+        pipe, output, thread, result = self.start_inprocess_server(call_timeout=0.15, eof_grace=0.1)
+        with patch.object(mcp_server, "inspect_file", side_effect=slow_inspect):
+            pipe.feed(self.modern(601, "tools/call", name="inspect_file", arguments={"path": "a.txt"}))
+            self.assertTrue(started.wait(2), "slow tool call did not start")
+            replies = self.wait_for_replies(output, 1)
+            self.assertEqual(replies[0]["id"], 601)
+            self.assertEqual(replies[0]["error"]["code"], TIMEOUT_ERROR_CODE)
+            self.assertEqual(replies[0]["error"]["message"], "Tool call timed out.")
+            pipe.feed(self.modern(602, "tools/list"))
+            replies = self.wait_for_replies(output, 2)
+            self.assertEqual([reply["id"] for reply in replies], [601, 602])
+            self.assertIn("inspect_file", {tool["name"] for tool in replies[1]["result"]["tools"]})
+            release.set()
+            pipe.close()
+            thread.join(2)
+            self.assertFalse(thread.is_alive())
+            self.assertEqual(result.get("code"), 0, result.get("error"))
+            self.assertEqual([reply["id"] for reply in self.parsed_output(output)], [601, 602])
+
+    def test_disconnect_cancels_in_flight_call_and_exits_without_response(self):
+        started = threading.Event()
+        release = threading.Event()
+
+        def slow_inspect(root, path):
+            started.set()
+            if not release.wait(5):
+                raise RuntimeError("test did not release slow tool")
+            return {"status": "PASS", "operation": "READ_ONLY"}
+
+        pipe, output, thread, result = self.start_inprocess_server(call_timeout=5.0, eof_grace=0.15)
+        with patch.object(mcp_server, "inspect_file", side_effect=slow_inspect):
+            pipe.feed(self.modern(701, "tools/call", name="inspect_file", arguments={"path": "a.txt"}))
+            self.assertTrue(started.wait(2), "slow tool call did not start")
+            close_started = time.monotonic()
+            pipe.close()
+            thread.join(2)
+            elapsed = time.monotonic() - close_started
+            self.assertFalse(thread.is_alive())
+            self.assertEqual(result.get("code"), 0, result.get("error"))
+            self.assertLess(elapsed, 2.0)
+            self.assertEqual(output.getvalue(), "")
+            release.set()
+            time.sleep(0.1)
+            self.assertEqual(output.getvalue(), "")
 
 
 class OfficialMcpClientInteropTests(unittest.TestCase):

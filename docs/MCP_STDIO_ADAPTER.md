@@ -41,6 +41,10 @@ The modern path handles `server/discover` and advertises `2026-07-28`. Modern re
 
 The official MCP Python SDK v2 client is used in CI through its real STDIO subprocess transport. That integration test must demonstrate modern discovery, tool listing, a read-only tool call, traversal denial, and no filesystem side effects. A green CI run is evidence for that exact tested SHA only; it is not release certification or proof of compatibility with every MCP host.
 
+### Cancellation, timeout and disconnect
+
+The stdio loop keeps reading input while a `tools/call` executes. `notifications/cancelled` with `params.requestId` cancels the matching in-flight tool request: the request receives no normal response, its result is discarded, and the next request can proceed. Each tool call has a bounded timeout (default 15 seconds, configurable with `RESEARCH_OS_MCP_CALL_TIMEOUT_SECONDS`); a timeout returns JSON-RPC error `-32001` (`Tool call timed out.`) and the server continues with later requests. On stdin EOF/disconnect, the server gives quick calls a short grace period (1 second), then cancels remaining in-flight work and exits without waiting for blocked daemon tool threads. Cancellation is cooperative and best effort: read-only operations already inside a blocking OS or network call cannot be interrupted mid-call, but their results are never delivered after cancellation, timeout or disconnect. Cross-host cancellation conformance, Inspector validation and production observability are still unverified.
+
 ## Tool contract
 
 ### `inspect_file`
@@ -86,14 +90,14 @@ python -m compileall -q tools/mcp_engine
 python -m unittest discover -s tests -p "test_native_mcp_*.py" -v
 ```
 
-The official MCP Python SDK is pinned to `mcp==2.4.0` in `tools/mcp_engine/test-requirements.txt`. This version was observed in successful exact-SHA CI logs before pinning; CI now prints the installed distribution version and the machine-readable `tools/mcp_engine/protocol_contract.json` records the protocol, SDK and tool capability contract. The adapter's own protocol tests still cover strict arguments, unknown-tool rejection, traversal denial, malformed JSON, oversized messages, and no-write behavior.
+The official MCP Python SDK is pinned to `mcp==2.4.0` in `tools/mcp_engine/test-requirements.txt`. This version was observed in successful exact-SHA CI logs before pinning; CI now prints the installed distribution version and the machine-readable `tools/mcp_engine/protocol_contract.json` records the protocol, SDK and tool capability contract. The adapter's own protocol tests still cover strict arguments, unknown-tool rejection, traversal denial, malformed JSON, oversized messages, no-write behavior, in-flight cancellation, per-call timeout recovery, and disconnect cancellation.
 
 ## Not yet implemented
 
 - MCP Inspector and cross-host interoperability / conformance validation.
 - A pinned SDK lockfile and a recorded exact dependency version for reproducible local runs.
 - HTTP Streamable transport, OAuth, issuer/audience/scope validation, revocation and remote authorization.
-- Resources, prompts, sampling, elicitation, production cancellation/timeouts and observability.
+- Resources, prompts, sampling, elicitation, production observability and cross-host cancellation conformance.
 - Integration with Research OS identity/capability/policy/entitlement authorities.
 - Release certification, cross-platform verification and deployment.
 

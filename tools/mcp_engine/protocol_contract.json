@@ -21,7 +21,7 @@
     "prompts": false,
     "sampling": false,
     "elicitation": false,
-    "cancellation": "not-implemented",
+    "cancellation": "notifications/cancelled",
     "write_tools": false,
     "shell_or_process": false
   },
@@ -31,7 +31,10 @@
     "file_bytes": 2097152,
     "crowdin_response_bytes": 1048576,
     "crowdin_timeout_seconds": 10,
-    "crowdin_default_page_limit": 25
+    "crowdin_default_page_limit": 25,
+    "tool_timeout_seconds": 15,
+    "tool_timeout_error_code": -32001,
+    "eof_cancel_grace_seconds": 1.0
   },
   "tools": [
     {
@@ -66,7 +69,7 @@
     "resources",
     "prompts",
     "sampling",
-    "production-cancellation",
+    "production-observability",
     "cross-host-conformance",
     "release-certification"
   ]
