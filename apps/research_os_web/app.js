@@ -1,4 +1,4 @@
-﻿const API_BASE_URL=(window.RESEARCH_OS_API_BASE_URL||(['127.0.0.1','localhost'].includes(location.hostname)||location.hostname.startsWith('100.')?location.origin:'https://research-os-api-phakphoum-v0wf.onrender.com')).replace(/\/$/,'');
+const API_BASE_URL=(window.RESEARCH_OS_API_BASE_URL||(['127.0.0.1','localhost'].includes(location.hostname)||location.hostname.startsWith('100.')?location.origin:'https://research-os-api-phakphoum-v0wf.onrender.com')).replace(/\/$/,'');
 const state={sessionId:null,sending:false,messages:[],deepMode:true,account:null,chatWide:false,chatSessions:[]};
 let agentNextCursor=null;
 let agentPermissionGrants=new Map();
