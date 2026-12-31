@@ -650,6 +650,31 @@ class CloudLocalHTTPTests(unittest.TestCase):
         self.assertEqual(200, status)
         self.assertEqual("READY", resume["resume"]["status"])
 
+    def test_heartbeat_cannot_change_enrolled_capabilities(self):
+        enrolled = [
+            {"name": "repository.inspect", "version": "1"},
+            {"name": "filesystem.read", "version": "1"},
+        ]
+        agent, headers = self.enroll_agent(capabilities=enrolled)
+        before = self.store.list_agents("user-a")[0]
+        escalated = [*enrolled, {"name": "filesystem.write", "version": "1"}]
+
+        status, rejected = self.request(
+            "POST", "/api/v1/agents/heartbeat", headers, {"capabilities": escalated}
+        )
+        self.assertEqual(409, status, rejected)
+        self.assertEqual("agent_capabilities_immutable", rejected["error"])
+        after = self.store.list_agents("user-a")[0]
+        self.assertEqual(enrolled, after["capabilities"])
+        self.assertEqual(before["last_heartbeat_at"], after["last_heartbeat_at"])
+
+        status, accepted = self.request(
+            "POST", "/api/v1/agents/heartbeat", headers, {"capabilities": enrolled}
+        )
+        self.assertEqual(200, status, accepted)
+        self.assertEqual(enrolled, accepted["agent"]["capabilities"])
+        self.assertEqual(enrolled, self.store.list_agents("user-a")[0]["capabilities"])
+
     def test_owner_can_revoke_agent_and_revoked_token_stops_working(self):
         agent, headers = self.enroll_agent()
         status, result = self.request(

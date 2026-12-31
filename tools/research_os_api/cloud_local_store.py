@@ -324,7 +324,11 @@ class CloudLocalStore:
                 return None
             payload = self._payload(row)
             if capabilities is not None:
-                payload["capabilities"] = capabilities
+                enrolled = payload.get("capabilities") or []
+                supplied = sorted(json.dumps(item, sort_keys=True, separators=(",", ":")) for item in capabilities)
+                current = sorted(json.dumps(item, sort_keys=True, separators=(",", ":")) for item in enrolled)
+                if supplied != current:
+                    raise ValueError("agent_capabilities_immutable")
             payload.update(lifecycle_state="ACTIVE", last_heartbeat_at=stamp)
             self._execute(db, """UPDATE cloud_local_agents SET lifecycle_state='ACTIVE',payload=?,last_heartbeat_at=?
                 WHERE owner_id=? AND agent_id=?""",

@@ -122,6 +122,19 @@ class CloudLocalStoreTests(unittest.TestCase):
         self.assertIsNotNone(renewed)
         self.assertEqual(claimed["lease_token"], renewed["lease_id"])
 
+    def test_heartbeat_capabilities_are_enrollment_authority_not_mutable_state(self):
+        agent, _ = self.enroll()
+        before = self.store.list_agents("user-a")[0]
+        with self.assertRaisesRegex(ValueError, "agent_capabilities_immutable"):
+            self.store.heartbeat_agent(
+                "user-a", agent["agent_id"], [{"name": "filesystem.write", "version": "1"}]
+            )
+        after = self.store.list_agents("user-a")[0]
+        self.assertEqual(before["capabilities"], after["capabilities"])
+        self.assertEqual(before["last_heartbeat_at"], after["last_heartbeat_at"])
+        heartbeat = self.store.heartbeat_agent("user-a", agent["agent_id"], None)
+        self.assertEqual(before["capabilities"], heartbeat["capabilities"])
+
     def test_revoked_agent_cannot_authenticate_or_claim(self):
         agent, token = self.enroll()
         self.assertTrue(self.store.revoke_agent("user-a", agent["agent_id"]))

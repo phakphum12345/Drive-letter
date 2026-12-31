@@ -331,12 +331,21 @@ class CloudLocalHTTP:
             raise ValueError("capabilities must be an array")
         candidate = dict(identity["agent"])
         if capabilities is not None:
-            candidate["capabilities"] = capabilities
+            enrolled = candidate.get("capabilities") or []
+            if sorted(json.dumps(item, sort_keys=True, separators=(",", ":")) for item in capabilities) != sorted(
+                json.dumps(item, sort_keys=True, separators=(",", ":")) for item in enrolled
+            ):
+                return self._response(
+                    409,
+                    error="agent_capabilities_immutable",
+                    detail="Heartbeat capabilities must exactly match the enrolled capability set; change capabilities through owner enrollment authority.",
+                )
         candidate.update(lifecycle_state="ACTIVE", last_heartbeat_at=_now())
         error = self._validate("agent", candidate)
         if error:
             raise ValueError(error)
-        agent = self.store.heartbeat_agent(identity["owner_id"], identity["agent_id"], capabilities)
+        # Capabilities are enrollment authority, never heartbeat telemetry.
+        agent = self.store.heartbeat_agent(identity["owner_id"], identity["agent_id"], None)
         if agent is None:
             return self._response(401, error="agent_revoked")
         return self._response(200, agent=agent)
