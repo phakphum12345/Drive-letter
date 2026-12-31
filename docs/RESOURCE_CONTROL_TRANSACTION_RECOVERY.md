@@ -75,7 +75,7 @@ On store initialization:
 
 - The production Agent service factory is not proven wired to this store by this PR; readiness remains `execution_ready=false`.
 - PolicyEngine rule persistence/versioning remains separate and unresolved.
-- PostgreSQL disposable CI tests do not establish hosted staging, multi-replica deployment, production restart durability, or Render volume/database configuration.
+- SQLite and disposable PostgreSQL CI tests cover the local transaction and recovery contract; they do not establish hosted staging, multi-replica deployment, production restart durability, or Render volume/database configuration.
 - Encryption at rest, key ownership, retention/compaction, backup/restore integration, and measured RPO/RTO remain under #143.
-- A real provider outcome that becomes RECONCILIATION_REQUIRED needs an owner-authorized reconciliation path; it must not be cleared by guessing or blind retry.
+- A real provider outcome that becomes RECONCILIATION_REQUIRED needs an owner-authorized reconciliation path; it must not be cleared by guessing or blind retry. A crash after accounting finalization but before task-result persistence can recover accounting, not the provider's raw output; task-result reconciliation remains a separate Agent/worker lifecycle requirement.
 - No production DB, Render environment, paid resource, provider credential, Owner Friend store, or live user data is modified by this implementation.
