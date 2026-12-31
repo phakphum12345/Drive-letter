@@ -13,6 +13,7 @@ from unittest.mock import patch
 from budgets import BudgetLimit
 from cloud_local_store import CloudLocalStore
 from resource_control_durable_store import DurableResourceControlStore, ResourceControlReplay
+from resource_control_plane import ResourceControlPlane
 from resource_governance import Entitlement, Limit, QuotaDimension, Usage, Window
 
 
@@ -79,6 +80,33 @@ class DurableResourceControlStoreTests(unittest.TestCase):
         self.assertEqual(1, len(self.store.evidence("owner-b")))
         self.assertEqual("owner-a", self.store.ledger("owner-a")[0]["principal_id"])
         self.assertEqual("owner-b", self.store.evidence("owner-b")[0]["principal_id"])
+
+    def test_resource_control_plane_requires_owner_scope_for_multi_principal_projections(self) -> None:
+        first = self._reserve("owner-a", key="plane-a", request_id="plane-a-request")
+        second = self._reserve("owner-b", key="plane-b", request_id="plane-b-request")
+        self._measure("owner-a", first)
+        self._measure("owner-b", second)
+        self.store.finalize("owner-a", first)
+        self.store.finalize("owner-b", second)
+
+        plane = ResourceControlPlane(durable_store=self.store)
+        entitlement = Entitlement(
+            "test", scopes=frozenset({"agent:run"}),
+            limits=(
+                Limit(QuotaDimension.REQUESTS, Window.HOUR, 5),
+                Limit(QuotaDimension.TOKENS, Window.HOUR, 100),
+            ),
+            max_concurrency=3,
+        )
+        plane.register_principal("owner-a", entitlement, BudgetLimit("USD", Decimal("5.00")))
+        plane.register_principal("owner-b", entitlement, BudgetLimit("USD", Decimal("5.00")))
+
+        with self.assertRaisesRegex(PermissionError, "principal_scope_required"):
+            plane.ledger()
+        with self.assertRaisesRegex(PermissionError, "principal_scope_required"):
+            plane.evidence()
+        self.assertEqual(["owner-a"], [item.principal_id for item in plane.ledger("owner-a")])
+        self.assertEqual(["owner-b"], [item["principal_id"] for item in plane.evidence("owner-b")])
 
     def test_concurrent_reservations_cannot_oversubscribe_quota_or_budget(self) -> None:
         self._register("owner-a", request_limit=1, budget="1.00", concurrency=1)
