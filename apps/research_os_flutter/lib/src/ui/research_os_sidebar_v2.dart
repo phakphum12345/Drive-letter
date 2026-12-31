@@ -12,6 +12,9 @@ class ResearchOSSidebarV2 extends StatelessWidget {
     required this.onToggle,
     required this.onSelected,
     this.onLogout,
+    this.translate,
+    this.locale,
+    this.onLocaleChanged,
     super.key,
   });
 
@@ -20,6 +23,31 @@ class ResearchOSSidebarV2 extends StatelessWidget {
   final VoidCallback onToggle;
   final ValueChanged<int> onSelected;
   final VoidCallback? onLogout;
+  final String Function(String key, String fallback)? translate;
+  final String? locale;
+  final ValueChanged<String>? onLocaleChanged;
+
+  static const _localeKeyByDestination = <String, String>{
+    'home': 'nav.research',
+    'library': 'nav.evidence',
+    'projects': 'nav.workspace',
+    'friend_connect': 'nav.providers',
+  };
+
+  String _t(String key, String fallback) =>
+      translate?.call(key, fallback) ?? fallback;
+
+  Widget? _localeButton() {
+    if (locale == null || onLocaleChanged == null) return null;
+    return IconButton(
+      key: const Key('research-os-locale-toggle'),
+      constraints: const BoxConstraints.tightFor(width: 30, height: 30),
+      padding: EdgeInsets.zero,
+      tooltip: _t('settings.language', 'Language'),
+      onPressed: () => onLocaleChanged!(locale == 'th' ? 'en' : 'th'),
+      icon: const Icon(Icons.translate, size: 18),
+    );
+  }
 
   static const compactWidth = 76.0;
   static const expandedWidth = 264.0;
@@ -31,10 +59,10 @@ class ResearchOSSidebarV2 extends StatelessWidget {
       child: Text(
         title.toUpperCase(),
         style: Theme.of(context).textTheme.labelSmall?.copyWith(
-              color: Theme.of(context).colorScheme.onSurfaceVariant,
-              fontWeight: FontWeight.w800,
-              letterSpacing: .8,
-            ),
+          color: Theme.of(context).colorScheme.onSurfaceVariant,
+          fontWeight: FontWeight.w800,
+          letterSpacing: .8,
+        ),
       ),
     );
   }
@@ -51,12 +79,16 @@ class ResearchOSSidebarV2 extends StatelessWidget {
               alignment: Alignment.center,
               children: <Widget>[
                 const _ResearchMark(size: 30),
+                if (_localeButton() case final button?)
+                  Positioned(left: 1, child: button),
                 Positioned(
                   right: 1,
                   child: IconButton(
                     key: const Key('toggle-desktop-sidebar-v2'),
-                    constraints:
-                        const BoxConstraints.tightFor(width: 30, height: 30),
+                    constraints: const BoxConstraints.tightFor(
+                      width: 30,
+                      height: 30,
+                    ),
                     padding: EdgeInsets.zero,
                     tooltip: 'ขยาย Sidebar',
                     onPressed: onToggle,
@@ -76,20 +108,35 @@ class ResearchOSSidebarV2 extends StatelessWidget {
               children: <Widget>[
                 const _ResearchMark(),
                 const SizedBox(width: 10),
-                const Expanded(
+                Expanded(
                   child: Column(
                     mainAxisAlignment: MainAxisAlignment.center,
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: <Widget>[
-                      Text('Research OS',
-                          style: TextStyle(fontWeight: FontWeight.w800)),
-                      Text('AI Operating Workspace',
-                          style: TextStyle(fontSize: 10.5)),
+                      Text(
+                        _t('app.title', 'Research OS'),
+                        key: const Key('research-os-brand-title'),
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: const TextStyle(fontWeight: FontWeight.w800),
+                      ),
+                      const Text(
+                        'AI Operating Workspace',
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(fontSize: 10.5),
+                      ),
                     ],
                   ),
                 ),
+                if (_localeButton() case final button?) button,
                 IconButton(
                   key: const Key('toggle-desktop-sidebar-v2'),
+                  constraints: const BoxConstraints.tightFor(
+                    width: 30,
+                    height: 30,
+                  ),
+                  padding: EdgeInsets.zero,
                   tooltip: 'ย่อ Sidebar',
                   onPressed: onToggle,
                   icon: const Icon(Icons.chevron_left),
@@ -120,8 +167,11 @@ class ResearchOSSidebarV2 extends StatelessWidget {
                 ? Row(
                     mainAxisAlignment: MainAxisAlignment.center,
                     children: <Widget>[
-                      Icon(Icons.shield_outlined,
-                          size: 17, color: scheme.primary),
+                      Icon(
+                        Icons.shield_outlined,
+                        size: 17,
+                        color: scheme.primary,
+                      ),
                       const SizedBox(width: 8),
                       const Flexible(
                         child: Text(
@@ -133,8 +183,7 @@ class ResearchOSSidebarV2 extends StatelessWidget {
                       ),
                     ],
                   )
-                : Icon(Icons.shield_outlined,
-                    size: 17, color: scheme.primary),
+                : Icon(Icons.shield_outlined, size: 17, color: scheme.primary),
           ),
         );
       },
@@ -153,6 +202,10 @@ class ResearchOSSidebarV2 extends StatelessWidget {
           section = item.section;
           widgets.add(_section(context, item.section));
         }
+        final localeKey = _localeKeyByDestination[item.destinationId];
+        final label = localeKey == null
+            ? item.label
+            : _t(localeKey, item.label);
         widgets.add(
           Padding(
             padding: EdgeInsets.symmetric(
@@ -168,35 +221,38 @@ class ResearchOSSidebarV2 extends StatelessWidget {
                 key: Key('v2-nav-${item.index}'),
                 borderRadius: BorderRadius.circular(13),
                 onTap: () => onSelected(item.index),
-                child: SizedBox(
-                  height: 43,
-                  child: Row(
-                    children: <Widget>[
-                      SizedBox(
-                        width: expanded ? 44 : 58,
-                        child: Icon(
-                          item.icon,
-                          color: ResearchOSFeatureColorSystem
-                              .forDestination(item.destinationId)
-                              .color,
-                          size: 21,
-                        ),
-                      ),
-                      if (expanded)
-                        Expanded(
-                          child: Text(
-                            item.label,
-                            key: Key('desktop-nav-label-${item.index}'),
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            style: TextStyle(
-                              fontWeight: selectedIndex == item.index
-                                  ? FontWeight.w700
-                                  : FontWeight.w500,
-                            ),
+                child: Tooltip(
+                  message: expanded ? '' : label,
+                  child: SizedBox(
+                    height: 43,
+                    child: Row(
+                      children: <Widget>[
+                        SizedBox(
+                          width: expanded ? 44 : 58,
+                          child: Icon(
+                            item.icon,
+                            color: ResearchOSFeatureColorSystem.forDestination(
+                              item.destinationId,
+                            ).color,
+                            size: 21,
                           ),
                         ),
-                    ],
+                        if (expanded)
+                          Expanded(
+                            child: Text(
+                              label,
+                              key: Key('desktop-nav-label-${item.index}'),
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: TextStyle(
+                                fontWeight: selectedIndex == item.index
+                                    ? FontWeight.w700
+                                    : FontWeight.w500,
+                              ),
+                            ),
+                          ),
+                      ],
+                    ),
                   ),
                 ),
               ),
@@ -234,7 +290,7 @@ class ResearchOSSidebarV2 extends StatelessWidget {
                 vertical: 2,
               ),
               child: Tooltip(
-                message: 'ออกจากระบบ',
+                message: _t('auth.sign_out', 'ออกจากระบบ'),
                 child: Material(
                   color: Colors.transparent,
                   borderRadius: BorderRadius.circular(13),
@@ -255,9 +311,9 @@ class ResearchOSSidebarV2 extends StatelessWidget {
                             ),
                           ),
                           if (expanded)
-                            const Expanded(
+                            Expanded(
                               child: Text(
-                                'ออกจากระบบ',
+                                _t('auth.sign_out', 'ออกจากระบบ'),
                                 maxLines: 1,
                                 overflow: TextOverflow.ellipsis,
                               ),
@@ -290,10 +346,7 @@ class _ResearchMark extends StatelessWidget {
       alignment: Alignment.center,
       decoration: BoxDecoration(
         gradient: LinearGradient(
-          colors: <Color>[
-            scheme.primaryContainer,
-            scheme.secondaryContainer,
-          ],
+          colors: <Color>[scheme.primaryContainer, scheme.secondaryContainer],
         ),
         borderRadius: BorderRadius.circular(size * .33),
       ),

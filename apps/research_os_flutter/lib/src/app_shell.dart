@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:material_ui/material_ui.dart';
 
 import 'api/research_os_api_client.dart';
@@ -13,6 +15,7 @@ import 'features/google_workspace/google_workspace_page.dart';
 import 'features/graph/knowledge_graph_page.dart';
 import 'features/home/home_page.dart';
 import 'features/library/library_page.dart';
+import 'features/localization/app_locale_controller.dart';
 import 'features/localization/localization_center_page.dart';
 import 'features/local_api/local_api_control_page.dart';
 import 'features/monitor/system_monitor_page.dart';
@@ -30,6 +33,7 @@ class ResearchOSAppShell extends StatefulWidget {
     this.onThemeModeChanged,
     this.onApiBaseUrlChanged,
     this.onLogout,
+    this.localeController,
     super.key,
   });
 
@@ -38,12 +42,41 @@ class ResearchOSAppShell extends StatefulWidget {
   final ValueChanged<ThemeMode>? onThemeModeChanged;
   final Future<void> Function(String value)? onApiBaseUrlChanged;
   final Future<void> Function()? onLogout;
+  final AppLocaleController? localeController;
 
   @override
   State<ResearchOSAppShell> createState() => _ResearchOSAppShellState();
 }
 
 class _ResearchOSAppShellState extends State<ResearchOSAppShell> {
+  late final AppLocaleController _localeController;
+  late final bool _ownsLocaleController;
+
+  @override
+  void initState() {
+    super.initState();
+    _ownsLocaleController = widget.localeController == null;
+    _localeController = widget.localeController ?? AppLocaleController();
+    _localeController.addListener(_handleLocaleChanged);
+    unawaited(_localeController.ensureLoaded());
+  }
+
+  @override
+  void dispose() {
+    _localeController.removeListener(_handleLocaleChanged);
+    if (_ownsLocaleController) {
+      _localeController.dispose();
+    }
+    super.dispose();
+  }
+
+  void _handleLocaleChanged() {
+    if (mounted) setState(() {});
+  }
+
+  String _translate(String key, String fallback) =>
+      _localeController.text(key, fallback: fallback);
+
   Future<void> _handleLogout() async {
     final callback = widget.onLogout;
     if (callback == null) return;
@@ -51,9 +84,8 @@ class _ResearchOSAppShellState extends State<ResearchOSAppShell> {
       await callback();
     } on Object catch (error) {
       if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text('ออกจากระบบไม่สำเร็จ: $error')),
-      );
+      ScaffoldMessenger.of(context)
+          .showSnackBar(SnackBar(content: Text('ออกจากระบบไม่สำเร็จ: $error')));
     }
   }
 
@@ -61,38 +93,34 @@ class _ResearchOSAppShellState extends State<ResearchOSAppShell> {
   bool _sidebarExpanded = false;
 
   List<Widget> get _pages => <Widget>[
-        HomePage(apiClient: widget.apiClient, onNavigate: _select),
-        VoiceConversationPage(apiClient: widget.apiClient),
-        AgentCenterPage(apiClient: widget.apiClient),
-        LibraryPage(apiClient: widget.apiClient),
-        KnowledgeGraphPage(apiClient: widget.apiClient),
-        GitHubDashboardPage(apiClient: widget.apiClient),
-        GoogleWorkspacePage(apiClient: widget.apiClient),
-        const LocalApiControlPage(),
-        SystemMonitorPage(apiClient: widget.apiClient),
-        SettingsPage(
-          apiClient: widget.apiClient,
-          themeMode: widget.themeMode,
-          onThemeModeChanged:
-              widget.onThemeModeChanged ?? (ThemeMode value) {},
-          onApiBaseUrlChanged: widget.onApiBaseUrlChanged,
-        ),
-        DeveloperAccessPage(apiClient: widget.apiClient),
-        BrainSkillsPage(apiClient: widget.apiClient),
-        GoogleLoginPage(apiClient: widget.apiClient),
-        FriendConnectPage(apiClient: widget.apiClient),
-        ProjectExperiencePage(apiClient: widget.apiClient),
-        WorkflowExperiencePage(
-          apiClient: widget.apiClient,
-          onOpenAgentCenter: () => _select(2),
-        ),
-        NativeControlCenterPage(
-          apiClient: widget.apiClient,
-          onNavigate: _select,
-        ),
-        OwnerExperiencePage(apiClient: widget.apiClient),
-        const LocalizationCenterPage(),
-      ];
+    HomePage(apiClient: widget.apiClient, onNavigate: _select),
+    VoiceConversationPage(apiClient: widget.apiClient),
+    AgentCenterPage(apiClient: widget.apiClient),
+    LibraryPage(apiClient: widget.apiClient),
+    KnowledgeGraphPage(apiClient: widget.apiClient),
+    GitHubDashboardPage(apiClient: widget.apiClient),
+    GoogleWorkspacePage(apiClient: widget.apiClient),
+    const LocalApiControlPage(),
+    SystemMonitorPage(apiClient: widget.apiClient),
+    SettingsPage(
+      apiClient: widget.apiClient,
+      themeMode: widget.themeMode,
+      onThemeModeChanged: widget.onThemeModeChanged ?? (ThemeMode value) {},
+      onApiBaseUrlChanged: widget.onApiBaseUrlChanged,
+    ),
+    DeveloperAccessPage(apiClient: widget.apiClient),
+    BrainSkillsPage(apiClient: widget.apiClient),
+    GoogleLoginPage(apiClient: widget.apiClient),
+    FriendConnectPage(apiClient: widget.apiClient),
+    ProjectExperiencePage(apiClient: widget.apiClient),
+    WorkflowExperiencePage(
+      apiClient: widget.apiClient,
+      onOpenAgentCenter: () => _select(2),
+    ),
+    NativeControlCenterPage(apiClient: widget.apiClient, onNavigate: _select),
+    OwnerExperiencePage(apiClient: widget.apiClient),
+    const LocalizationCenterPage(),
+  ];
 
   void _select(int index) => setState(() => _selectedIndex = index);
 
@@ -122,6 +150,11 @@ class _ResearchOSAppShellState extends State<ResearchOSAppShell> {
               onToggle: _toggleSidebar,
               onSelected: _selectFromSidebar,
               onLogout: widget.onLogout == null ? null : _handleLogout,
+              translate: _translate,
+              locale: _localeController.locale,
+              onLocaleChanged: (locale) {
+                unawaited(_localeController.setLocale(locale));
+              },
             ),
             Expanded(
               child: Column(
