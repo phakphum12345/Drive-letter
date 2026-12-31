@@ -424,7 +424,7 @@ class DurableResourceControlPostgresTests(unittest.TestCase):
         self.assertEqual(0, recovered_store.recover()["finalized_measurements"])
         snapshot = recovered_store.snapshot(self.owner)
         self.assertEqual("0.25", snapshot["budget_committed"])
-        self.assertEqual("0", snapshot["budget_reserved"])
+        self.assertEqual("0.00", snapshot["budget_reserved"])
 
 
 if __name__ == "__main__":
