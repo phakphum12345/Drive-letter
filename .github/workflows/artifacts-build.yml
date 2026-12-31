@@ -70,6 +70,10 @@ jobs:
           from pathlib import Path
           Path("artifact/manifest.json").write_text(json.dumps({"artifact":"research-os-website","target_sha":os.environ["TARGET_SHA"],"deployment_mode":os.environ["DEPLOYMENT_MODE"],"parts":["website-static","flutter-web"],"api_base_default":os.environ["API_BASE_URL"]}, indent=2), encoding="utf-8")
           PY
+      - name: Generate and verify website SBOM
+        run: |
+          python tools/generate_release_sbom.py --artifact-dir artifact --target-sha "$TARGET_SHA" --workflow-run-id "$GITHUB_RUN_ID" --workflow-name "$GITHUB_WORKFLOW" --output artifact/SBOM.cdx.json
+          python tools/verify_release_sbom.py --sbom artifact/SBOM.cdx.json --artifact-dir artifact --target-sha "$TARGET_SHA" --workflow-run-id "$GITHUB_RUN_ID" --workflow-name "$GITHUB_WORKFLOW"
       - name: Generate website artifact checksums
         run: |
           python - <<'PY'
@@ -84,6 +88,8 @@ jobs:
                   entries.append(f"{digest}  {path.relative_to(root).as_posix()}")
           if not any(line.endswith("manifest.json") for line in entries):
               raise SystemExit("Website deployment manifest is missing from checksum inventory")
+          if not any(line.endswith("SBOM.cdx.json") for line in entries):
+              raise SystemExit("Website release SBOM is missing from checksum inventory")
           (root / "SHA256SUMS.txt").write_text("\n".join(entries) + "\n", encoding="utf-8")
           print(f"WEBSITE_CHECKSUM_ENTRIES={len(entries)}")
           PY
@@ -236,6 +242,10 @@ jobs:
             api_base_default = $env:API_BASE_URL
           } | ConvertTo-Json -Depth 4
           Set-Content -Path "$out\deployment-manifest.json" -Value $manifest -Encoding utf8
+          python tools\generate_release_sbom.py --artifact-dir artifacts-windows --target-sha "$env:TARGET_SHA" --workflow-run-id "$env:GITHUB_RUN_ID" --workflow-name "$env:GITHUB_WORKFLOW" --output "$out\SBOM.cdx.json"
+          if ($LASTEXITCODE -ne 0) { throw "Windows release SBOM generation failed" }
+          python tools\verify_release_sbom.py --sbom "$out\SBOM.cdx.json" --artifact-dir artifacts-windows --target-sha "$env:TARGET_SHA" --workflow-run-id "$env:GITHUB_RUN_ID" --workflow-name "$env:GITHUB_WORKFLOW"
+          if ($LASTEXITCODE -ne 0) { throw "Windows release SBOM verification failed" }
           $checksumRoot = (Resolve-Path $out).Path
           Get-ChildItem "$out" -Recurse -File | Where-Object { $_.Name -ne "SHA256SUMS.txt" } | ForEach-Object {
             $hash = (Get-FileHash $_.FullName -Algorithm SHA256).Hash.ToLowerInvariant()
