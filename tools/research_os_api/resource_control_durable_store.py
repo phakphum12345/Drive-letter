@@ -181,6 +181,7 @@ class DurableResourceControlStore:
         with self.db._transaction() as conn:
             principal = self._locked_principal(conn, principal_id)
             self._expire_reserved_locked(conn, principal_id, now)
+            self._expire_started_locked(conn, principal_id, now)
             principal = self._locked_principal(conn, principal_id)
             existing = self.db._execute(
                 conn, "SELECT fingerprint,status FROM resource_control_reservations WHERE principal_id=? AND idempotency_key=?",
@@ -256,6 +257,13 @@ class DurableResourceControlStore:
         ).fetchall()
         for row in rows:
             self._release_locked(conn, row, "EXPIRED")
+
+    def _expire_started_locked(self, conn: Any, principal_id: str, now: datetime) -> None:
+        self.db._execute(
+            conn, """UPDATE resource_control_reservations SET status='RECONCILIATION_REQUIRED'
+                     WHERE principal_id=? AND status='EXECUTION_STARTED' AND expires_at<=?""",
+            (principal_id, _stamp(now)),
+        )
 
     def _locked_principal(self, conn: Any, principal_id: str):
         sql = "SELECT * FROM resource_control_principals WHERE principal_id=?"
