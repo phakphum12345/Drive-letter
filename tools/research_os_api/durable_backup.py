@@ -22,6 +22,20 @@ FORMAT = "research-os-backup"
 VERSION = 1
 MANIFEST = "research-os-backup-manifest.json"
 
+# Generic ZIP backups are integrity-checked but not encrypted. Keep
+# secret-bearing OAuth/session files and Owner Friend data out of them until a
+# separately approved encryption and key-management policy exists.
+SECRET_FILENAMES = frozenset({
+    "oauth_state.json",
+    "oauth_token.json",
+    "oauth_handoffs.json",
+    "identity_oauth_state.json",
+    "identity_oauth_token.json",
+    "session_secret",
+    ".session_secret",
+})
+OWNER_FRIEND_DIRS = frozenset({"owners", "owner_special", ".research_os_owner_special"})
+
 
 class BackupError(RuntimeError):
     """Raised when backup evidence or restore safety cannot be verified."""
@@ -44,6 +58,14 @@ def _safe_relative(raw: str) -> PurePosixPath:
     return value
 
 
+def _excluded_reason(relative: PurePosixPath) -> str | None:
+    if relative.name in SECRET_FILENAMES:
+        return "secret_material"
+    if any(part in OWNER_FRIEND_DIRS for part in relative.parts):
+        return "owner_friend_data"
+    return None
+
+
 def build_backup(source: Path, archive: Path) -> dict[str, Any]:
     source = source.expanduser().resolve()
     archive = archive.expanduser().resolve()
@@ -54,15 +76,20 @@ def build_backup(source: Path, archive: Path) -> dict[str, Any]:
     if archive == source or source in archive.parents:
         raise BackupError("backup archive must be outside the source data directory")
     files = []
+    excluded: list[dict[str, str]] = []
     for path in sorted(source.rglob("*")):
         if path.is_symlink():
             raise BackupError(f"symbolic links are not supported in backup: {path}")
         if path.is_file():
             relative = path.relative_to(source).as_posix()
-            _safe_relative(relative)
+            safe_relative = _safe_relative(relative)
+            reason = _excluded_reason(safe_relative)
+            if reason:
+                excluded.append({"path": relative, "reason": reason})
+                continue
             files.append({"path": relative, "size": path.stat().st_size, "sha256": _sha256(path)})
     if not files:
-        raise BackupError("no regular files found in data directory")
+        raise BackupError("no backup-eligible regular files found in data directory")
     manifest = {
         "format": FORMAT,
         "version": VERSION,
@@ -70,6 +97,8 @@ def build_backup(source: Path, archive: Path) -> dict[str, Any]:
         "source_label": source.name,
         "file_count": len(files),
         "files": files,
+        "excluded_count": len(excluded),
+        "excluded_files": excluded,
     }
     archive.parent.mkdir(parents=True, exist_ok=True)
     fd, temp_name = tempfile.mkstemp(prefix=archive.name + ".", suffix=".tmp", dir=archive.parent)
@@ -132,6 +161,21 @@ def verify_backup(archive: Path) -> dict[str, Any]:
                     raise BackupError(f"checksum or size mismatch: {relative}")
             if set(names) != expected:
                 raise BackupError("archive contains unmanifested or missing entries")
+            excluded = manifest.get("excluded_files", [])
+            if not isinstance(excluded, list) or manifest.get("excluded_count", len(excluded)) != len(excluded):
+                raise BackupError("manifest excluded file inventory is invalid")
+            excluded_paths: set[str] = set()
+            for item in excluded:
+                if not isinstance(item, dict):
+                    raise BackupError("manifest excluded file entry must be an object")
+                raw_path = item.get("path")
+                reason = item.get("reason")
+                if not isinstance(raw_path, str) or not isinstance(reason, str) or not reason:
+                    raise BackupError("manifest excluded file entry is invalid")
+                relative = _safe_relative(raw_path).as_posix()
+                if relative in excluded_paths or relative == MANIFEST or relative in expected:
+                    raise BackupError("manifest excluded file inventory is invalid")
+                excluded_paths.add(relative)
             return manifest
     except (zipfile.BadZipFile, KeyError, json.JSONDecodeError, OSError, TypeError, ValueError) as exc:
         if isinstance(exc, BackupError):

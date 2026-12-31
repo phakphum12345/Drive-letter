@@ -11,6 +11,7 @@
 - Backup is built to a temporary archive, verified after creation, then atomically published.
 - Restore verifies before applying; dry-run is default. Path traversal, duplicate/unmanifested entries, symlink entries, checksum mismatch and overwrite attempts are rejected.
 - PowerShell backup/restore scripts delegate to the verified Python implementation; restore requires explicit `-Apply`.
+- Generic backup excludes secret-bearing OAuth/session files and Owner Friend data, and records each exclusion in the manifest.
 - CloudLocalStore uses bounded PostgreSQL connection pooling, readiness checks, schema migration version record and graceful pool close.
 - Local SQLite mode remains supported. Cloud mode fails closed without PostgreSQL.
 - Conversation JSON corruption raises an error rather than silently returning an empty history; writes use temp file, flush/fsync and atomic replace.
@@ -26,7 +27,7 @@
 - No Render/Azure hosted durable volume or database was provisioned or restarted.
 - No end-to-end artifact upload → hosted service restart → download/checksum journey.
 - No approved production/legacy migration mapping or rollback rehearsal.
-- Generic backup does not encrypt OAuth/session/API secrets; those are excluded from the generic guarantee. Encryption/key ownership and secure secret backup are not established.
+- Generic backup does not encrypt OAuth/session/API secrets and now omits OAuth/session secret files and Owner Friend data from the archive; manifest exclusions are metadata only. Encryption/key ownership and secure secret backup are not established.
 - No measured RPO/RTO, retention/TTL enforcement audit, or disaster-recovery exercise.
 - Owner Friend protected data is excluded; no backup or restore of that data was performed.
 

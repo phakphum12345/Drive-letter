@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import hashlib
 import json
 import tempfile
 import unittest
@@ -137,6 +138,56 @@ class DurableBackupTests(unittest.TestCase):
     def test_manifest_rejects_invalid_size_metadata(self):
         malformed = self._rewrite_manifest("bad-size.zip", lambda value: value["files"][0].update({"size": True}))
         with self.assertRaisesRegex(BackupError, "file size is invalid"):
+            verify_backup(malformed)
+
+    def test_backup_excludes_secret_bearing_and_owner_friend_files(self):
+        (self.source / "oauth_token.json").write_text('{"access_token":"secret"}', encoding="utf-8")
+        (self.source / "identity_oauth_state.json").write_text("secret-state", encoding="utf-8")
+        (self.source / "oauth_handoffs.json").write_text("secret-handoff", encoding="utf-8")
+        owner_dir = self.source / "owners" / "owner-a" / "memory"
+        owner_dir.mkdir(parents=True)
+        (owner_dir / "memory.json").write_text("private friend memory", encoding="utf-8")
+
+        manifest = build_backup(self.source, self.archive)
+
+        self.assertEqual(manifest["file_count"], 2)
+        self.assertEqual(manifest["excluded_count"], 4)
+        self.assertEqual(
+            {item["path"] for item in manifest["excluded_files"]},
+            {
+                "oauth_token.json",
+                "identity_oauth_state.json",
+                "oauth_handoffs.json",
+                "owners/owner-a/memory/memory.json",
+            },
+        )
+        with zipfile.ZipFile(self.archive) as bundle:
+            names = set(bundle.namelist())
+        self.assertNotIn("oauth_token.json", names)
+        self.assertNotIn("identity_oauth_state.json", names)
+        self.assertNotIn("oauth_handoffs.json", names)
+        self.assertNotIn("owners/owner-a/memory/memory.json", names)
+        verified = verify_backup(self.archive)
+        self.assertEqual(verified["excluded_count"], 4)
+
+    def test_manifest_rejects_excluded_path_also_in_file_inventory(self):
+        (self.source / "oauth_token.json").write_text("secret", encoding="utf-8")
+        build_backup(self.source, self.archive)
+        malformed = self.root / "conflicting-exclusion.zip"
+        with zipfile.ZipFile(self.archive) as src, zipfile.ZipFile(malformed, "w") as dst:
+            manifest = json.loads(src.read("research-os-backup-manifest.json"))
+            manifest["files"].append({
+                "path": "oauth_token.json",
+                "size": 6,
+                "sha256": hashlib.sha256(b"secret").hexdigest(),
+            })
+            manifest["file_count"] = len(manifest["files"])
+            dst.writestr("research-os-backup-manifest.json", json.dumps(manifest))
+            for name in src.namelist():
+                if name != "research-os-backup-manifest.json":
+                    dst.writestr(name, src.read(name))
+            dst.writestr("oauth_token.json", b"secret")
+        with self.assertRaisesRegex(BackupError, "excluded file inventory is invalid"):
             verify_backup(malformed)
 
     def test_manifest_rejects_path_traversal(self):
