@@ -79,10 +79,10 @@ class DurableResourceControlStore:
             """CREATE INDEX IF NOT EXISTS idx_resource_control_recovery
                 ON resource_control_reservations(status,created_at)""",
             """CREATE TABLE IF NOT EXISTS resource_control_quota_usage (
-                principal_id TEXT NOT NULL, dimension TEXT NOT NULL, window TEXT NOT NULL,
+                principal_id TEXT NOT NULL, dimension TEXT NOT NULL, "window" TEXT NOT NULL,
                 window_start TEXT NOT NULL, used INTEGER NOT NULL DEFAULT 0,
                 reserved INTEGER NOT NULL DEFAULT 0,
-                PRIMARY KEY(principal_id,dimension,window,window_start))""",
+                PRIMARY KEY(principal_id,dimension,"window",window_start))""",
             """CREATE TABLE IF NOT EXISTS resource_control_usage_ledger (
                 principal_id TEXT NOT NULL, sequence INTEGER NOT NULL,
                 admission_id TEXT NOT NULL, payload TEXT NOT NULL,
@@ -222,7 +222,7 @@ class DurableResourceControlStore:
                 start = _window_start(now, window)
                 row = self.db._execute(
                     conn, """SELECT used,reserved FROM resource_control_quota_usage
-                             WHERE principal_id=? AND dimension=? AND window=? AND window_start=?""",
+                             WHERE principal_id=? AND dimension=? AND "window"=? AND window_start=?""",
                     (principal_id, dimension, limit["window"], start),
                 ).fetchone()
                 used = int(row["used"]) if row else 0
@@ -240,9 +240,9 @@ class DurableResourceControlStore:
                     self.db._execute(
                         conn,
                         """INSERT INTO resource_control_quota_usage
-                           (principal_id,dimension,window,window_start,used,reserved)
+                           (principal_id,dimension,"window",window_start,used,reserved)
                            VALUES(?,?,?,?,0,?)
-                           ON CONFLICT(principal_id,dimension,window,window_start)
+                           ON CONFLICT(principal_id,dimension,"window",window_start)
                            DO UPDATE SET reserved=resource_control_quota_usage.reserved+excluded.reserved""",
                         (principal_id, dimension, limit["window"], start, requested),
                     )
@@ -374,7 +374,7 @@ class DurableResourceControlStore:
             if requested:
                 start = _window_start(datetime.fromisoformat(row["created_at"]), Window(window))
                 quota_row = self.db._execute(
-                    conn, "SELECT reserved FROM resource_control_quota_usage WHERE principal_id=? AND dimension=? AND window=? AND window_start=?",
+                    conn, "SELECT reserved FROM resource_control_quota_usage WHERE principal_id=? AND dimension=? AND "window"=? AND window_start=?",
                     (principal_id, dimension, window, start),
                 ).fetchone()
                 if quota_row is None or int(quota_row["reserved"]) < requested:
@@ -382,7 +382,7 @@ class DurableResourceControlStore:
                 self.db._execute(
                     conn, """UPDATE resource_control_quota_usage
                              SET reserved=reserved-?,used=used+?
-                             WHERE principal_id=? AND dimension=? AND window=? AND window_start=?""",
+                             WHERE principal_id=? AND dimension=? AND "window"=? AND window_start=?""",
                     (requested, actual, principal_id, dimension, window, start),
                 )
         self.db._execute(
@@ -478,14 +478,14 @@ class DurableResourceControlStore:
             amount = int(reserved_usage[dimension])
             if amount:
                 quota_row = self.db._execute(
-                    conn, "SELECT reserved FROM resource_control_quota_usage WHERE principal_id=? AND dimension=? AND window=? AND window_start=?",
+                    conn, "SELECT reserved FROM resource_control_quota_usage WHERE principal_id=? AND dimension=? AND "window"=? AND window_start=?",
                     (principal_id, dimension, window, _window_start(created, Window(window))),
                 ).fetchone()
                 if quota_row is None or int(quota_row["reserved"]) < amount:
                     raise RuntimeError("resource_control_quota_reservation_inconsistent")
                 self.db._execute(
                     conn, """UPDATE resource_control_quota_usage SET reserved=reserved-?
-                             WHERE principal_id=? AND dimension=? AND window=? AND window_start=?""",
+                             WHERE principal_id=? AND dimension=? AND "window"=? AND window_start=?""",
                     (amount, principal_id, dimension, window, _window_start(created, Window(window))),
                 )
         self.db._execute(
@@ -610,9 +610,9 @@ class DurableResourceControlStore:
                 (principal_id,),
             ).fetchall()
             quota_rows = self.db._execute(
-                conn, """SELECT dimension,window,window_start,used,reserved
+                conn, """SELECT dimension,"window",window_start,used,reserved
                          FROM resource_control_quota_usage WHERE principal_id=?
-                         ORDER BY dimension,window,window_start""",
+                         ORDER BY dimension,"window",window_start""",
                 (principal_id,),
             ).fetchall()
             return {
