@@ -203,5 +203,117 @@ class DurableResourceControlStoreTests(unittest.TestCase):
             return str(row["status"])
 
 
+@unittest.skipUnless(
+    __import__("os").getenv("RESEARCH_OS_TEST_POSTGRES_URL"),
+    "disposable PostgreSQL integration database is not configured",
+)
+class DurableResourceControlPostgresTests(unittest.TestCase):
+    def setUp(self) -> None:
+        import os
+        import uuid
+
+        self.database_url = os.environ["RESEARCH_OS_TEST_POSTGRES_URL"]
+        self.owner = "resource-control-pg-" + uuid.uuid4().hex
+        self.cloud = CloudLocalStore(database_url=self.database_url)
+        self.store = DurableResourceControlStore(self.cloud)
+        entitlement = Entitlement(
+            "postgres-test",
+            scopes=frozenset({"agent:run"}),
+            limits=(
+                Limit(QuotaDimension.REQUESTS, Window.HOUR, 1),
+                Limit(QuotaDimension.TOKENS, Window.HOUR, 100),
+            ),
+            max_concurrency=1,
+        )
+        self.store.register_principal(
+            self.owner, entitlement, BudgetLimit("USD", Decimal("1.00"))
+        )
+
+    def tearDown(self) -> None:
+        self.cloud.close()
+
+    def _reserve(self, key: str, request_id: str) -> str:
+        return self.store.reserve(
+            principal_id=self.owner,
+            request_id=request_id,
+            idempotency_key=key,
+            usage=Usage(requests=1, tokens=10, concurrent_jobs=1),
+            estimated_cost=Decimal("1.00"),
+            currency="USD",
+            scopes=frozenset({"agent:run"}),
+        )["reservation_id"]
+
+    def _measure(self, reservation_id: str) -> None:
+        self.store.mark_execution_started(self.owner, reservation_id)
+        self.store.save_measurement(
+            self.owner, reservation_id,
+            usage=Usage(requests=1, tokens=5),
+            cost=Decimal("0.25"), currency="USD",
+            provider="postgres-test", model="test-model",
+            result_digest="b" * 64,
+        )
+
+    def test_postgres_concurrent_reservations_have_one_quota_budget_winner(self) -> None:
+        import threading
+        from concurrent.futures import ThreadPoolExecutor
+
+        barrier = threading.Barrier(6)
+
+        def attempt(index: int):
+            barrier.wait(timeout=10)
+            try:
+                return self._reserve(f"parallel-{index}", f"request-{index}")
+            except PermissionError:
+                return None
+
+        with ThreadPoolExecutor(max_workers=6) as pool:
+            results = list(pool.map(attempt, range(6)))
+        self.assertEqual(1, len([item for item in results if item]))
+        snapshot = self.store.snapshot(self.owner)
+        self.assertEqual("1.00", snapshot["budget_reserved"])
+        self.assertEqual(1, snapshot["active_concurrency"])
+
+    def test_postgres_failure_after_evidence_insert_rolls_back_and_recovers_measured_work(self) -> None:
+        reservation = self._reserve("failure-recovery", "failure-request")
+        self._measure(reservation)
+        original = self.store._failure_point
+
+        def fail(stage: str) -> None:
+            if stage == "after_evidence_insert":
+                raise OSError("injected_postgres_settlement_failure")
+            original(stage)
+
+        with patch.object(self.store, "_failure_point", side_effect=fail):
+            with self.assertRaisesRegex(OSError, "injected_postgres_settlement_failure"):
+                self.store.finalize(self.owner, reservation)
+
+        snapshot = self.store.snapshot(self.owner)
+        self.assertEqual("0", snapshot["budget_committed"])
+        self.assertEqual("1.00", snapshot["budget_reserved"])
+        self.assertEqual(0, snapshot["ledger_entries"])
+        self.assertEqual(0, snapshot["evidence_entries"])
+
+        recovered = self.store.recover()
+        self.assertEqual(1, recovered["finalized_measurements"])
+        self.assertEqual(1, len(self.store.ledger(self.owner)))
+        self.assertEqual(1, len(self.store.evidence(self.owner)))
+        self.assertEqual("0.25", self.store.snapshot(self.owner)["budget_committed"])
+
+    def test_postgres_restart_recovers_measured_record_once(self) -> None:
+        reservation = self._reserve("restart-recovery", "restart-request")
+        self._measure(reservation)
+        self.cloud.close()
+
+        reopened = CloudLocalStore(database_url=self.database_url)
+        recovered_store = DurableResourceControlStore(reopened)
+        self.addCleanup(reopened.close)
+        self.assertEqual(1, len(recovered_store.ledger(self.owner)))
+        self.assertEqual(1, len(recovered_store.evidence(self.owner)))
+        self.assertEqual(0, recovered_store.recover()["finalized_measurements"])
+        snapshot = recovered_store.snapshot(self.owner)
+        self.assertEqual("0.25", snapshot["budget_committed"])
+        self.assertEqual("0", snapshot["budget_reserved"])
+
+
 if __name__ == "__main__":
     unittest.main()
