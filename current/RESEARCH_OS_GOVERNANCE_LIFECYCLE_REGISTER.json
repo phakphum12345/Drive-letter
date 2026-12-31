@@ -1,0 +1,651 @@
+{
+  "register_id": "research-os-governance-lifecycle-register-v1",
+  "version": 1,
+  "status": "ACTIVE",
+  "review_cycle": "QUARTERLY",
+  "reviewed_at": "2026-12-28",
+  "next_review_due": "2027-03-31",
+  "baseline_note": "Source-grounded governance/design register for Research OS. Operational measurements, legal applicability determinations and completed drills are marked UNKNOWN, DESIGN_ONLY or NOT_RUN where repository evidence does not exist. This register creates no approval, execution or release authority and makes no legal or certification claim.",
+  "authority": {
+    "mode": "DESCRIPTIVE_VALIDATING",
+    "may_execute": false,
+    "may_authorize": false,
+    "may_approve": false,
+    "may_merge": false,
+    "may_release": false,
+    "release_authority": "FINAL_GATE",
+    "legal_or_certification_claim": false
+  },
+  "source_refs": [
+    "docs/GLOBAL_CAPABILITY_GAP_REGISTER.md",
+    "docs/E2E_STORAGE_INVENTORY.md",
+    "docs/FINAL_DATA_DURABILITY_REPORT.md",
+    "docs/DELETE_RETIRE_CANDIDATES.md",
+    "docs/V1_V2_COMPATIBILITY_MAP.md",
+    "v3/DATA_OWNERSHIP.md",
+    "docs/RESEARCH_OS_CONSTITUTION.md",
+    "docs/ENGINEERING_CONSTITUTION.md",
+    "docs/RESEARCH_OS_CONTINUITY_INSTITUTIONAL_MEMORY_ARCHITECTURE.md",
+    "current/RESEARCH_OS_PLATFORM_CHANGE_IMPACT_CONTRACT.json"
+  ],
+  "domains": [
+    {
+      "domain_id": 1,
+      "name": "Product Strategy & Opportunity",
+      "status": "UNKNOWN",
+      "risk": "MEDIUM",
+      "owner": "Product Owner",
+      "control": "Quarterly outcome review; every product outcome must name a metric and evidence status; no validated opportunity claim is made without user evidence.",
+      "evidence": ["docs/GLOBAL_CAPABILITY_GAP_REGISTER.md"],
+      "evidence_status": "UNKNOWN",
+      "review_date": "2027-03-31"
+    },
+    {
+      "domain_id": 3,
+      "name": "User Research & Human Factors",
+      "status": "UNKNOWN",
+      "risk": "MEDIUM",
+      "owner": "Product Owner",
+      "control": "Research is unknown until a privacy-reviewed study exists; no participant identifiers, recordings or personal data may be stored in this repository.",
+      "evidence": ["docs/GLOBAL_CAPABILITY_GAP_REGISTER.md"],
+      "evidence_status": "UNKNOWN",
+      "review_date": "2027-03-31"
+    },
+    {
+      "domain_id": 12,
+      "name": "Privacy, Legal, Safety & Compliance",
+      "status": "UNKNOWN",
+      "risk": "HIGH",
+      "owner": "Security & Privacy Owner",
+      "control": "Privacy-by-design collection gate, data classification/retention matrix, jurisdiction applicability register and prohibited analytics fields; legal review is not provided.",
+      "evidence": ["docs/GLOBAL_CAPABILITY_GAP_REGISTER.md", "docs/E2E_STORAGE_INVENTORY.md", "docs/FINAL_SECURITY_AUDIT.md"],
+      "evidence_status": "DESIGN_ONLY",
+      "review_date": "2027-03-31"
+    },
+    {
+      "domain_id": 22,
+      "name": "Analytics, Experimentation & Product Learning",
+      "status": "UNKNOWN",
+      "risk": "MEDIUM",
+      "owner": "Product Owner",
+      "control": "Minimized event allowlist, aggregation threshold, explicit raw prompt/output prohibition and experiments not authorized without owner approval and privacy review.",
+      "evidence": ["docs/GLOBAL_CAPABILITY_GAP_REGISTER.md"],
+      "evidence_status": "DESIGN_ONLY",
+      "review_date": "2027-03-31"
+    },
+    {
+      "domain_id": 23,
+      "name": "Business Continuity, Cost & Sustainability",
+      "status": "PARTIAL",
+      "risk": "HIGH",
+      "owner": "Operations Owner",
+      "control": "Backup/restore primitives and continuity register exist; measured RPO/RTO, cost envelope and incident exercise remain UNKNOWN or NOT_RUN until real drills produce evidence.",
+      "evidence": ["docs/FINAL_DATA_DURABILITY_REPORT.md", "docs/E2E_STORAGE_INVENTORY.md"],
+      "evidence_status": "PARTIAL",
+      "review_date": "2027-03-31"
+    },
+    {
+      "domain_id": 24,
+      "name": "Retirement, Migration & End-of-Life",
+      "status": "PARTIAL",
+      "risk": "MEDIUM",
+      "owner": "Engineering Owner",
+      "control": "Versioned retirement procedure requires owner approval, export before deletion, preserved user data and rollback evidence; no approved deletions exist today.",
+      "evidence": ["docs/DELETE_RETIRE_CANDIDATES.md", "docs/V1_V2_COMPATIBILITY_MAP.md", "v3/DATA_OWNERSHIP.md"],
+      "evidence_status": "DESIGN_ONLY",
+      "review_date": "2027-03-31"
+    },
+    {
+      "domain_id": 28,
+      "name": "Standards & Reference Frameworks",
+      "status": "PARTIAL",
+      "risk": "LOW",
+      "owner": "Security & Privacy Owner",
+      "control": "Applicability mapping with explicit non-applicability rationale and no certification claim; re-evaluate on scope or deployment change.",
+      "evidence": ["docs/GLOBAL_CAPABILITY_GAP_REGISTER.md", "docs/ENGINEERING_CONSTITUTION.md"],
+      "evidence_status": "DESIGN_ONLY",
+      "review_date": "2027-03-31"
+    },
+    {
+      "domain_id": 29,
+      "name": "Maintenance & Change Control",
+      "status": "PARTIAL",
+      "risk": "MEDIUM",
+      "owner": "Engineering Owner",
+      "control": "Change-impact contract and incident/change rules govern production-affecting work; release remains with FINAL_GATE and no production incident evidence is claimed.",
+      "evidence": ["current/RESEARCH_OS_PLATFORM_CHANGE_IMPACT_CONTRACT.json", "docs/ENGINEERING_CONSTITUTION.md"],
+      "evidence_status": "PARTIAL",
+      "review_date": "2027-03-31"
+    }
+  ],
+  "product_outcomes": {
+    "validation_status": "UNKNOWN",
+    "owner": "Product Owner",
+    "outcomes": [
+      {
+        "id": "OUT-001",
+        "statement": "Owner can open a local workspace and complete an evidence-backed research task.",
+        "metric_ids": ["activation", "task_success"],
+        "evidence_status": "UNKNOWN",
+        "evidence": []
+      },
+      {
+        "id": "OUT-002",
+        "statement": "Owner can return to a saved workspace and continue work across sessions.",
+        "metric_ids": ["retention"],
+        "evidence_status": "UNKNOWN",
+        "evidence": []
+      },
+      {
+        "id": "OUT-003",
+        "statement": "Owner can verify a task result and its provenance without exposing raw prompts or secrets to analytics.",
+        "metric_ids": ["task_success", "activation"],
+        "evidence_status": "UNKNOWN",
+        "evidence": []
+      }
+    ]
+  },
+  "user_research": {
+    "status": "UNKNOWN",
+    "owner": "Product Owner",
+    "privacy_rule": "No participant identifiers, recordings, consent records or personal data are stored in this repository. Any study requires separate privacy review, purpose limitation and a minimization plan before collection.",
+    "studies": [],
+    "evidence": []
+  },
+  "privacy_by_design": {
+    "status": "DESIGN_ONLY",
+    "default_collection": "DENY",
+    "collection_rule": "Collect only data with a documented purpose, accountable owner and retention rule. Do not collect personal or sensitive content beyond that purpose. Secrets, raw credentials, prompts and outputs are excluded from analytics and generic unencrypted backups.",
+    "data_classification_retention_matrix": [
+      {
+        "store_id": "sessions_revocation",
+        "owner": "Identity Owner",
+        "classification": "RESTRICTED",
+        "purpose": "Session revocation markers and signing-secret separation; no plaintext session token is stored.",
+        "retention_status": "UNDEFINED",
+        "retention_policy": "No marker expiry or compaction policy is defined in the inspected store.",
+        "encryption_at_rest": "Filesystem/volume protection required; signing secret is kept separate and excluded from generic backup.",
+        "backup_inclusion": "EXCLUDED",
+        "exclude_from_generic_unencrypted_backup": true,
+        "export_path": "Owner export review required; revocation metadata is not user content.",
+        "deletion_path": "Approved owner administrative deletion after revocation; no automated deletion tool is qualified.",
+        "evidence_status": "PARTIAL",
+        "source_refs": ["tools/research_os_api/auth_session.py"]
+      },
+      {
+        "store_id": "oauth_state_tokens",
+        "owner": "Security & Privacy Owner",
+        "classification": "RESTRICTED",
+        "purpose": "OAuth broker state, access/refresh tokens and client-secret dependent flow.",
+        "retention_status": "UNDEFINED",
+        "retention_policy": "OAuth state is checked for 10-minute expiry; persisted token lifecycle and cleanup require separate review.",
+        "encryption_at_rest": "REQUIRED: separate approved encryption and key-management policy before any backup or hosted persistence.",
+        "backup_inclusion": "EXCLUDED",
+        "exclude_from_generic_unencrypted_backup": true,
+        "export_path": "Blocked without explicit owner approval and encryption/key-management plan; never exported in generic backup.",
+        "deletion_path": "Revoke and delete through the OAuth broker under an approved owner procedure; automatic cleanup is not established.",
+        "evidence_status": "PARTIAL",
+        "source_refs": ["tools/research_os_api/google_oauth.py"]
+      },
+      {
+        "store_id": "conversations",
+        "owner": "Data Owner",
+        "classification": "CONFIDENTIAL",
+        "purpose": "User-scoped conversations and session history.",
+        "retention_status": "UNDEFINED",
+        "retention_policy": "No general TTL or compaction is established in the inspected store.",
+        "encryption_at_rest": "Deployment-volume dependent; the JSON store itself does not encrypt data.",
+        "backup_inclusion": "UNKNOWN",
+        "exclude_from_generic_unencrypted_backup": false,
+        "export_path": "User-scoped read/export requires an approved owner export procedure; no live export is claimed here.",
+        "deletion_path": "Owner-scoped deletion requires an approved procedure; generic filesystem deletion is not a qualified user-deletion path.",
+        "evidence_status": "PARTIAL",
+        "source_refs": ["tools/research_os_api/conversation_store.py"]
+      },
+      {
+        "store_id": "workspaces_files",
+        "owner": "Data Owner",
+        "classification": "CONFIDENTIAL",
+        "purpose": "Owner workspace files and per-user profile artifacts under the local filesystem authority.",
+        "retention_status": "UNDEFINED",
+        "retention_policy": "No enforced TTL is defined in the inspected storage layout.",
+        "encryption_at_rest": "Local/volume dependent; local-only filesystem authority remains with the owner host.",
+        "backup_inclusion": "UNKNOWN",
+        "exclude_from_generic_unencrypted_backup": false,
+        "export_path": "Owner-approved per-user path export; preserve source and verify checksums.",
+        "deletion_path": "Owner-scoped deletion on the host under an approved procedure; secure erasure is not yet qualified.",
+        "evidence_status": "PARTIAL",
+        "source_refs": ["v3/research_os_v3/storage.py"]
+      },
+      {
+        "store_id": "checkpoints_jobs_leases_outbox",
+        "owner": "Engineering Owner",
+        "classification": "INTERNAL",
+        "purpose": "Job payloads, leases, outbox, checkpoints, callbacks and orchestration state.",
+        "retention_status": "UNDEFINED",
+        "retention_policy": "No general TTL or compaction contract is established in the inspected queue and orchestration stores.",
+        "encryption_at_rest": "Deployment-volume dependent for SQLite/PostgreSQL storage.",
+        "backup_inclusion": "UNKNOWN",
+        "exclude_from_generic_unencrypted_backup": false,
+        "export_path": "Operational export requires an approved operator procedure and owner scope review.",
+        "deletion_path": "Lease/outbox pruning and job deletion require an approved operator procedure.",
+        "evidence_status": "PARTIAL",
+        "source_refs": ["tools/research_os_api/cloud_local_store.py", "v3/research_os_v3/queue.py"]
+      },
+      {
+        "store_id": "friend_memory_evidence_learning_approvals_traces",
+        "owner": "Owner Friend Data Owner",
+        "classification": "LOCAL_ONLY",
+        "purpose": "Owner-specific Friend memory, evidence, learning, approvals and agent traces; never included in automatic generic backup or migration.",
+        "retention_status": "UNDEFINED",
+        "retention_policy": "Owner-specific retention is not defined and requires explicit owner decision before any migration or deletion.",
+        "encryption_at_rest": "REQUIRED: separate owner-approved encryption and key-ownership policy before backup or migration.",
+        "backup_inclusion": "EXCLUDED",
+        "exclude_from_generic_unencrypted_backup": true,
+        "export_path": "Owner-approved Friend export only; never automatic generic backup or migration.",
+        "deletion_path": "Owner-approved deletion and retirement plan; export and user-data preservation are required before deletion.",
+        "evidence_status": "PARTIAL",
+        "source_refs": ["owner_special/research_os_friend", "docs/E2E_STORAGE_INVENTORY.md"]
+      },
+      {
+        "store_id": "api_keys",
+        "owner": "Security & Privacy Owner",
+        "classification": "RESTRICTED",
+        "purpose": "Digest/fingerprint-only API key records; raw key material is returned once and never stored.",
+        "retention_status": "UNDEFINED",
+        "retention_policy": "Expiry and revocation are enforced by lifecycle; physical record pruning is not established.",
+        "encryption_at_rest": "Digest-only records; filesystem/volume protection required; raw key material is never logged.",
+        "backup_inclusion": "EXCLUDED",
+        "exclude_from_generic_unencrypted_backup": true,
+        "export_path": "Secret-derived records are excluded from generic export; approved metadata review only.",
+        "deletion_path": "Revoke, then delete the record under an approved owner procedure; raw keys cannot be recovered.",
+        "evidence_status": "PARTIAL",
+        "source_refs": ["tools/research_os_api/api_key_store.py"]
+      },
+      {
+        "store_id": "control_center_audit",
+        "owner": "Operations Owner",
+        "classification": "CONFIDENTIAL",
+        "purpose": "User-scoped control center audit snapshots.",
+        "retention_status": "DEFINED",
+        "retention_policy": "Bounded to 100 snapshots per user; no time-based TTL is defined.",
+        "encryption_at_rest": "JSON at rest on the deployment volume; atomic replacement and fsync are used by the store.",
+        "backup_inclusion": "UNKNOWN",
+        "exclude_from_generic_unencrypted_backup": false,
+        "export_path": "Owner-scoped audit snapshot export requires approval.",
+        "deletion_path": "Bounded overwrite or owner support procedure; automated deletion is not qualified.",
+        "evidence_status": "PARTIAL",
+        "source_refs": ["tools/research_os_api/control_center_audit_store.py"]
+      },
+      {
+        "store_id": "generated_artifacts_evidence",
+        "owner": "Engineering Owner",
+        "classification": "INTERNAL",
+        "purpose": "Generated artifacts and provenance/evidence records with checksum linkage.",
+        "retention_status": "UNDEFINED",
+        "retention_policy": "Retention requires owner approval and alignment with the provenance evidence ledger.",
+        "encryption_at_rest": "Depends on the approved artifact store; checksums detect corruption but do not encrypt.",
+        "backup_inclusion": "UNKNOWN",
+        "exclude_from_generic_unencrypted_backup": false,
+        "export_path": "Export through an approved provenance/evidence procedure with checksums.",
+        "deletion_path": "Retention and deletion require an approved owner decision; immutable evidence is preserved where required.",
+        "evidence_status": "PARTIAL",
+        "source_refs": ["docs/E2E_STORAGE_INVENTORY.md", "docs/PROVENANCE_EVIDENCE_LEDGER.md"]
+      },
+      {
+        "store_id": "analytics_events",
+        "owner": "Product Owner",
+        "classification": "INTERNAL",
+        "purpose": "Proposed minimized activation, task-success and retention metrics; not currently collected.",
+        "retention_status": "UNDEFINED",
+        "retention_policy": "Not collected; retention must be minimized and approved before any collection is enabled.",
+        "encryption_at_rest": "Not applicable until approved; any future store requires encryption and aggregation.",
+        "backup_inclusion": "UNKNOWN",
+        "exclude_from_generic_unencrypted_backup": false,
+        "export_path": "Aggregated metrics export only after privacy review and approval.",
+        "deletion_path": "No collection before approval; future deletion requires an approved event TTL.",
+        "evidence_status": "DESIGN_ONLY",
+        "source_refs": ["docs/GLOBAL_CAPABILITY_GAP_REGISTER.md"]
+      }
+    ]
+  },
+  "jurisdiction_obligations": [
+    {
+      "id": "JUR-EU-GDPR",
+      "jurisdiction": "EU/EEA (GDPR)",
+      "obligations": "Lawful basis, transparency, data-subject rights, processor terms, breach notification and transfer safeguards.",
+      "applicability": "UNKNOWN",
+      "owner": "Security & Privacy Owner",
+      "controls": "Data classification/retention matrix, export and deletion procedures, incident change rules and prohibited analytics fields.",
+      "legal_review": "NOT_PROVIDED",
+      "certification_claim": "NONE",
+      "non_applicability_rationale": null,
+      "evidence": ["docs/E2E_STORAGE_INVENTORY.md", "docs/RESEARCH_OS_CONSTITUTION.md", "docs/GLOBAL_CAPABILITY_GAP_REGISTER.md"]
+    },
+    {
+      "id": "JUR-TH-PDPA",
+      "jurisdiction": "Thailand (PDPA)",
+      "obligations": "Lawful basis, data-subject rights, security safeguards, breach notification and cross-border transfer rules.",
+      "applicability": "UNKNOWN",
+      "owner": "Security & Privacy Owner",
+      "controls": "Privacy-by-design collection gate, data classification/retention matrix, export/deletion procedures and incident exercise register.",
+      "legal_review": "NOT_PROVIDED",
+      "certification_claim": "NONE",
+      "non_applicability_rationale": null,
+      "evidence": ["docs/E2E_STORAGE_INVENTORY.md", "docs/GLOBAL_CAPABILITY_GAP_REGISTER.md"]
+    },
+    {
+      "id": "JUR-US-STATE-PRIVACY",
+      "jurisdiction": "United States state privacy laws (for example CCPA/CPRA and similar)",
+      "obligations": "Notice, access, deletion, opt-out and processor/transfer obligations where applicable.",
+      "applicability": "UNKNOWN",
+      "owner": "Security & Privacy Owner",
+      "controls": "Owner-scoped export/deletion procedures, minimized analytics allowlist and data classification/retention matrix.",
+      "legal_review": "NOT_PROVIDED",
+      "certification_claim": "NONE",
+      "non_applicability_rationale": null,
+      "evidence": ["docs/E2E_STORAGE_INVENTORY.md", "docs/RESEARCH_OS_CONSTITUTION.md"]
+    },
+    {
+      "id": "JUR-CROSS-BORDER",
+      "jurisdiction": "Cross-border transfer and data residency constraints",
+      "obligations": "Identify hosting regions, transfer mechanisms, subprocessors and owner-approved storage locations before hosted activation.",
+      "applicability": "UNKNOWN",
+      "owner": "Security & Privacy Owner",
+      "controls": "Local-only filesystem authority, explicit owner approval for hosted persistence, no Render/Render configuration changes without approval.",
+      "legal_review": "NOT_PROVIDED",
+      "certification_claim": "NONE",
+      "non_applicability_rationale": null,
+      "evidence": ["docs/E2E_STORAGE_INVENTORY.md", "docs/FINAL_DATA_DURABILITY_REPORT.md"]
+    }
+  ],
+  "analytics": {
+    "status": "DESIGN_ONLY",
+    "data_minimization": {
+      "allowed_event_fields": ["event_name", "coarse_day_utc", "tenant_hash", "outcome", "agent_id"],
+      "prohibited_fields": ["raw_prompt", "raw_output", "secrets", "personal_data", "email", "ip_address", "precise_location", "file_contents", "session_token"],
+      "raw_prompt_or_output_allowed": false,
+      "aggregation_threshold": 5,
+      "no_reidentification": true
+    },
+    "metrics": [
+      {
+        "id": "activation",
+        "definition": "Count of owners who create a first workspace or task on a UTC day, reported only as an aggregate above the threshold.",
+        "purpose": "Measure first useful product value with minimized event fields.",
+        "owner": "Product Owner",
+        "allowed_fields": ["event_name", "coarse_day_utc", "tenant_hash", "outcome"],
+        "evidence_status": "DESIGN_ONLY"
+      },
+      {
+        "id": "task_success",
+        "definition": "Aggregate count of task outcomes by coarse UTC day and bounded outcome category, without prompts, outputs or file content.",
+        "purpose": "Measure whether owners complete research tasks without collecting content.",
+        "owner": "Product Owner",
+        "allowed_fields": ["event_name", "coarse_day_utc", "tenant_hash", "outcome", "agent_id"],
+        "evidence_status": "DESIGN_ONLY"
+      },
+      {
+        "id": "retention",
+        "definition": "Aggregate count of tenant hashes active on a later coarse UTC day, grouped above the minimum cohort threshold.",
+        "purpose": "Measure repeat use without identifying individuals or storing personal data.",
+        "owner": "Product Owner",
+        "allowed_fields": ["event_name", "coarse_day_utc", "tenant_hash"],
+        "evidence_status": "DESIGN_ONLY"
+      }
+    ],
+    "experiments": {
+      "status": "NOT_AUTHORIZED",
+      "owner": "Product Owner",
+      "rules": [
+        "No live experiment may collect raw prompts, raw outputs, secrets or personal data.",
+        "Any experiment requires explicit owner approval, a privacy review and a documented purpose and retention limit.",
+        "Experiments use aggregate, minimized metrics and must preserve no-reidentification and opt-out behavior."
+      ]
+    }
+  },
+  "continuity": {
+    "objectives": {
+      "rpo_status": "UNKNOWN",
+      "rto_status": "UNKNOWN",
+      "measured": false,
+      "values": {},
+      "measurement_rule": "Record measured RPO/RTO only after a real backup and restore drill on approved disposable staging infrastructure with artifacts and timestamps.",
+      "evidence": []
+    },
+    "cost_envelope": {
+      "status": "UNKNOWN",
+      "measured": false,
+      "currency": null,
+      "monthly_ceiling": null,
+      "owner": "Operations Owner",
+      "notes": "No cost envelope is measured or approved. Provisioning hosted resources requires separate owner approval."
+    },
+    "business_continuity": {
+      "owner": "Operations Owner",
+      "plan_status": "DRAFT",
+      "evidence_status": "UNKNOWN",
+      "evidence": [],
+      "review_date": "2027-03-31"
+    },
+    "ownership_support": {
+      "owner": "Operations Owner",
+      "support_model": "OWNER_OPERATED",
+      "escalation": "Owner is the final escalation and approval authority for production and hosted resources.",
+      "evidence_status": "DESIGN_ONLY",
+      "evidence": [],
+      "review_date": "2027-03-31"
+    },
+    "incident_exercise": {
+      "owner": "Operations Owner",
+      "status": "NOT_RUN",
+      "last_exercise": null,
+      "next_exercise_due": "2027-03-31",
+      "evidence": [],
+      "runbook_refs": ["docs/RESEARCH_OS_CONTINUITY_INSTITUTIONAL_MEMORY_ARCHITECTURE.md"]
+    }
+  },
+  "retirement": {
+    "status": "DESIGN_ONLY",
+    "preserve_user_data": true,
+    "export_before_delete": true,
+    "approved_deletions": 0,
+    "approved_deletion_evidence": [],
+    "secure_decommissioning": [
+      "Export owner data and evidence with checksums before deletion and confirm owner receipt.",
+      "Revoke credentials and tokens, rotate or destroy keys per the approved key-ownership policy.",
+      "Preserve required audit and provenance evidence for the approved retention period.",
+      "Decommission storage, network endpoints and schedules only after owner sign-off and rollback window closure."
+    ],
+    "candidate_source_refs": ["docs/DELETE_RETIRE_CANDIDATES.md", "docs/V1_V2_COMPATIBILITY_MAP.md", "v3/DATA_OWNERSHIP.md"],
+    "procedures": [
+      {
+        "phase": "migration",
+        "owner": "Engineering Owner",
+        "status": "DESIGN_ONLY",
+        "steps": [
+          "Inventory source records, owner scope, store path and classification.",
+          "Map deterministic source identity and conflict handling in a dry run.",
+          "Preserve source read-only, verify payload checksums and record per-record checkpoints.",
+          "Require approved backup/restore evidence before enabling any live migration."
+        ],
+        "rollback": "Keep the original source unchanged and do not enable migration until dry-run and restore evidence exist; discard replayed records by idempotency key on abort.",
+        "evidence_status": "DESIGN_ONLY",
+        "evidence": ["docs/E2E_STORAGE_INVENTORY.md", "docs/FINAL_DATA_DURABILITY_REPORT.md"],
+        "review_date": "2027-03-31"
+      },
+      {
+        "phase": "deprecation",
+        "owner": "Engineering Owner",
+        "status": "DESIGN_ONLY",
+        "steps": [
+          "Record a versioned decision with owner, replacement, affected contracts and migration window.",
+          "Freeze the old path and publish compatibility and rollback conditions.",
+          "Verify replacement evidence and owner approval before disabling the old path."
+        ],
+        "rollback": "Retain the old path, contract and versioned decision until replacement acceptance evidence exists; restore the previous version on regression.",
+        "evidence_status": "DESIGN_ONLY",
+        "evidence": ["docs/V1_V2_COMPATIBILITY_MAP.md", "docs/DELETE_RETIRE_CANDIDATES.md"],
+        "review_date": "2027-03-31"
+      },
+      {
+        "phase": "data_export",
+        "owner": "Data Owner",
+        "status": "DESIGN_ONLY",
+        "steps": [
+          "Scope export to the verified owner and include user data, artifacts and required evidence.",
+          "Generate checksums and a manifest; exclude secrets unless separately approved and encrypted.",
+          "Confirm export receipt before any deletion or retirement step."
+        ],
+        "rollback": "Export is read-only; if export fails, retain the source and stop the retirement workflow before deletion.",
+        "evidence_status": "DESIGN_ONLY",
+        "evidence": ["docs/E2E_STORAGE_INVENTORY.md"],
+        "review_date": "2027-03-31"
+      },
+      {
+        "phase": "deletion",
+        "owner": "Operations Owner",
+        "status": "DESIGN_ONLY",
+        "steps": [
+          "Confirm approved owner request, export receipt, retention policy and backup coverage.",
+          "Delete the approved scope only; record audit evidence and preserve required legal/evidence holds.",
+          "Use secure deletion or verified cryptographic erasure where supported."
+        ],
+        "rollback": "No deletion without validated export and backup; restore from the approved backup if accidental deletion is detected and record the incident.",
+        "evidence_status": "DESIGN_ONLY",
+        "evidence": ["docs/DELETE_RETIRE_CANDIDATES.md"],
+        "review_date": "2027-03-31"
+      },
+      {
+        "phase": "retirement",
+        "owner": "Engineering Owner",
+        "status": "DESIGN_ONLY",
+        "steps": [
+          "Disable new writes and dispatch, revoke credentials and preserve the final export.",
+          "Archive the versioned decision and evidence with owner and review date.",
+          "Remove runtime paths only after the approved rollback window closes."
+        ],
+        "rollback": "Keep a restorable backup and versioned decision; re-enable the previous path if a rollback condition is observed before final removal.",
+        "evidence_status": "DESIGN_ONLY",
+        "evidence": ["docs/DELETE_RETIRE_CANDIDATES.md", "docs/V1_V2_COMPATIBILITY_MAP.md"],
+        "review_date": "2027-03-31"
+      },
+      {
+        "phase": "end_of_life",
+        "owner": "Operations Owner",
+        "status": "DESIGN_ONLY",
+        "steps": [
+          "Complete final deletion or retention hold for the approved data scope.",
+          "Destroy or retire keys, revoke remaining credentials and decommission storage/network endpoints.",
+          "Record owner sign-off, audit evidence and any retained legal-hold exception."
+        ],
+        "rollback": "End-of-life is irreversible after the retention window; preserve required audit evidence and execute only after owner sign-off.",
+        "evidence_status": "DESIGN_ONLY",
+        "evidence": ["docs/DELETE_RETIRE_CANDIDATES.md"],
+        "review_date": "2027-03-31"
+      }
+    ]
+  },
+  "standards_mapping": [
+    {
+      "id": "STD-ISO27001",
+      "standard": "ISO/IEC 27001:2022",
+      "applicability": "PARTIAL",
+      "owner": "Security & Privacy Owner",
+      "rationale": "Governance controls and evidence registers exist; no independent certification audit evidence exists and no certification is claimed.",
+      "controls": "Change-impact control, risk register, incident rules, access/session controls and evidence lineage.",
+      "evidence": ["docs/GLOBAL_CAPABILITY_GAP_REGISTER.md", "current/RESEARCH_OS_PLATFORM_CHANGE_IMPACT_CONTRACT.json"],
+      "conformance_claim": "NONE",
+      "non_applicability_rationale": null
+    },
+    {
+      "id": "STD-ISO27701",
+      "standard": "ISO/IEC 27701:2019",
+      "applicability": "UNKNOWN",
+      "owner": "Security & Privacy Owner",
+      "rationale": "Privacy management applicability and scope require owner/legal decision; this register records controls only.",
+      "controls": "Privacy-by-design gate, data classification/retention matrix, export/deletion procedures and analytics minimization.",
+      "evidence": ["docs/E2E_STORAGE_INVENTORY.md", "docs/GLOBAL_CAPABILITY_GAP_REGISTER.md"],
+      "conformance_claim": "NONE",
+      "non_applicability_rationale": null
+    },
+    {
+      "id": "STD-NIST-PF",
+      "standard": "NIST Privacy Framework 1.0",
+      "applicability": "PARTIAL",
+      "owner": "Security & Privacy Owner",
+      "rationale": "Minimization and data-protection controls map to parts of the framework; no assessment or certification is claimed.",
+      "controls": "Data inventory, collection deny-by-default, analytics allowlist and incident exercise register.",
+      "evidence": ["docs/E2E_STORAGE_INVENTORY.md", "docs/GLOBAL_CAPABILITY_GAP_REGISTER.md"],
+      "conformance_claim": "NONE",
+      "non_applicability_rationale": null
+    },
+    {
+      "id": "STD-OWASP-ASVS",
+      "standard": "OWASP ASVS 4.0.3",
+      "applicability": "PARTIAL",
+      "owner": "Security & Privacy Owner",
+      "rationale": "Authentication, session and secret-handling controls are represented in source and tests; no full assessment is claimed.",
+      "controls": "Session revocation, API-key digest storage, OAuth state expiry and secret redaction controls.",
+      "evidence": ["docs/FINAL_SECURITY_AUDIT.md", "docs/GLOBAL_CAPABILITY_GAP_REGISTER.md"],
+      "conformance_claim": "NONE",
+      "non_applicability_rationale": null
+    },
+    {
+      "id": "STD-SLSA",
+      "standard": "SLSA v1.0",
+      "applicability": "PARTIAL",
+      "owner": "Engineering Owner",
+      "rationale": "Provenance and artifact controls exist in part; reproducible build and independent attestation evidence remain incomplete.",
+      "controls": "Provenance evidence ledger, artifact checksums and release authority separation.",
+      "evidence": ["docs/FINAL_DATA_DURABILITY_REPORT.md", "docs/GLOBAL_CAPABILITY_GAP_REGISTER.md"],
+      "conformance_claim": "NONE",
+      "non_applicability_rationale": null
+    },
+    {
+      "id": "STD-PCI-DSS",
+      "standard": "PCI DSS v4.0",
+      "applicability": "NOT_APPLICABLE",
+      "owner": "Security & Privacy Owner",
+      "rationale": "Research OS does not process, store or transmit payment card data in the inspected scope.",
+      "controls": "No cardholder-data path; secret handling and prohibited analytics fields remain enforced.",
+      "evidence": ["docs/GLOBAL_CAPABILITY_GAP_REGISTER.md", "docs/FINAL_SECURITY_AUDIT.md"],
+      "conformance_claim": "NONE",
+      "non_applicability_rationale": "No cardholder data environment exists in the repository or deployment contract; re-evaluate if payments are added."
+    },
+    {
+      "id": "STD-HIPAA",
+      "standard": "HIPAA Security and Privacy Rules",
+      "applicability": "NOT_APPLICABLE",
+      "owner": "Security & Privacy Owner",
+      "rationale": "No protected health information workflow exists in the inspected scope.",
+      "controls": "Data classification and prohibited analytics fields; no PHI-specific workflow is implemented.",
+      "evidence": ["docs/GLOBAL_CAPABILITY_GAP_REGISTER.md"],
+      "conformance_claim": "NONE",
+      "non_applicability_rationale": "No PHI collection or covered-entity relationship exists in the inspected product scope; re-evaluate if health data is added."
+    },
+    {
+      "id": "STD-EU-AI-ACT",
+      "standard": "EU AI Act",
+      "applicability": "UNKNOWN",
+      "owner": "Security & Privacy Owner",
+      "rationale": "Product role, risk class and jurisdiction applicability require owner/legal determination; no compliance claim is made.",
+      "controls": "Human approval boundaries, evidence lineage and provider policy controls are recorded but not assessed here.",
+      "evidence": ["docs/RESEARCH_OS_CONSTITUTION.md", "docs/GLOBAL_CAPABILITY_GAP_REGISTER.md"],
+      "conformance_claim": "NONE",
+      "non_applicability_rationale": null
+    }
+  ],
+  "maintenance_change_control": {
+    "owner": "Engineering Owner",
+    "review_date": "2027-03-31",
+    "change_control_ref": "current/RESEARCH_OS_PLATFORM_CHANGE_IMPACT_CONTRACT.json",
+    "incident_change_rules": [
+      "Production-affecting changes require exact-SHA evidence, owner approval where required and FINAL_GATE release authority.",
+      "Security or data incidents follow fail-closed handling, preserve audit evidence and record an incident note with owner and follow-up actions.",
+      "Emergency changes are documented after stabilization and cannot bypass required evidence or approval boundaries.",
+      "Changes to analytics, data collection, retention or retirement require a register update and privacy review."
+    ],
+    "evidence": ["docs/ENGINEERING_CONSTITUTION.md", "docs/RESEARCH_OS_CONSTITUTION.md", "docs/RESEARCH_OS_PLATFORM_GOVERNANCE.md"]
+  }
+}

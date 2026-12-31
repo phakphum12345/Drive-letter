@@ -153,6 +153,11 @@ def validate() -> list[str]:
         failures.append("final_gate_authority_missing")
     if "navigation_drift: STOP" not in gate:
         failures.append("navigation_fail_closed_missing")
+    try:
+        from tools.governance_lifecycle_register import validate_governance_lifecycle
+        failures.extend(validate_governance_lifecycle(ROOT))
+    except Exception as exc:
+        failures.append(f"governance_lifecycle:error:{exc}")
     return failures
 
 
