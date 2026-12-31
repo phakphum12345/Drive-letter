@@ -42,6 +42,7 @@ class UsageLedgerEntry:
     recorded_at: datetime
     previous_hash: str
     entry_hash: str
+    result_digest: str | None = None
 
 
 @dataclass(frozen=True)
@@ -171,6 +172,7 @@ class ResourceControlPlane:
                     durable_entry["currency"], durable_entry["status"],
                     datetime.fromisoformat(durable_entry["recorded_at"]),
                     durable_entry["previous_hash"], durable_entry["entry_hash"],
+                    durable_entry.get("result_digest"),
                 )
                 self.router.release(reservation_id)
                 return ExecutionResult(request_id, governed.admission, governed.route, provider, model, text, measured.usage, measured.cost, measured.currency, entry, evidence)
