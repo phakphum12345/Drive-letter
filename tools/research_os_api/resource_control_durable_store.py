@@ -609,6 +609,12 @@ class DurableResourceControlStore:
                 conn, "SELECT entry_hash FROM resource_control_usage_ledger WHERE principal_id=? ORDER BY sequence",
                 (principal_id,),
             ).fetchall()
+            quota_rows = self.db._execute(
+                conn, """SELECT dimension,window,window_start,used,reserved
+                         FROM resource_control_quota_usage WHERE principal_id=?
+                         ORDER BY dimension,window,window_start""",
+                (principal_id,),
+            ).fetchall()
             return {
                 "principals": [principal_id], "ledger_entries": int(ledger["n"]),
                 "evidence_entries": int(evidence["n"]),
@@ -617,4 +623,12 @@ class DurableResourceControlStore:
                 "budget_committed": str(principal["budget_committed"]),
                 "budget_reserved": str(principal["budget_reserved"]),
                 "active_concurrency": int(principal["active_concurrency"]),
+                "quota_usage": [
+                    {
+                        "dimension": item["dimension"], "window": item["window"],
+                        "window_start": item["window_start"], "used": int(item["used"]),
+                        "reserved": int(item["reserved"]),
+                    }
+                    for item in quota_rows
+                ],
             }
