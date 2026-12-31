@@ -517,11 +517,15 @@ class DurableResourceControlStore:
             ledger = self.db._execute(conn, "SELECT COUNT(*) AS n FROM resource_control_usage_ledger WHERE principal_id=?", (principal_id,)).fetchone()
             evidence = self.db._execute(conn, "SELECT COUNT(*) AS n FROM resource_control_evidence WHERE principal_id=?", (principal_id,)).fetchone()
             last = self.db._execute(conn, "SELECT evidence_hash FROM resource_control_evidence WHERE principal_id=? ORDER BY sequence DESC LIMIT 1", (principal_id,)).fetchone()
+            hashes = self.db._execute(
+                conn, "SELECT entry_hash FROM resource_control_usage_ledger WHERE principal_id=? ORDER BY sequence",
+                (principal_id,),
+            ).fetchall()
             return {
                 "principals": [principal_id], "ledger_entries": int(ledger["n"]),
                 "evidence_entries": int(evidence["n"]),
                 "evidence_root": str(last["evidence_hash"]) if last else _ZERO_HASH,
-                "ledger_hashes": [item["entry_hash"] for item in self.ledger(principal_id)],
+                "ledger_hashes": [str(item["entry_hash"]) for item in hashes],
                 "budget_committed": str(principal["budget_committed"]),
                 "budget_reserved": str(principal["budget_reserved"]),
                 "active_concurrency": int(principal["active_concurrency"]),
