@@ -179,6 +179,7 @@ class DurableResourceControlStoreTests(unittest.TestCase):
         self.assertTrue(retry.startswith("rcres_"))
 
     def test_restart_finalizes_measured_execution_exactly_once(self) -> None:
+        self._register("owner-a", request_limit=1, budget="5.00", concurrency=3)
         reservation = self._reserve(key="restart-measured")
         self._measure("owner-a", reservation)
         self.cloud.close()
@@ -193,6 +194,12 @@ class DurableResourceControlStoreTests(unittest.TestCase):
         self.assertEqual("0.00", snapshot["budget_reserved"])
         self.assertEqual("0.25", snapshot["budget_committed"])
         self.assertEqual(0, snapshot["active_concurrency"])
+        with self.assertRaises(PermissionError):
+            reopened.reserve(
+                principal_id="owner-a", request_id="after-restart", idempotency_key="after-restart",
+                usage=Usage(requests=1, tokens=10, concurrent_jobs=1),
+                estimated_cost=Decimal("1.00"), currency="USD", scopes=frozenset({"agent:run"}),
+            )
         self.assertEqual(0, reopened.recover()["finalized_measurements"])
 
     def test_concurrent_recovery_finalizes_one_measured_record_once(self) -> None:
