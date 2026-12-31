@@ -167,6 +167,21 @@ class DurableResourceControlStoreTests(unittest.TestCase):
         self.assertEqual(0, snapshot["active_concurrency"])
         self.assertEqual(0, reopened.recover()["finalized_measurements"])
 
+    def test_concurrent_recovery_finalizes_one_measured_record_once(self) -> None:
+        reservation = self._reserve(key="concurrent-recovery")
+        self._measure("owner-a", reservation)
+        second_cloud = CloudLocalStore(sqlite_path=self.db_path)
+        second_store = DurableResourceControlStore(second_cloud)
+        self.addCleanup(second_cloud.close)
+
+        with ThreadPoolExecutor(max_workers=2) as pool:
+            outcomes = list(pool.map(lambda store: store.recover(), (self.store, second_store)))
+
+        self.assertEqual(1, sum(item["finalized_measurements"] for item in outcomes))
+        self.assertEqual(1, len(self.store.ledger("owner-a")))
+        self.assertEqual(1, len(self.store.evidence("owner-a")))
+        self.assertEqual("FINALIZED", self._reservation_status("owner-a", reservation))
+
     def test_restart_quarantines_unknown_provider_outcome_without_replay(self) -> None:
         reservation = self._reserve(key="restart-unknown")
         self.store.mark_execution_started("owner-a", reservation)
@@ -298,6 +313,22 @@ class DurableResourceControlPostgresTests(unittest.TestCase):
         self.assertEqual(1, len(self.store.ledger(self.owner)))
         self.assertEqual(1, len(self.store.evidence(self.owner)))
         self.assertEqual("0.25", self.store.snapshot(self.owner)["budget_committed"])
+
+    def test_postgres_concurrent_recovery_finalizes_one_measured_record_once(self) -> None:
+        from concurrent.futures import ThreadPoolExecutor
+
+        reservation = self._reserve("parallel-recovery", "parallel-recovery-request")
+        self._measure(reservation)
+        second_cloud = CloudLocalStore(database_url=self.database_url)
+        second_store = DurableResourceControlStore(second_cloud)
+        self.addCleanup(second_cloud.close)
+
+        with ThreadPoolExecutor(max_workers=2) as pool:
+            outcomes = list(pool.map(lambda store: store.recover(), (self.store, second_store)))
+
+        self.assertEqual(1, sum(item["finalized_measurements"] for item in outcomes))
+        self.assertEqual(1, len(self.store.ledger(self.owner)))
+        self.assertEqual(1, len(self.store.evidence(self.owner)))
 
     def test_postgres_restart_recovers_measured_record_once(self) -> None:
         reservation = self._reserve("restart-recovery", "restart-request")
