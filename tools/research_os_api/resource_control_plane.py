@@ -207,16 +207,15 @@ class ResourceControlPlane:
         return self.router.release(reservation_id)
 
     def ledger(self, principal_id: str | None = None) -> tuple[UsageLedgerEntry, ...]:
+        if principal_id is None:
+            if len(self._principals) != 1:
+                raise PermissionError("resource_control_principal_scope_required")
+            principal_id = next(iter(self._principals))
+        elif principal_id not in self._principals:
+            raise PermissionError("resource_control_principal_not_registered")
+
         if self.durable_store is not None:
-            if principal_id is None:
-                if len(self._principals) != 1:
-                    raise PermissionError("resource_control_principal_scope_required")
-                principals = list(self._principals)
-            else:
-                if principal_id not in self._principals:
-                    raise PermissionError("resource_control_principal_not_registered")
-                principals = [principal_id]
-            records = [item for owner in principals for item in self.durable_store.ledger(owner)]
+            records = self.durable_store.ledger(principal_id)
             return tuple(
                 UsageLedgerEntry(
                     int(item["sequence"]), item["request_id"], item["principal_id"],
@@ -228,21 +227,20 @@ class ResourceControlPlane:
                 for item in records
             )
         with self._lock:
-            return tuple(self._ledger)
+            return tuple(entry for entry in self._ledger if entry.principal_id == principal_id)
 
     def evidence(self, principal_id: str | None = None) -> tuple[dict[str, Any], ...]:
+        if principal_id is None:
+            if len(self._principals) != 1:
+                raise PermissionError("resource_control_principal_scope_required")
+            principal_id = next(iter(self._principals))
+        elif principal_id not in self._principals:
+            raise PermissionError("resource_control_principal_not_registered")
+
         if self.durable_store is not None:
-            if principal_id is None:
-                if len(self._principals) != 1:
-                    raise PermissionError("resource_control_principal_scope_required")
-                principals = list(self._principals)
-            else:
-                if principal_id not in self._principals:
-                    raise PermissionError("resource_control_principal_not_registered")
-                principals = [principal_id]
-            return tuple(item for owner in principals for item in self.durable_store.evidence(owner))
+            return self.durable_store.evidence(principal_id)
         with self._lock:
-            return tuple(self._evidence)
+            return tuple(item for item in self._evidence if item.get("principal_id") == principal_id)
 
     def forensic_snapshot(self) -> dict[str, Any]:
         if self.durable_store is not None:
