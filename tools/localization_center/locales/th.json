@@ -15,5 +15,21 @@
   "research.prompt": "อธิบายหัวข้อวิจัยที่ต้องการตรวจสอบ...",
   "research.result_count": "{count} รายการ",
   "error.network": "ไม่สามารถเชื่อมต่อบริการได้ กรุณาลองอีกครั้ง",
-  "settings.language": "ภาษา"
+  "settings.language": "ภาษา",
+  "nav.settings": "การตั้งค่า",
+  "nav.agent_center": "ศูนย์เอเจนต์",
+  "nav.localization": "การแปลภาษา",
+  "auth.email": "อีเมล",
+  "auth.password": "รหัสผ่าน",
+  "auth.sign_in_failed": "เข้าสู่ระบบไม่สำเร็จ กรุณาตรวจสอบข้อมูลแล้วลองอีกครั้ง",
+  "state.loading": "กำลังโหลด...",
+  "state.empty": "ยังไม่มีข้อมูล",
+  "state.denied": "คุณไม่มีสิทธิ์ดูข้อมูลนี้",
+  "error.unexpected": "เกิดข้อผิดพลาด กรุณาลองอีกครั้ง",
+  "error.offline": "คุณออฟไลน์ กรุณาตรวจสอบการเชื่อมต่อ",
+  "action.retry": "ลองอีกครั้ง",
+  "action.close": "ปิด",
+  "a11y.loading": "กำลังโหลดเนื้อหา",
+  "a11y.error": "ข้อความข้อผิดพลาด",
+  "a11y.sign_in": "เข้าสู่ระบบ Research OS"
 }

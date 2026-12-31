@@ -46,6 +46,20 @@ class LocalizationCatalogTests(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "all keys and values must be strings"):
                 load_catalog(path)
 
+    def test_real_catalogs_cover_required_product_surface_groups(self):
+        root = Path(__file__).resolve().parents[1]
+        required_groups = ("auth.", "nav.", "settings.", "error.", "state.", "action.", "a11y.")
+        for locale in ("en", "th"):
+            runtime = load_catalog(root / "apps" / "research_os_flutter" / "assets" / "locales" / f"{locale}.json")
+            for group in required_groups:
+                self.assertTrue(
+                    any(key.startswith(group) and value.strip() for key, value in runtime.items()),
+                    f"missing {group} coverage for {locale}",
+                )
+        source = load_catalog(root / "apps" / "research_os_flutter" / "assets" / "locales" / "en.json")
+        target = load_catalog(root / "apps" / "research_os_flutter" / "assets" / "locales" / "th.json")
+        self.assertEqual(validate(source, target), [])
+
 
 if __name__ == "__main__":
     unittest.main()

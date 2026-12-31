@@ -15,5 +15,21 @@
   "research.prompt": "Describe the research you want to investigate...",
   "research.result_count": "{count} results",
   "error.network": "Could not connect to the service. Try again.",
-  "settings.language": "Language"
+  "settings.language": "Language",
+  "nav.settings": "Settings",
+  "nav.agent_center": "Agent Center",
+  "nav.localization": "Localization",
+  "auth.email": "Email",
+  "auth.password": "Password",
+  "auth.sign_in_failed": "Sign in failed. Check your details and try again.",
+  "state.loading": "Loading...",
+  "state.empty": "Nothing here yet.",
+  "state.denied": "You do not have permission to view this.",
+  "error.unexpected": "Something went wrong. Try again.",
+  "error.offline": "You are offline. Check your connection.",
+  "action.retry": "Retry",
+  "action.close": "Close",
+  "a11y.loading": "Loading content",
+  "a11y.error": "Error message",
+  "a11y.sign_in": "Sign in to Research OS"
 }
