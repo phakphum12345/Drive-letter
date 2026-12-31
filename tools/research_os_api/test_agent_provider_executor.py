@@ -151,7 +151,7 @@ class GovernedAgentProviderExecutorTests(unittest.TestCase):
 
     def test_user_supplied_context_cannot_forge_trusted_principal(self):
         with tempfile.TemporaryDirectory() as tmp:
-            executor, plane, observed = _executor()
+            executor, plane, observed = _executor(store_path=Path(tmp) / "resource-control.sqlite3")
             runtime = AgentTaskQueue(
                 context_store=SharedContextStore(tmp),
                 executor=executor,
@@ -170,7 +170,7 @@ class GovernedAgentProviderExecutorTests(unittest.TestCase):
 
     def test_orchestrator_passes_authenticated_owner_out_of_band(self):
         with tempfile.TemporaryDirectory() as tmp:
-            executor, plane, observed = _executor()
+            executor, plane, observed = _executor(store_path=Path(tmp) / "resource-control.sqlite3")
             runtime = AgentTaskQueue(
                 context_store=SharedContextStore(tmp),
                 executor=executor,
