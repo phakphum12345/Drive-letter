@@ -14,7 +14,7 @@ function appendMessageNode(message){
   if(message.meta){
     const meta=document.createElement('small');
     meta.className='chat-response-meta';
-    meta.textContent=[message.meta.route,message.meta.provider,message.meta.model].filter(Boolean).join(' · ');
+    meta.textContent=[message.meta.route,message.meta.provider,message.meta.model].filter(Boolean).join(' ยท ');
     if(meta.textContent)node.appendChild(meta);
   }
   return node;
@@ -67,11 +67,11 @@ function renderChatSession(session){
     const last=$('messages').lastElementChild;
     last?.scrollIntoView({block:'end'});
   }else{
-    $('messages').innerHTML='<div class="empty-state"><div class="empty-icon">✦</div><b>Your research workspace is ready.</b><span>Start a new investigation when you are ready.</span></div>';
+    $('messages').innerHTML='<div class="empty-state"><div class="empty-icon">โฆ</div><b>Your research workspace is ready.</b><span>Start a new investigation when you are ready.</span></div>';
   }
-  $('researchTitle').textContent=session.title||'เริ่มต้นการวิจัย';
+  $('researchTitle').textContent=session.title||'เน€เธฃเธดเนเธกเธ•เนเธเธเธฒเธฃเธงเธดเธเธฑเธข';
   $('researchState').textContent='HISTORY';
-  $('chatHistoryStatus').textContent='Local history · '+new Date(Number(session.updated_at||Date.now())).toLocaleString();
+  $('chatHistoryStatus').textContent='Local history ยท '+new Date(Number(session.updated_at||Date.now())).toLocaleString();
   renderChatHistoryOptions();
 }
 function clearChatStateForSignedOut(statusText='Sign in to view local conversation history.'){
@@ -79,7 +79,7 @@ function clearChatStateForSignedOut(statusText='Sign in to view local conversati
   state.messages=[];
   state.sessionId=null;
   $('messages').textContent='';
-  $('researchTitle').textContent='เริ่มต้นการวิจัย';
+  $('researchTitle').textContent='เน€เธฃเธดเนเธกเธ•เนเธเธเธฒเธฃเธงเธดเธเธฑเธข';
   $('researchState').textContent='READY';
   $('chatHistoryStatus').textContent=statusText;
   renderChatHistoryOptions();
@@ -90,7 +90,7 @@ function restoreLocalChatHistory(){
   state.messages=[];
   state.sessionId=null;
   $('messages').textContent='';
-  $('researchTitle').textContent='เริ่มต้นการวิจัย';
+  $('researchTitle').textContent='เน€เธฃเธดเนเธกเธ•เนเธเธเธฒเธฃเธงเธดเธเธฑเธข';
   $('researchState').textContent='READY';
   if(!key){
     $('chatHistoryStatus').textContent='Sign in to view local conversation history.';
@@ -106,10 +106,10 @@ function restoreLocalChatHistory(){
     else{
       state.sessionId=crypto.randomUUID();
       state.messages=[];
-      $('messages').innerHTML='<div class="empty-state"><div class="empty-icon">✦</div><b>Your research workspace is ready.</b><span>Start a new investigation when you are ready.</span></div>';
+      $('messages').innerHTML='<div class="empty-state"><div class="empty-icon">โฆ</div><b>Your research workspace is ready.</b><span>Start a new investigation when you are ready.</span></div>';
       $('researchTitle').textContent='Ready for your investigation';
       renderChatHistoryOptions();
-      $('chatHistoryStatus').textContent='Local history ready · this device only';
+      $('chatHistoryStatus').textContent='Local history ready ยท this device only';
     }
   }catch(error){
     clearChatStateForSignedOut('Could not read local history');
@@ -119,7 +119,7 @@ function startNewChatSession(){
   if(state.sending)return;
   state.sessionId=crypto.randomUUID();
   state.messages=[];
-  $('messages').innerHTML='<div class="empty-state"><div class="empty-icon">✦</div><b>Your research workspace is ready.</b><span>Research output, claims, and verification notes will appear here.</span></div>';
+  $('messages').innerHTML='<div class="empty-state"><div class="empty-icon">โฆ</div><b>Your research workspace is ready.</b><span>Research output, claims, and verification notes will appear here.</span></div>';
   $('researchTitle').textContent='Ready for your investigation';
   $('researchState').textContent='IDLE';
   $('prompt').value='';
@@ -134,7 +134,7 @@ function addMessage(role,text,meta=null){
   persistChatHistory();
   return node;
 }
-function setStage(stage){const index=stages.indexOf(stage);document.querySelectorAll('.flow-item[data-stage]').forEach((node,i)=>{node.classList.toggle('active',i===index);node.classList.toggle('complete',i<index);const icon=node.querySelector('i');if(icon)icon.textContent=i<index?'✓':i===index?'●':'○';});}
+function setStage(stage){const index=stages.indexOf(stage);document.querySelectorAll('.flow-item[data-stage]').forEach((node,i)=>{node.classList.toggle('active',i===index);node.classList.toggle('complete',i<index);const icon=node.querySelector('i');if(icon)icon.textContent=i<index?'โ“':i===index?'โ—':'โ—';});}
 async function request(path,options={},timeoutMs=65000){const controller=new AbortController();const timer=setTimeout(()=>controller.abort(),timeoutMs);try{const response=await fetch(`${API_BASE_URL}${path}`,{headers:{'Content-Type':'application/json'},credentials:'include',signal:controller.signal,...options});let data;try{data=await response.json()}catch(_){throw new Error(`API returned invalid JSON (HTTP ${response.status})`)}if(!response.ok)throw new Error(data.detail||data.error||`HTTP ${response.status}`);return data}catch(error){if(error.name==='AbortError')throw new Error('Research request timed out after 65 seconds');throw error}finally{clearTimeout(timer)}}
 function setChatWide(enabled){
   state.chatWide=Boolean(enabled);
@@ -142,7 +142,7 @@ function setChatWide(enabled){
   const button=$('chatLayoutToggle');
   if(button){
     button.setAttribute('aria-pressed',String(state.chatWide));
-    button.textContent=state.chatWide?'↙ กลับหน้าปกติ':'↗ แชทกว้าง';
+    button.textContent=state.chatWide?'โ เธเธฅเธฑเธเธซเธเนเธฒเธเธเธ•เธด':'โ— เนเธเธ—เธเธงเนเธฒเธ';
     button.setAttribute('aria-label',state.chatWide?'Switch to normal chat':'Switch to wide chat');
   }
   try{localStorage.setItem('research-os-chat-layout',state.chatWide?'wide':'normal')}catch(_){}
@@ -152,15 +152,15 @@ function restoreChatLayout(){
   try{wide=localStorage.getItem('research-os-chat-layout')==='wide'}catch(_){}
   setChatWide(wide);
 }
-function setRunning(value){state.sending=value;const button=$('runButton');button.disabled=value;button.innerHTML=value?'กำลังค้นคว้า… <b>◌</b>':'Send <b>↑</b>';$('prompt').disabled=value;if(value)$('researchState').textContent='RUNNING'}
+function setRunning(value){state.sending=value;const button=$('runButton');button.disabled=value;button.innerHTML=value?'เธเธณเธฅเธฑเธเธเนเธเธเธงเนเธฒโ€ฆ <b>โ—</b>':'Send <b>โ‘</b>';$('prompt').disabled=value;if(value)$('researchState').textContent='RUNNING'}
 function roleRank(role){return ({USER:10,PRO:20,OWNER:30})[String(role||'USER').toUpperCase()]||0}
 function renderAccount(){const account=state.account||{};const role=String(account.role||'USER').toUpperCase();const email=account.email||'Not signed in';$('accountEmail').textContent=email;$('accountRole').textContent=role;$('accountRole').className=`role-badge role-${role.toLowerCase()}`;$('authButton').textContent=account.email?'Sign out':'Sign in';$('ownerTools').hidden=role!=='OWNER';document.querySelectorAll('[data-min-role]').forEach(node=>{node.hidden=roleRank(role)<roleRank(node.dataset.minRole)});document.querySelectorAll('[data-admin-only]').forEach(node=>{node.hidden=role!=='OWNER'});if(role!=='OWNER'&&!$('adminView').hidden)setPlatformView('home');}
-async function refreshAuth(){try{const result=await request('/v1/auth/google/status');state.account=result.account&&result.connected?result.account:null;renderAccount();if(state.account)restoreLocalChatHistory();else clearChatStateForSignedOut();await refreshControlCenter();return result}catch(error){state.account=null;clearChatStateForSignedOut();renderAccount();showControlCenterSignIn();throw error}}
+async function refreshAuth(){try{const result=await request('/v1/auth/status');state.account=result.account&&result.connected?result.account:null;renderAccount();if(state.account)restoreLocalChatHistory();else clearChatStateForSignedOut();await refreshControlCenter();return result}catch(error){state.account=null;clearChatStateForSignedOut();renderAccount();showControlCenterSignIn();throw error}}
 function providerLabel(provider){return provider==='google'?'Google':provider==='microsoft'?'Microsoft':'GitHub'}
-async function showLoginOptions(){const panel=$('loginOptions');if(!panel.hidden){panel.hidden=true;return}panel.hidden=false;panel.textContent='Loading login providers…';try{const result=await request('/v1/auth/providers');panel.innerHTML='';for(const provider of result.providers||[]){const button=document.createElement('button');button.type='button';button.className='tool-chip';button.textContent=`Continue with ${providerLabel(provider.id)}${provider.available?'':' (not configured)'}`;button.disabled=!provider.available;button.addEventListener('click',()=>handleProviderLogin(provider.id));panel.appendChild(button)}}catch(error){panel.textContent=`Login providers unavailable: ${error.message}`}}
+async function showLoginOptions(){const panel=$('loginOptions');if(!panel.hidden){panel.hidden=true;return}panel.hidden=false;panel.textContent='Loading login providersโ€ฆ';try{const result=await request('/v1/auth/providers');panel.innerHTML='';for(const provider of result.providers||[]){const button=document.createElement('button');button.type='button';button.className='tool-chip';button.textContent=`Continue with ${providerLabel(provider.id)}${provider.available?'':' (not configured)'}`;button.disabled=!provider.available;button.addEventListener('click',()=>handleProviderLogin(provider.id));panel.appendChild(button)}}catch(error){panel.textContent=`Login providers unavailable: ${error.message}`}}
 async function handleProviderLogin(provider){if(state.sending)return;try{const result=await request('/v1/auth/providers/login',{method:'POST',body:JSON.stringify({provider})});if(!result.authorization_url)throw new Error('Authorization URL was not returned');window.location.assign(result.authorization_url)}catch(error){addMessage('system',`${providerLabel(provider)} sign-in unavailable: ${error.message}`)}}
-async function handleAuth(){if(state.sending)return;if(state.account&&state.account.email){try{await request('/v1/auth/google/signout',{method:'POST'});state.account=null;clearChatStateForSignedOut();renderAccount();setPlatformView('home');showControlCenterSignIn();addMessage('system','Signed out successfully.')}catch(error){addMessage('system',`Sign out failed: ${error.message}`)}return}await showLoginOptions()}
-async function startResearch(prompt){if(state.sending||!prompt)return;if(!state.sessionId)state.sessionId=crypto.randomUUID();if(state.messages.length===0)$('researchTitle').textContent=prompt.length>72?`${prompt.slice(0,72)}…`:prompt;addMessage('user',prompt);setRunning(true);setStage('define');const pending=addMessage('assistant','DEFINE — locking the research question, scope, and goal…');try{const health=await request('/health');$('health').textContent=health.version||'ONLINE';await new Promise(r=>setTimeout(r,180));setStage('plan');pending.textContent='PLAN — coordinating the investigation through Unified Master…';await new Promise(r=>setTimeout(r,180));setStage('gather');pending.textContent=state.deepMode?'GATHER — running the deep research path through the existing API contract…':'GATHER — requesting research output through the existing API contract…';const result=await request('/v1/ai/generate',{method:'POST',body:JSON.stringify({prompt,session_id:state.sessionId,mode:state.deepMode?'deep':'standard'})});setStage('verify');pending.textContent='VERIFY — validating the returned response and checking the research contract…';await new Promise(r=>setTimeout(r,180));setStage('synthesize');pending.textContent='SYNTHESIZE — preparing the answer and unresolved questions…';await new Promise(r=>setTimeout(r,180));const answer=(result.text||result.answer||'Research completed without a text response.').toString().trim();pending.remove();state.messages.pop();persistChatHistory();addMessage('assistant',answer||'Research completed without a text response.',{route:result.route,provider:result.provider,model:result.model});setStage('remember');$('researchState').textContent='COMPLETE'}catch(error){pending.remove();state.messages.pop();addMessage('assistant',`Research could not start: ${error.message}`);$('researchState').textContent='ERROR'}finally{setRunning(false)}}
+async function handleAuth(){if(state.sending)return;if(state.account&&state.account.email){try{await request('/v1/auth/signout',{method:'POST'});state.account=null;clearChatStateForSignedOut();renderAccount();setPlatformView('home');showControlCenterSignIn();addMessage('system','Signed out successfully.')}catch(error){addMessage('system',`Sign out failed: ${error.message}`)}return}await showLoginOptions()}
+async function startResearch(prompt){if(state.sending||!prompt)return;if(!state.sessionId)state.sessionId=crypto.randomUUID();if(state.messages.length===0)$('researchTitle').textContent=prompt.length>72?`${prompt.slice(0,72)}โ€ฆ`:prompt;addMessage('user',prompt);setRunning(true);setStage('define');const pending=addMessage('assistant','DEFINE โ€” locking the research question, scope, and goalโ€ฆ');try{const health=await request('/health');$('health').textContent=health.version||'ONLINE';await new Promise(r=>setTimeout(r,180));setStage('plan');pending.textContent='PLAN โ€” coordinating the investigation through Unified Masterโ€ฆ';await new Promise(r=>setTimeout(r,180));setStage('gather');pending.textContent=state.deepMode?'GATHER โ€” running the deep research path through the existing API contractโ€ฆ':'GATHER โ€” requesting research output through the existing API contractโ€ฆ';const result=await request('/v1/ai/generate',{method:'POST',body:JSON.stringify({prompt,session_id:state.sessionId,mode:state.deepMode?'deep':'standard'})});setStage('verify');pending.textContent='VERIFY โ€” validating the returned response and checking the research contractโ€ฆ';await new Promise(r=>setTimeout(r,180));setStage('synthesize');pending.textContent='SYNTHESIZE โ€” preparing the answer and unresolved questionsโ€ฆ';await new Promise(r=>setTimeout(r,180));const answer=(result.text||result.answer||'Research completed without a text response.').toString().trim();pending.remove();state.messages.pop();persistChatHistory();addMessage('assistant',answer||'Research completed without a text response.',{route:result.route,provider:result.provider,model:result.model});setStage('remember');$('researchState').textContent='COMPLETE'}catch(error){pending.remove();state.messages.pop();addMessage('assistant',`Research could not start: ${error.message}`);$('researchState').textContent='ERROR'}finally{setRunning(false)}}
 $('researchForm').addEventListener('submit',event=>{event.preventDefault();startResearch($('prompt').value.trim())});
 $('newResearch').addEventListener('click',()=>{setPlatformView('chat');startNewChatSession();window.scrollTo({top:0,behavior:'smooth'})});
 $('newChatSession').addEventListener('click',startNewChatSession);
@@ -176,9 +176,9 @@ refreshAuth().catch(()=>{});
 
 
 function showControlCenterSignIn(message){
-  $('homeStatus').textContent=message||'ลงชื่อเข้าใช้เพื่อดูงาน อุปกรณ์ และหลักฐานของคุณ';
-  $('homeAgentCount').textContent='—';$('homeAgentDetail').textContent='Sign in required';
-  $('homeJobCount').textContent='—';$('homeJobDetail').textContent='Sign in required';
+  $('homeStatus').textContent=message||'เธฅเธเธเธทเนเธญเน€เธเนเธฒเนเธเนเน€เธเธทเนเธญเธ”เธนเธเธฒเธ เธญเธธเธเธเธฃเธ“เน เนเธฅเธฐเธซเธฅเธฑเธเธเธฒเธเธเธญเธเธเธธเธ“';
+  $('homeAgentCount').textContent='โ€”';$('homeAgentDetail').textContent='Sign in required';
+  $('homeJobCount').textContent='โ€”';$('homeJobDetail').textContent='Sign in required';
   $('homeJobs').textContent='Sign in to view your jobs.';
   $('homeAgents').textContent='Sign in to view registered devices.';
   $('homeEvidence').textContent='Sign in to view evidence.';
@@ -200,7 +200,7 @@ function formatHomeTime(value){
 async function refreshControlCenter(){
   if(!$('homeView')||$('homeView').hidden)return;
   if(!state.account||!state.account.email){showControlCenterSignIn();return}
-  $('homeStatus').textContent='กำลังโหลดข้อมูลจริงจาก Research OS API…';
+  $('homeStatus').textContent='เธเธณเธฅเธฑเธเนเธซเธฅเธ”เธเนเธญเธกเธนเธฅเธเธฃเธดเธเธเธฒเธ Research OS APIโ€ฆ';
   $('refreshControlCenter').disabled=true;
   try{
     const health=await request('/health');
@@ -223,37 +223,37 @@ async function refreshControlCenter(){
     });
     const stale=agents.filter(agent=>agent.lifecycle_state==='ACTIVE'&&!connected.includes(agent));
     $('homeAgentCount').textContent=String(connected.length);
-    $('homeAgentDetail').textContent=agents.length+' registered · '+stale.length+' without recent heartbeat · '+agents.filter(a=>a.lifecycle_state==='REVOKED').length+' revoked';
+    $('homeAgentDetail').textContent=agents.length+' registered ยท '+stale.length+' without recent heartbeat ยท '+agents.filter(a=>a.lifecycle_state==='REVOKED').length+' revoked';
     $('homeJobCount').textContent=String(jobs.length);
-    $('homeJobDetail').textContent=running+' active · '+waiting+' queued/waiting · '+(counts.COMPLETED||0)+' completed';
-    $('homeJobSummary').textContent=running+' active · '+waiting+' waiting';
-    $('homeAgentSummary').textContent=connected.length+' connected · '+stale.length+' stale';
+    $('homeJobDetail').textContent=running+' active ยท '+waiting+' queued/waiting ยท '+(counts.COMPLETED||0)+' completed';
+    $('homeJobSummary').textContent=running+' active ยท '+waiting+' waiting';
+    $('homeAgentSummary').textContent=connected.length+' connected ยท '+stale.length+' stale';
     $('homeJobs').textContent='';
-    if(!jobs.length)$('homeJobs').textContent='ยังไม่มีงานในบัญชีนี้';
-    jobs.slice(0,8).forEach(job=>homeItem($('homeJobs'),job.task_type||job.job_id,job.job_id+' · '+formatHomeTime(job.updated_at||job.created_at),job.status));
+    if(!jobs.length)$('homeJobs').textContent='เธขเธฑเธเนเธกเนเธกเธตเธเธฒเธเนเธเธเธฑเธเธเธตเธเธตเน';
+    jobs.slice(0,8).forEach(job=>homeItem($('homeJobs'),job.task_type||job.job_id,job.job_id+' ยท '+formatHomeTime(job.updated_at||job.created_at),job.status));
     $('homeAgents').textContent='';
-    if(!agents.length)$('homeAgents').textContent='ยังไม่มี Local Agent ที่ลงทะเบียน';
+    if(!agents.length)$('homeAgents').textContent='เธขเธฑเธเนเธกเนเธกเธต Local Agent เธ—เธตเนเธฅเธเธ—เธฐเน€เธเธตเธขเธ';
     agents.slice(0,8).forEach(agent=>{
       const stamp=Date.parse(agent.last_heartbeat_at||agent.registered_at||'');
       const label=agent.lifecycle_state==='REVOKED'?'REVOKED':agent.lifecycle_state==='ACTIVE'&&Number.isFinite(stamp)&&Date.now()-stamp<120000?'CONNECTED':'NO RECENT HEARTBEAT';
-      homeItem($('homeAgents'),agent.device_id||agent.agent_id,(agent.os_name||'Unknown OS')+' · '+formatHomeTime(agent.last_heartbeat_at),label);
+      homeItem($('homeAgents'),agent.device_id||agent.agent_id,(agent.os_name||'Unknown OS')+' ยท '+formatHomeTime(agent.last_heartbeat_at),label);
     });
     $('homeEvidence').textContent='';
     const evidenceResults=await Promise.allSettled(jobs.slice(0,5).map(job=>request('/api/v1/jobs/'+encodeURIComponent(job.job_id)+'/evidence')));
     const evidence=evidenceResults.flatMap(result=>result.status==='fulfilled'?(result.value.evidence||[]):[]).sort((a,b)=>Date.parse(b.occurred_at)-Date.parse(a.occurred_at)).slice(0,8);
-    if(!evidence.length)$('homeEvidence').textContent='ยังไม่มี evidence ที่บันทึกไว้';
-    evidence.forEach(item=>homeItem($('homeEvidence'),item.event_type,item.job_id+' · '+formatHomeTime(item.occurred_at),item.result));
-    $('homeStatus').textContent='ข้อมูลโหลดจาก API จริงแล้ว · ตัวเลขแสดงเฉพาะงานและอุปกรณ์ที่ API ส่งกลับ';
+    if(!evidence.length)$('homeEvidence').textContent='เธขเธฑเธเนเธกเนเธกเธต evidence เธ—เธตเนเธเธฑเธเธ—เธถเธเนเธงเน';
+    evidence.forEach(item=>homeItem($('homeEvidence'),item.event_type,item.job_id+' ยท '+formatHomeTime(item.occurred_at),item.result));
+    $('homeStatus').textContent='เธเนเธญเธกเธนเธฅเนเธซเธฅเธ”เธเธฒเธ API เธเธฃเธดเธเนเธฅเนเธง ยท เธ•เธฑเธงเน€เธฅเธเนเธชเธ”เธเน€เธเธเธฒเธฐเธเธฒเธเนเธฅเธฐเธญเธธเธเธเธฃเธ“เนเธ—เธตเน API เธชเนเธเธเธฅเธฑเธ';
     $('homeStorageSetupLink').hidden=true;
     $('homeLastUpdated').textContent='Updated '+new Date().toLocaleTimeString();
     $('homeCloudStatus').textContent='Not deployed';
-    $('homeCloudDetail').textContent='Cloud worker ยังไม่เปิดใช้งาน · งาน CLOUD/AUTO จะคงอยู่ในคิว';
+    $('homeCloudDetail').textContent='Cloud worker ยังไม่เปิดใช้งาน — งาน CLOUD/AUTO จะคงอยู่ในคิว';
   }catch(error){
     const message=String(error.message||error);
     if(message.includes('authentication_required')||message.includes('401')){
-      showControlCenterSignIn('Session ไม่พร้อมใช้งาน กรุณา Sign in ใหม่เพื่อโหลดข้อมูล');
+      showControlCenterSignIn('Session เนเธกเนเธเธฃเนเธญเธกเนเธเนเธเธฒเธ เธเธฃเธธเธ“เธฒ Sign in เนเธซเธกเนเน€เธเธทเนเธญเนเธซเธฅเธ”เธเนเธญเธกเธนเธฅ');
     }else if(message.includes('cloud_local_storage_not_configured')||message.includes('503')){
-      $('homeStatus').textContent='API ยังออนไลน์ แต่ Cloud + Local storage ยังไม่พร้อม: ต้องตั้งค่า PostgreSQL ก่อน จึงจะโหลดงานและอุปกรณ์ได้';
+      $('homeStatus').textContent='API ยังออนไลน์ แต่ Cloud + Local storage ยังไม่พร้อม — โปรดตั้งค่า PostgreSQL ก่อนจึงจะแสดงงานและอุปกรณ์';
       $('homeStorageSetupLink').hidden=false;
       $('homeJobs').textContent='Storage not configured — no demo data is shown.';
       $('homeAgents').textContent='Storage not configured — no demo data is shown.';
@@ -262,7 +262,7 @@ async function refreshControlCenter(){
       $('homeJobDetail').textContent='Waiting for PostgreSQL configuration';
       $('homeAgentDetail').textContent='Waiting for PostgreSQL configuration';
     }else{
-      $('homeStatus').textContent='โหลดข้อมูลไม่สำเร็จ: '+message;
+      $('homeStatus').textContent='เนเธซเธฅเธ”เธเนเธญเธกเธนเธฅเนเธกเนเธชเธณเน€เธฃเนเธ: '+message;
     }
   }finally{$('refreshControlCenter').disabled=false}
 }
@@ -307,19 +307,19 @@ async function createAdminResource(event){
   const payload={};
   $('adminCreateFields').querySelectorAll('input[name]').forEach(input=>payload[input.name]=input.value.trim());
   if(Object.values(payload).some(value=>!value)){
-    $('adminStatus').textContent='กรอกข้อมูลให้ครบทุกช่องก่อนสร้าง Resource';
+    $('adminStatus').textContent='เธเธฃเธญเธเธเนเธญเธกเธนเธฅเนเธซเนเธเธฃเธเธ—เธธเธเธเนเธญเธเธเนเธญเธเธชเธฃเนเธฒเธ Resource';
     return;
   }
   $('adminCreateSubmit').disabled=true;
-  $('adminStatus').textContent='กำลังสร้าง '+type+' ผ่าน Management API…';
+  $('adminStatus').textContent='เธเธณเธฅเธฑเธเธชเธฃเนเธฒเธ '+type+' เธเนเธฒเธ Management APIโ€ฆ';
   try{
     await request('/platform/v1/'+type,{method:'POST',body:JSON.stringify(payload)});
     $('adminCreateForm').reset();
     renderAdminCreateFields();
-    $('adminStatus').textContent='สร้าง '+type+' สำเร็จและบันทึก Management Audit แล้ว';
+    $('adminStatus').textContent='เธชเธฃเนเธฒเธ '+type+' เธชเธณเน€เธฃเนเธเนเธฅเธฐเธเธฑเธเธ—เธถเธ Management Audit เนเธฅเนเธง';
     await refreshAdminConsole();
   }catch(error){
-    $('adminStatus').textContent='สร้าง Resource ไม่สำเร็จ: '+String(error.message||error);
+    $('adminStatus').textContent='เธชเธฃเนเธฒเธ Resource เนเธกเนเธชเธณเน€เธฃเนเธ: '+String(error.message||error);
   }finally{$('adminCreateSubmit').disabled=false}
 }
 async function runAdminApiLifecycle(apiId,action){
@@ -331,7 +331,7 @@ async function runAdminApiLifecycle(apiId,action){
   if(button)button.disabled=true;
   try{
     await request('/platform/v1/apis/'+encodeURIComponent(apiId)+'/'+action,{method:'POST',body:JSON.stringify({})});
-    $('adminStatus').textContent='API '+apiId+' lifecycle changed: '+action+' · Management Audit recorded';
+    $('adminStatus').textContent='API '+apiId+' lifecycle changed: '+action+' ยท Management Audit recorded';
     await refreshAdminConsole();
   }catch(error){
     $('adminStatus').textContent='API lifecycle action failed: '+String(error.message||error);
@@ -344,7 +344,7 @@ async function refreshAdminConsole(){
     $('adminStatus').textContent='OWNER role required.';
     setPlatformView('home');return;
   }
-  $('adminStatus').textContent='กำลังโหลด Management API inventory และ audit log…';
+  $('adminStatus').textContent='เธเธณเธฅเธฑเธเนเธซเธฅเธ” Management API inventory เนเธฅเธฐ audit logโ€ฆ';
   $('refreshAdminConsole').disabled=true;
   try{
     const values=await Promise.all([
@@ -369,7 +369,7 @@ async function refreshAdminConsole(){
         const name=item.name||item.title||item[group.key]||item.id||'Unnamed resource';
         const identifier=item[group.key]||item.id||'';
         const stateLabel=item.lifecycle||item.status||'REGISTERED';
-        const rendered=adminItem($(group.id),name,identifier+' · '+stateLabel);
+        const rendered=adminItem($(group.id),name,identifier+' ยท '+stateLabel);
         if(group.id==='adminApis'&&identifier){
           const action=String(item.lifecycle||'active').toLowerCase()==='active'?'disable':'publish';
           const button=document.createElement('button');
@@ -387,13 +387,13 @@ async function refreshAdminConsole(){
     $('adminAuditCount').textContent=audit.length+' records';
     if(!audit.length)$('adminAudit').textContent='No management audit events recorded.';
     audit.slice(-20).reverse().forEach(item=>{
-      adminItem($('adminAudit'),(item.action||'event')+' · '+(item.resource||'resource'),(item.actor||'unknown actor')+' · '+(item.outcome||'unknown outcome')+' · '+(item.created_at||item.timestamp||''));
+      adminItem($('adminAudit'),(item.action||'event')+' ยท '+(item.resource||'resource'),(item.actor||'unknown actor')+' ยท '+(item.outcome||'unknown outcome')+' ยท '+(item.created_at||item.timestamp||''));
     });
-    $('adminStatus').textContent='Management API: '+(values[0].status||'ready')+' · inventory is read-only in this release';
+    $('adminStatus').textContent='Management API: '+(values[0].status||'ready')+' ยท inventory is read-only in this release';
     $('adminLastUpdated').textContent='Updated '+new Date().toLocaleTimeString();
   }catch(error){
     const message=String(error.message||error);
-    $('adminStatus').textContent=message.includes('owner_required')?'สิทธิ์ OWNER เท่านั้นที่เข้าถึง Admin Console ได้':'โหลด Admin Console ไม่สำเร็จ: '+message;
+    $('adminStatus').textContent=message.includes('owner_required')?'เธชเธดเธ—เธเธดเน OWNER เน€เธ—เนเธฒเธเธฑเนเธเธ—เธตเนเน€เธเนเธฒเธ–เธถเธ Admin Console เนเธ”เน':'เนเธซเธฅเธ” Admin Console เนเธกเนเธชเธณเน€เธฃเนเธ: '+message;
   }finally{$('refreshAdminConsole').disabled=false}
 }
 
@@ -423,7 +423,7 @@ async function refreshPluginCenter(){
     $('pluginStatus').textContent='OWNER role required. Integration credentials and service scopes are shared backend resources.';
     return;
   }
-  $('pluginStatus').textContent='กำลังอ่าน Integration Catalog และสถานะจาก API จริง…';
+  $('pluginStatus').textContent='เธเธณเธฅเธฑเธเธญเนเธฒเธ Integration Catalog เนเธฅเธฐเธชเธ–เธฒเธเธฐเธเธฒเธ API เธเธฃเธดเธโ€ฆ';
   $('pluginRefresh').disabled=true;
   try{
     const results=await Promise.allSettled([
@@ -444,7 +444,7 @@ async function refreshPluginCenter(){
     }else{
       const connected=oauth.connected===true;
       $('pluginGoogleState').textContent=connected?'CONNECTED':dashboard.oauth_configured?'READY FOR OAUTH':'NOT CONFIGURED';
-      $('pluginGoogleDetail').textContent='Account: '+String(oauth.account?.email||'Not connected')+' · token storage: backend only · OAuth configured: '+String(Boolean(dashboard.oauth_configured));
+      $('pluginGoogleDetail').textContent='Account: '+String(oauth.account?.email||'Not connected')+' ยท token storage: backend only ยท OAuth configured: '+String(Boolean(dashboard.oauth_configured));
       $('pluginGoogleConnect').disabled=connected||!dashboard.oauth_configured;
       $('pluginGoogleDisconnect').disabled=!connected;
       $('pluginGoogleServices').textContent='';
@@ -456,7 +456,7 @@ async function refreshPluginCenter(){
         input.checked=service.enabled===true;
         input.dataset.service=service.service;
         const copy=document.createElement('span');
-        copy.textContent=service.service+' · '+String(service.state||'UNKNOWN')+' · '+(Array.isArray(service.scopes)?service.scopes.join(', '):'scopes unavailable');
+        copy.textContent=service.service+' ยท '+String(service.state||'UNKNOWN')+' ยท '+(Array.isArray(service.scopes)?service.scopes.join(', '):'scopes unavailable');
         label.append(input,copy);
         $('pluginGoogleServices').appendChild(label);
       });
@@ -468,7 +468,7 @@ async function refreshPluginCenter(){
       providers.forEach(provider=>pluginRecord(
         $('pluginAIProviders'),
         provider.label||provider.provider,
-        'credential configured: '+String(Boolean(provider.credential_configured))+' · endpoint configured: '+String(Boolean(provider.endpoint_configured))+' · model configured: '+String(Boolean(provider.model_configured)),
+        'credential configured: '+String(Boolean(provider.credential_configured))+' ยท endpoint configured: '+String(Boolean(provider.endpoint_configured))+' ยท model configured: '+String(Boolean(provider.model_configured)),
         provider.state||'UNKNOWN'
       ));
       if(!providers.length)pluginRecord($('pluginAIProviders'),'No AI providers returned','Configure supported providers on the backend','UNKNOWN');
@@ -479,31 +479,31 @@ async function refreshPluginCenter(){
       providers.forEach(provider=>pluginRecord(
         $('pluginIdentityProviders'),
         provider.name||provider.id,
-        'enabled: '+String(Boolean(provider.enabled))+' · configured: '+String(Boolean(provider.configured))+' · scopes: '+(Array.isArray(provider.scopes)?provider.scopes.join(', '):'not reported'),
+        'enabled: '+String(Boolean(provider.enabled))+' ยท configured: '+String(Boolean(provider.configured))+' ยท scopes: '+(Array.isArray(provider.scopes)?provider.scopes.join(', '):'not reported'),
         provider.available?'AVAILABLE':provider.enabled?'NOT CONFIGURED':'DISABLED'
       ));
       if(!providers.length)pluginRecord($('pluginIdentityProviders'),'No identity providers returned','No provider catalog entries','UNKNOWN');
     }else pluginRecord($('pluginIdentityProviders'),'Identity catalog unavailable',String(results[3].reason),'UNAVAILABLE');
     if(results[4].status==='fulfilled'){
       const value=results[4].value;
-      pluginRecord($('pluginAIProviders'),'Active AI route provider',String(value.active||'UNKNOWN')+' · available adapters: '+(Array.isArray(value.providers)?value.providers.join(', '):'not reported'),'OBSERVED');
+      pluginRecord($('pluginAIProviders'),'Active AI route provider',String(value.active||'UNKNOWN')+' ยท available adapters: '+(Array.isArray(value.providers)?value.providers.join(', '):'not reported'),'OBSERVED');
     }
-    $('pluginStatus').textContent='แสดงสถานะจริงจาก Backend · Google Workspace lifecycle ใช้ OAuth และการตั้งค่า service ที่มีอยู่ · AI credentials ไม่ถูกส่งมายัง Browser';
+    $('pluginStatus').textContent='เนเธชเธ”เธเธชเธ–เธฒเธเธฐเธเธฃเธดเธเธเธฒเธ Backend ยท Google Workspace lifecycle เนเธเน OAuth เนเธฅเธฐเธเธฒเธฃเธ•เธฑเนเธเธเนเธฒ service เธ—เธตเนเธกเธตเธญเธขเธนเน ยท AI credentials เนเธกเนเธ–เธนเธเธชเนเธเธกเธฒเธขเธฑเธ Browser';
     $('pluginUpdated').textContent='Updated '+new Date().toLocaleTimeString();
   }catch(error){
-    $('pluginStatus').textContent='โหลด Plugin Center ไม่สำเร็จ: '+String(error.message||error);
+    $('pluginStatus').textContent='เนเธซเธฅเธ” Plugin Center เนเธกเนเธชเธณเน€เธฃเนเธ: '+String(error.message||error);
   }finally{
     $('pluginRefresh').disabled=false;
   }
 }
 async function connectGoogleWorkspace(){
   if(String(state.account?.role||'').toUpperCase()!=='OWNER')return;
-  $('pluginStatus').textContent='กำลังเริ่ม Google OAuth จาก Backend…';
+  $('pluginStatus').textContent='เธเธณเธฅเธฑเธเน€เธฃเธดเนเธก Google OAuth เธเธฒเธ Backendโ€ฆ';
   try{
     const result=await request('/v1/google-workspace/oauth/start',{method:'POST',body:JSON.stringify({})});
     if(!result.authorization_url)throw new Error('Backend did not return an OAuth authorization URL');
     window.location.assign(result.authorization_url);
-  }catch(error){$('pluginStatus').textContent='เริ่ม OAuth ไม่สำเร็จ: '+String(error.message||error)}
+  }catch(error){$('pluginStatus').textContent='เน€เธฃเธดเนเธก OAuth เนเธกเนเธชเธณเน€เธฃเนเธ: '+String(error.message||error)}
 }
 async function disconnectGoogleWorkspace(){
   if(String(state.account?.role||'').toUpperCase()!=='OWNER')return;
@@ -512,7 +512,7 @@ async function disconnectGoogleWorkspace(){
   try{
     await request('/v1/google-workspace/oauth/disconnect',{method:'POST',body:JSON.stringify({})});
     await refreshPluginCenter();
-  }catch(error){$('pluginStatus').textContent='Disconnect ไม่สำเร็จ: '+String(error.message||error);$('pluginGoogleDisconnect').disabled=false}
+  }catch(error){$('pluginStatus').textContent='Disconnect เนเธกเนเธชเธณเน€เธฃเนเธ: '+String(error.message||error);$('pluginGoogleDisconnect').disabled=false}
 }
 async function saveGoogleWorkspaceServices(){
   if(String(state.account?.role||'').toUpperCase()!=='OWNER')return;
@@ -521,7 +521,7 @@ async function saveGoogleWorkspaceServices(){
   try{
     await request('/v1/google-workspace/services',{method:'POST',body:JSON.stringify({enabled_services:enabled})});
     await refreshPluginCenter();
-  }catch(error){$('pluginStatus').textContent='บันทึก Service settings ไม่สำเร็จ: '+String(error.message||error)}
+  }catch(error){$('pluginStatus').textContent='เธเธฑเธเธ—เธถเธ Service settings เนเธกเนเธชเธณเน€เธฃเนเธ: '+String(error.message||error)}
   finally{$('pluginGoogleSave').disabled=false}
 }
 
@@ -558,7 +558,7 @@ function workspaceEmpty(message){
 async function refreshWorkspaceView(moduleName, cursor=null){
   if(!$('workspaceView')||$('workspaceView').hidden)return;
   $('workspaceTitle').textContent=moduleName||'Workspace';
-  $('workspaceStatus').textContent='กำลังอ่านข้อมูลจาก Research OS API…';
+  $('workspaceStatus').textContent='เธเธณเธฅเธฑเธเธญเนเธฒเธเธเนเธญเธกเธนเธฅเธเธฒเธ Research OS APIโ€ฆ';
   $('workspaceContent').textContent='';
   if($('workspaceDetail')){$('workspaceDetail').hidden=true;$('workspaceDetail').textContent='';}
   if($('workspaceKnowledgeSearch'))$('workspaceKnowledgeSearch').hidden=moduleName!=='Projects & Files';
@@ -569,7 +569,7 @@ async function refreshWorkspaceView(moduleName, cursor=null){
     $('workspaceKnowledgeSelect').textContent='';
     $('workspaceKnowledgeSelect').disabled=true;
     $('workspaceKnowledgeSubmit').disabled=true;
-    $('workspaceKnowledgeStatus').textContent='กำลังโหลด Workspace Index…';
+    $('workspaceKnowledgeStatus').textContent='เธเธณเธฅเธฑเธเนเธซเธฅเธ” Workspace Indexโ€ฆ';
   }
   $('workspaceRefresh').disabled=true;
   if(moduleName==='History & Activity'&&$('historyNextPage'))$('historyNextPage').disabled=true;
@@ -577,23 +577,23 @@ async function refreshWorkspaceView(moduleName, cursor=null){
     if(!state.account||!state.account.email){
       if(moduleName==='History & Activity'){historyNextCursor=null;if($('historyNextPage'))$('historyNextPage').disabled=true;}
       if(moduleName==='Projects & Files'){knowledgeNextCursor=null;if($('workspaceKnowledgeNext'))$('workspaceKnowledgeNext').disabled=true;}
-      $('workspaceStatus').textContent='ต้องลงชื่อเข้าใช้ก่อนจึงจะอ่านข้อมูลบัญชีได้';
-      workspaceEmpty('Sign in required. ไม่มีการแสดงข้อมูลตัวอย่าง');
+      $('workspaceStatus').textContent='เธ•เนเธญเธเธฅเธเธเธทเนเธญเน€เธเนเธฒเนเธเนเธเนเธญเธเธเธถเธเธเธฐเธญเนเธฒเธเธเนเธญเธกเธนเธฅเธเธฑเธเธเธตเนเธ”เน';
+      workspaceEmpty('Sign in required. เนเธกเนเธกเธตเธเธฒเธฃเนเธชเธ”เธเธเนเธญเธกเธนเธฅเธ•เธฑเธงเธญเธขเนเธฒเธ');
       return;
     }
     if(moduleName==='Projects & Files'){
-      $('workspaceDescription').textContent='ProjectRegistry และ Workspace Index ที่มีอยู่จริง · โหมดอ่านข้อมูล';
+      $('workspaceDescription').textContent='ProjectRegistry เนเธฅเธฐ Workspace Index เธ—เธตเนเธกเธตเธญเธขเธนเนเธเธฃเธดเธ ยท เนเธซเธกเธ”เธญเนเธฒเธเธเนเธญเธกเธนเธฅ';
       const results=await Promise.allSettled([request('/v1/projects'),request('/v2/workspaces')]);
       const projectResult=results[0];
       const workspaceResult=results[1];
       if(projectResult.status==='fulfilled'){
         const snapshot=projectResult.value;
         const projects=Array.isArray(snapshot.projects)?snapshot.projects:[];
-        workspaceRecord('ProjectRegistry',String(snapshot.configured_count??projects.length)+' configured · '+String(snapshot.supported_project_contexts??'—')+' supported contexts · release authority '+String(snapshot.release_authority??'UNKNOWN'),'LIVE');
-        if(!projects.length)workspaceEmpty('ProjectRegistry ยังไม่มี project ที่ตั้งค่าไว้');
+        workspaceRecord('ProjectRegistry',String(snapshot.configured_count??projects.length)+' configured ยท '+String(snapshot.supported_project_contexts??'โ€”')+' supported contexts ยท release authority '+String(snapshot.release_authority??'UNKNOWN'),'LIVE');
+        if(!projects.length)workspaceEmpty('ProjectRegistry เธขเธฑเธเนเธกเนเธกเธต project เธ—เธตเนเธ•เธฑเนเธเธเนเธฒเนเธงเน');
         projects.forEach(project=>workspaceRecord(
           project.display_name||project.project_id,
-          String(project.project_id||'unknown')+' · v'+String(project.version??'unknown')+' · '+(Array.isArray(project.capabilities)?project.capabilities.join(', '):'capabilities not reported'),
+          String(project.project_id||'unknown')+' ยท v'+String(project.version??'unknown')+' ยท '+(Array.isArray(project.capabilities)?project.capabilities.join(', '):'capabilities not reported'),
           project.status||'REGISTERED'
         ));
       }else{
@@ -614,20 +614,20 @@ async function refreshWorkspaceView(moduleName, cursor=null){
           });
           selector.disabled=!workspaces.length;
           $('workspaceKnowledgeSubmit').disabled=!workspaces.length;
-          $('workspaceKnowledgeStatus').textContent=workspaces.length?'เลือก Workspace แล้วค้นหาความรู้ที่มีการจัดทำดัชนี':'Workspace Index ยังไม่มี workspace สำหรับค้นหา';
+          $('workspaceKnowledgeStatus').textContent=workspaces.length?'เน€เธฅเธทเธญเธ Workspace เนเธฅเนเธงเธเนเธเธซเธฒเธเธงเธฒเธกเธฃเธนเนเธ—เธตเนเธกเธตเธเธฒเธฃเธเธฑเธ”เธ—เธณเธ”เธฑเธเธเธต':'Workspace Index เธขเธฑเธเนเธกเนเธกเธต workspace เธชเธณเธซเธฃเธฑเธเธเนเธเธซเธฒ';
         }
         workspaceRecord('Workspace Index',String(workspaces.length)+' workspace(s) returned by /v2/workspaces','LIVE');
         workspaces.forEach(workspace=>workspaceRecord(
           workspace.name||workspace.workspace_id||workspace.id,
-          String(workspace.workspace_id||workspace.id||'unknown')+' · '+String(workspace.description||workspace.kind||'Workspace record'),
+          String(workspace.workspace_id||workspace.id||'unknown')+' ยท '+String(workspace.description||workspace.kind||'Workspace record'),
           workspace.status||'REGISTERED'
         ));
       }else{
         workspaceRecord('Workspace Index unavailable',String(workspaceResult.reason),'UNAVAILABLE');
       }
-      $('workspaceStatus').textContent='แสดงเฉพาะข้อมูลจริงจาก ProjectRegistry และ Workspace Index · หน้านี้ยังไม่สร้าง/แก้ไข/ลบ project หรือไฟล์';
+      $('workspaceStatus').textContent='เนเธชเธ”เธเน€เธเธเธฒเธฐเธเนเธญเธกเธนเธฅเธเธฃเธดเธเธเธฒเธ ProjectRegistry เนเธฅเธฐ Workspace Index ยท เธซเธเนเธฒเธเธตเนเธขเธฑเธเนเธกเนเธชเธฃเนเธฒเธ/เนเธเนเนเธ/เธฅเธ project เธซเธฃเธทเธญเนเธเธฅเน';
     }else if(moduleName==='History & Activity'){
-      $('workspaceDescription').textContent='งานและ Workflow ที่อ่านได้จาก API จริง พร้อมสถานะและเวลา · read-only';
+      $('workspaceDescription').textContent='เธเธฒเธเนเธฅเธฐ Workflow เธ—เธตเนเธญเนเธฒเธเนเธ”เนเธเธฒเธ API เธเธฃเธดเธ เธเธฃเนเธญเธกเธชเธ–เธฒเธเธฐเนเธฅเธฐเน€เธงเธฅเธฒ ยท read-only';
       const results=await Promise.allSettled([
         request('/api/v1/jobs?limit=50'),
         request((()=>{const params=new URLSearchParams({page_size:'20'});const q=$('historyWorkflowQuery')?.value.trim()||'';const status=$('historyWorkflowStatus')?.value||'';if(q)params.set('q',q);if(status)params.set('status',status);if(cursor)params.set('cursor',cursor);return '/v2/orchestrations?'+params.toString();})())
@@ -637,10 +637,10 @@ async function refreshWorkspaceView(moduleName, cursor=null){
         const jobs=Array.isArray(results[0].value.jobs)?results[0].value.jobs:[];
         workspaceRecord('Execution Jobs',jobs.length+' job(s) returned by /api/v1/jobs','LIVE');
         total+=jobs.length;
-        if(!jobs.length)workspaceEmpty('ยังไม่มี execution jobs');
+        if(!jobs.length)workspaceEmpty('เธขเธฑเธเนเธกเนเธกเธต execution jobs');
         jobs.forEach(job=>workspaceRecord(
           job.task_type||job.job_id,
-          String(job.job_id||'unknown')+' · '+formatHomeTime(job.updated_at||job.created_at),
+          String(job.job_id||'unknown')+' ยท '+formatHomeTime(job.updated_at||job.created_at),
           job.status||'UNKNOWN',
           {label:'View evidence',onClick:()=>showWorkspaceDetail('job',String(job.job_id||''))}
         ));
@@ -651,17 +651,17 @@ async function refreshWorkspaceView(moduleName, cursor=null){
         if($('historyNextPage'))$('historyNextPage').disabled=!historyNextCursor;
         workspaceRecord('Workflow Runs',runs.length+' run(s) returned by orchestration API','LIVE');
         total+=runs.length;
-        if(!runs.length)workspaceEmpty('ยังไม่มี workflow runs');
+        if(!runs.length)workspaceEmpty('เธขเธฑเธเนเธกเนเธกเธต workflow runs');
         runs.forEach(run=>workspaceRecord(
           run.objective||run.run_id,
-          String(run.run_id||'unknown')+' · '+formatHomeTime(run.updated_at||run.created_at),
+          String(run.run_id||'unknown')+' ยท '+formatHomeTime(run.updated_at||run.created_at),
           run.status||'UNKNOWN',
           {label:'View timeline',onClick:()=>showWorkspaceDetail('workflow',String(run.run_id||''))}
         ));
       }else{historyNextCursor=null;if($('historyNextPage'))$('historyNextPage').disabled=true;workspaceRecord('Workflow Runs unavailable',String(results[1].reason),'UNAVAILABLE');}
-      $('workspaceStatus').textContent='โหลด '+total+' รายการจาก Jobs และ Workflow API · รายละเอียดหลักฐานจะแสดงเมื่อ API ต้นทางส่งกลับ';
+      $('workspaceStatus').textContent='เนเธซเธฅเธ” '+total+' เธฃเธฒเธขเธเธฒเธฃเธเธฒเธ Jobs เนเธฅเธฐ Workflow API ยท เธฃเธฒเธขเธฅเธฐเน€เธญเธตเธขเธ”เธซเธฅเธฑเธเธเธฒเธเธเธฐเนเธชเธ”เธเน€เธกเธทเนเธญ API เธ•เนเธเธ—เธฒเธเธชเนเธเธเธฅเธฑเธ';
     }else if(moduleName==='Settings & Account'){
-      $('workspaceDescription').textContent='ข้อมูลบัญชี ผู้ให้บริการ และสถานะการเชื่อมต่อ · ไม่มีการเปิดเผย Secret';
+      $('workspaceDescription').textContent='เธเนเธญเธกเธนเธฅเธเธฑเธเธเธต เธเธนเนเนเธซเนเธเธฃเธดเธเธฒเธฃ เนเธฅเธฐเธชเธ–เธฒเธเธฐเธเธฒเธฃเน€เธเธทเนเธญเธกเธ•เนเธญ ยท เนเธกเนเธกเธตเธเธฒเธฃเน€เธเธดเธ”เน€เธเธข Secret';
       const results=await Promise.allSettled([
         request('/v1/auth/status'),
         request('/v1/auth/providers'),
@@ -677,27 +677,27 @@ async function refreshWorkspaceView(moduleName, cursor=null){
         const value=result.value;
         if(index===0){
           const account=value.account||value.user||value;
-          workspaceRecord(labels[index],String(account.email||account.user_id||'Session active')+' · role '+String(account.role||value.role||'UNKNOWN'),value.authenticated===false?'UNKNOWN':'AVAILABLE');
+          workspaceRecord(labels[index],String(account.email||account.user_id||'Session active')+' ยท role '+String(account.role||value.role||'UNKNOWN'),value.authenticated===false?'UNKNOWN':'AVAILABLE');
         }else if(index===1){
           const providers=Array.isArray(value.providers)?value.providers:[];
-          workspaceRecord(labels[index],providers.map(item=>String(item.label||item.id||item.name)+' '+(item.available?'available':'not configured')).join(' · ')||'No providers returned','LIVE');
+          workspaceRecord(labels[index],providers.map(item=>String(item.label||item.id||item.name)+' '+(item.available?'available':'not configured')).join(' ยท ')||'No providers returned','LIVE');
         }else if(index===2){
-          workspaceRecord(labels[index],'Active provider: '+String(value.active||'UNKNOWN')+' · available: '+(Array.isArray(value.providers)?value.providers.join(', '):'not reported'),'LIVE');
+          workspaceRecord(labels[index],'Active provider: '+String(value.active||'UNKNOWN')+' ยท available: '+(Array.isArray(value.providers)?value.providers.join(', '):'not reported'),'LIVE');
         }else{
           const providers=Array.isArray(value.providers)?value.providers:[];
-          workspaceRecord(labels[index],providers.map(item=>String(item.label||item.provider)+' · '+String(item.state||'UNKNOWN')+' · credential configured: '+String(Boolean(item.credential_configured))+' · model configured: '+String(Boolean(item.model_configured))).join(' | ')||'No connection status returned',value.safe===false?'WARNING':'LIVE');
+          workspaceRecord(labels[index],providers.map(item=>String(item.label||item.provider)+' ยท '+String(item.state||'UNKNOWN')+' ยท credential configured: '+String(Boolean(item.credential_configured))+' ยท model configured: '+String(Boolean(item.model_configured))).join(' | ')||'No connection status returned',value.safe===false?'WARNING':'LIVE');
         }
       });
-      $('workspaceStatus').textContent='ข้อมูลการตั้งค่าเป็น read-only; ไม่แสดงค่า Secret และยังไม่เปิดปุ่มเปลี่ยนค่าที่ไม่มี API รองรับ';
+      $('workspaceStatus').textContent='เธเนเธญเธกเธนเธฅเธเธฒเธฃเธ•เธฑเนเธเธเนเธฒเน€เธเนเธ read-only; เนเธกเนเนเธชเธ”เธเธเนเธฒ Secret เนเธฅเธฐเธขเธฑเธเนเธกเนเน€เธเธดเธ”เธเธธเนเธกเน€เธเธฅเธตเนเธขเธเธเนเธฒเธ—เธตเนเนเธกเนเธกเธต API เธฃเธญเธเธฃเธฑเธ';
     }else{
-      $('workspaceStatus').textContent='โมดูลนี้ยังเป็น Architecture Directory';
+      $('workspaceStatus').textContent='เนเธกเธ”เธนเธฅเธเธตเนเธขเธฑเธเน€เธเนเธ Architecture Directory';
       workspaceEmpty('ยังไม่มี API binding สำหรับโมดูลนี้ จึงไม่แสดงสถานะ Connected หรือข้อมูลจำลอง');
     }
     $('workspaceUpdated').textContent='Updated '+new Date().toLocaleTimeString();
   }catch(error){
     if(moduleName==='History & Activity'){historyNextCursor=null;if($('historyNextPage'))$('historyNextPage').disabled=true;}
-    $('workspaceStatus').textContent='โหลดข้อมูลไม่สำเร็จ: '+String(error.message||error);
-    workspaceEmpty('API ไม่พร้อมใช้งาน · ไม่มีการใช้ข้อมูลจำลองแทน');
+    $('workspaceStatus').textContent='เนเธซเธฅเธ”เธเนเธญเธกเธนเธฅเนเธกเนเธชเธณเน€เธฃเนเธ: '+String(error.message||error);
+    workspaceEmpty('API เนเธกเนเธเธฃเนเธญเธกเนเธเนเธเธฒเธ ยท เนเธกเนเธกเธตเธเธฒเธฃเนเธเนเธเนเธญเธกเธนเธฅเธเธณเธฅเธญเธเนเธ—เธ');
   }finally{
     $('workspaceRefresh').disabled=false;
   }
@@ -709,10 +709,10 @@ async function searchWorkspaceKnowledge(event, cursor=null){
   if(event)event.preventDefault();
   const workspaceId=$('workspaceKnowledgeSelect')?.value||'';
   const query=$('workspaceKnowledgeQuery')?.value.trim()||'';
-  if(!workspaceId||!query){knowledgeNextCursor=null;if($('workspaceKnowledgeNext'))$('workspaceKnowledgeNext').disabled=true;$('workspaceKnowledgeStatus').textContent='เลือก Workspace และระบุคำค้นก่อน';return;}
+  if(!workspaceId||!query){knowledgeNextCursor=null;if($('workspaceKnowledgeNext'))$('workspaceKnowledgeNext').disabled=true;$('workspaceKnowledgeStatus').textContent='เน€เธฅเธทเธญเธ Workspace เนเธฅเธฐเธฃเธฐเธเธธเธเธณเธเนเธเธเนเธญเธ';return;}
   $('workspaceKnowledgeSubmit').disabled=true;
   if($('workspaceKnowledgeNext'))$('workspaceKnowledgeNext').disabled=true;
-  $('workspaceKnowledgeStatus').textContent='กำลังค้นหา Workspace Index…';
+  $('workspaceKnowledgeStatus').textContent='เธเธณเธฅเธฑเธเธเนเธเธซเธฒ Workspace Indexโ€ฆ';
   try{
     const params=new URLSearchParams({q:query,page_size:'20'});if(cursor)params.set('cursor',cursor);
     const result=await request('/v2/workspaces/'+encodeURIComponent(workspaceId)+'/knowledge?'+params.toString());
@@ -720,18 +720,18 @@ async function searchWorkspaceKnowledge(event, cursor=null){
     if($('workspaceKnowledgeNext'))$('workspaceKnowledgeNext').disabled=!knowledgeNextCursor;
     const items=Array.isArray(result.items)?result.items:[];
     $('workspaceContent').textContent='';
-    workspaceRecord('Knowledge search',items.length+' result(s) for “'+query+'”','LIVE');
-    if(!items.length)workspaceEmpty('ไม่พบรายการที่ตรงกับคำค้นใน Workspace Index');
+    workspaceRecord('Knowledge search',items.length+' result(s) for โ€'+query+'โ€','LIVE');
+    if(!items.length)workspaceEmpty('เนเธกเนเธเธเธฃเธฒเธขเธเธฒเธฃเธ—เธตเนเธ•เธฃเธเธเธฑเธเธเธณเธเนเธเนเธ Workspace Index');
     items.forEach(item=>{
       const provenance=item.provenance&&typeof item.provenance==='object'?item.provenance:{};
       workspaceRecord(item.title||item.record_id||'Knowledge record',
-        String(item.kind||'record')+' · source '+String(provenance.source_type||'unknown')+'/'+String(provenance.source_id||'—')+' · score '+String(item.score??'—'),
+        String(item.kind||'record')+' ยท source '+String(provenance.source_type||'unknown')+'/'+String(provenance.source_id||'โ€”')+' ยท score '+String(item.score??'โ€”'),
         item.status||'INDEXED');
     });
-    $('workspaceKnowledgeStatus').textContent='ค้นหาเสร็จแล้ว · '+items.length+' รายการ · แสดงเฉพาะข้อมูลจาก Workspace Index';
+    $('workspaceKnowledgeStatus').textContent='เธเนเธเธซเธฒเน€เธชเธฃเนเธเนเธฅเนเธง ยท '+items.length+' เธฃเธฒเธขเธเธฒเธฃ ยท เนเธชเธ”เธเน€เธเธเธฒเธฐเธเนเธญเธกเธนเธฅเธเธฒเธ Workspace Index';
   }catch(error){
     knowledgeNextCursor=null;if($('workspaceKnowledgeNext'))$('workspaceKnowledgeNext').disabled=true;
-    $('workspaceKnowledgeStatus').textContent='ค้นหาไม่สำเร็จ: '+String(error.message||error);
+    $('workspaceKnowledgeStatus').textContent='เธเนเธเธซเธฒเนเธกเนเธชเธณเน€เธฃเนเธ: '+String(error.message||error);
   }finally{$('workspaceKnowledgeSubmit').disabled=false;}
 }
 
@@ -739,7 +739,7 @@ async function showWorkspaceDetail(kind,id){
   const panel=$('workspaceDetail');
   if(!panel||!id)return;
   panel.hidden=false;
-  panel.textContent='กำลังโหลดรายละเอียดจาก API…';
+  panel.textContent='เธเธณเธฅเธฑเธเนเธซเธฅเธ”เธฃเธฒเธขเธฅเธฐเน€เธญเธตเธขเธ”เธเธฒเธ APIโ€ฆ';
   const requests=kind==='job'
     ? [{label:'Job evidence',path:'/api/v1/jobs/'+encodeURIComponent(id)+'/evidence'}]
     : [
@@ -749,12 +749,12 @@ async function showWorkspaceDetail(kind,id){
   const results=await Promise.allSettled(requests.map(item=>request(item.path)));
   panel.textContent='';
   const heading=document.createElement('h2');
-  heading.textContent=(kind==='job'?'Job evidence · ':'Workflow details · ')+id;
+  heading.textContent=(kind==='job'?'Job evidence ยท ':'Workflow details ยท ')+id;
   panel.appendChild(heading);
   results.forEach((result,index)=>{
     const section=document.createElement('section');
     const title=document.createElement('strong');
-    title.textContent=requests[index].label+(result.status==='fulfilled'?' · LIVE':' · UNAVAILABLE');
+    title.textContent=requests[index].label+(result.status==='fulfilled'?' ยท LIVE':' ยท UNAVAILABLE');
     const body=document.createElement('pre');
     body.textContent=result.status==='fulfilled'?JSON.stringify(result.value,null,2):String(result.reason?.message||result.reason);
     section.append(title,body);
@@ -780,18 +780,18 @@ async function refreshRegistryView(moduleName){
   if(!$('registryView')||$('registryView').hidden)return;
   const title=moduleName||'Platform domains';
   $('registryTitle').textContent=title;
-  $('registryStatus').textContent='กำลังอ่านข้อมูลจาก API ที่รองรับ…';
+  $('registryStatus').textContent='เธเธณเธฅเธฑเธเธญเนเธฒเธเธเนเธญเธกเธนเธฅเธเธฒเธ API เธ—เธตเนเธฃเธญเธเธฃเธฑเธโ€ฆ';
   $('registryContent').textContent='';
   const bindings=registryBindings[title]||[];
   if(!bindings.length){
-    $('registryStatus').textContent='NOT CONNECTED · ยังไม่มี authoritative API หรือ executor สำหรับโมดูลนี้';
+    $('registryStatus').textContent='NOT CONNECTED ยท เธขเธฑเธเนเธกเนเธกเธต authoritative API เธซเธฃเธทเธญ executor เธชเธณเธซเธฃเธฑเธเนเธกเธ”เธนเธฅเธเธตเน';
     const note=document.createElement('article');note.className='registry-card';
     const heading=document.createElement('h2');heading.textContent='Capability unavailable';
-    const detail=document.createElement('p');detail.textContent='โมดูลนี้ยังไม่มี API/runtime ที่ตรวจสอบได้ จึงยังไม่เปิดคำสั่งหรือแสดงข้อมูลจำลอง';
+    const detail=document.createElement('p');detail.textContent='เนเธกเธ”เธนเธฅเธเธตเนเธขเธฑเธเนเธกเนเธกเธต API/runtime เธ—เธตเนเธ•เธฃเธงเธเธชเธญเธเนเธ”เน เธเธถเธเธขเธฑเธเนเธกเนเน€เธเธดเธ”เธเธณเธชเธฑเนเธเธซเธฃเธทเธญเนเธชเธ”เธเธเนเธญเธกเธนเธฅเธเธณเธฅเธญเธ';
     note.append(heading,detail);$('registryContent').appendChild(note);return;
   }
   if(!state.account||!state.account.email){
-    $('registryStatus').textContent='ต้องลงชื่อเข้าใช้ก่อนอ่านข้อมูลของผู้ใช้';
+    $('registryStatus').textContent='เธ•เนเธญเธเธฅเธเธเธทเนเธญเน€เธเนเธฒเนเธเนเธเนเธญเธเธญเนเธฒเธเธเนเธญเธกเธนเธฅเธเธญเธเธเธนเนเนเธเน';
     return;
   }
   const results=await Promise.allSettled(bindings.map(item=>request(item.path)));
@@ -804,7 +804,7 @@ async function refreshRegistryView(moduleName){
     if(result.status==='fulfilled')live+=1;
     card.append(label,heading,detail);$('registryContent').appendChild(card);
   });
-  $('registryStatus').textContent=live+'/'+bindings.length+' API source(s) responding · no demo data';
+  $('registryStatus').textContent=live+'/'+bindings.length+' API source(s) responding ยท no demo data';
 }
 
 function agentCard(container,title,detail,status){
@@ -817,14 +817,14 @@ function agentCard(container,title,detail,status){
 }
 async function refreshAgentCenter(cursor=null){
   if(!$('agentsView')||$('agentsView').hidden)return;
-  $('agentsStatus').textContent='กำลังอ่าน Agent Registry และ Orchestration API…';
+  $('agentsStatus').textContent='เธเธณเธฅเธฑเธเธญเนเธฒเธ Agent Registry เนเธฅเธฐ Orchestration APIโ€ฆ';
   $('agentsInventory').textContent='';$('agentRuns').textContent='';$('agentTimeline').textContent='';
-  agentCard($('agentTimeline'),'Select a workflow run','เลือก Timeline จากรายการ Workflow เพื่อดูเหตุการณ์จริง','READY');
+  agentCard($('agentTimeline'),'Select a workflow run','เน€เธฅเธทเธญเธ Timeline เธเธฒเธเธฃเธฒเธขเธเธฒเธฃ Workflow เน€เธเธทเนเธญเธ”เธนเน€เธซเธ•เธธเธเธฒเธฃเธ“เนเธเธฃเธดเธ','READY');
   if(!state.account||!state.account.email){
     agentNextCursor=null;if($('agentRunsNext'))$('agentRunsNext').disabled=true;
-    $('agentsStatus').textContent='Sign in required · ไม่มีการแสดงข้อมูลตัวอย่าง';
-    agentCard($('agentsInventory'),'Sign in required','ลงชื่อเข้าใช้เพื่อดู Agent readiness','LOCKED');
-    agentCard($('agentRuns'),'Sign in required','ลงชื่อเข้าใช้เพื่อดู Workflow runs','LOCKED');
+    $('agentsStatus').textContent='Sign in required ยท เนเธกเนเธกเธตเธเธฒเธฃเนเธชเธ”เธเธเนเธญเธกเธนเธฅเธ•เธฑเธงเธญเธขเนเธฒเธ';
+    agentCard($('agentsInventory'),'Sign in required','เธฅเธเธเธทเนเธญเน€เธเนเธฒเนเธเนเน€เธเธทเนเธญเธ”เธน Agent readiness','LOCKED');
+    agentCard($('agentRuns'),'Sign in required','เธฅเธเธเธทเนเธญเน€เธเนเธฒเนเธเนเน€เธเธทเนเธญเธ”เธน Workflow runs','LOCKED');
     return;
   }
   if($('agentRunsNext'))$('agentRunsNext').disabled=true;
@@ -837,7 +837,7 @@ async function refreshAgentCenter(cursor=null){
   if(results[0].status==='fulfilled'){
     agents=Array.isArray(results[0].value.agents)?results[0].value.agents:[];
     if(!agents.length)agentCard($('agentsInventory'),'No agents registered','Agent Registry returned an empty list','EMPTY');
-    agents.forEach(item=>agentCard($('agentsInventory'),item.name||item.agent_id||'Agent',String(item.agent_id||item.id||'unknown')+' · '+(Array.isArray(item.capabilities)?item.capabilities.join(', '):'capabilities not reported'),item.status||'REGISTERED'));
+    agents.forEach(item=>agentCard($('agentsInventory'),item.name||item.agent_id||'Agent',String(item.agent_id||item.id||'unknown')+' ยท '+(Array.isArray(item.capabilities)?item.capabilities.join(', '):'capabilities not reported'),item.status||'REGISTERED'));
   }else agentCard($('agentsInventory'),'Agent Registry unavailable',String(results[0].reason?.message||results[0].reason),'UNAVAILABLE');
   if(results[1].status==='fulfilled')readiness=String(results[1].value.status||results[1].value.readiness||'AVAILABLE');
   if(results[2].status==='fulfilled'){
@@ -862,7 +862,7 @@ async function refreshAgentCenter(cursor=null){
   const owner=String(state.account.role||'').toUpperCase()==='OWNER';
   runs.forEach(run=>{
     const id=String(run.run_id||'');const status=String(run.status||'UNKNOWN');
-    const card=agentCard($('agentRuns'),run.objective||id,id+' · '+String(run.updated_at||run.created_at||''),status);
+    const card=agentCard($('agentRuns'),run.objective||id,id+' ยท '+String(run.updated_at||run.created_at||''),status);
     const actions=document.createElement('div');actions.className='agent-actions';
     const addAction=(label,action)=>{const button=document.createElement('button');button.type='button';button.className='subtle-button';button.textContent=label;button.addEventListener('click',()=>runAgentAction(id,action));actions.appendChild(button);};
     const timeline=document.createElement('button');timeline.type='button';timeline.className='subtle-button';timeline.textContent='Timeline';timeline.addEventListener('click',()=>loadAgentTimeline(id));actions.appendChild(timeline);
@@ -875,8 +875,8 @@ async function refreshAgentCenter(cursor=null){
       const grantState=String(grant?.state||(grantId?'unavailable':'not_requested'));
       const panel=document.createElement('div');panel.className='agent-actions agent-permission-panel';
       const detail=document.createElement('small');
-      detail.textContent='Permission · '+stepId+' · '+String(step.objective||'')+' · attempt '+String(Number(step.attempt_count||0)+1)+' · '+grantState+
-        (grant?.executor_id?' · '+grant.executor_id+'/'+String(grant.operation||''):'');
+      detail.textContent='Permission ยท '+stepId+' ยท '+String(step.objective||'')+' ยท attempt '+String(Number(step.attempt_count||0)+1)+' ยท '+grantState+
+        (grant?.executor_id?' ยท '+grant.executor_id+'/'+String(grant.operation||''):'');
       panel.appendChild(detail);
       const permissionButton=(label,action)=>{
         const button=document.createElement('button');button.type='button';button.className='subtle-button';button.textContent=label;
@@ -905,7 +905,7 @@ async function refreshAgentCenter(cursor=null){
     }
     card.appendChild(actions);
   });
-  $('agentsStatus').textContent='Agent readiness: '+readiness+' · '+agents.length+' agent(s) · '+runs.length+' workflow run(s)'+(owner?' · OWNER controls enabled':' · view-only; OWNER required for execution');
+  $('agentsStatus').textContent='Agent readiness: '+readiness+' ยท '+agents.length+' agent(s) ยท '+runs.length+' workflow run(s)'+(owner?' ยท OWNER controls enabled':' ยท view-only; OWNER required for execution');
   $('agentsUpdated').textContent='Updated '+new Date().toLocaleTimeString();
 }
 async function createAgentRun(event){
@@ -920,7 +920,7 @@ async function createAgentRun(event){
       {step_id:'verify',objective:'Verify the result and record runtime evidence.',requested_agent:'auto',max_attempts:2}
     ]})});
     $('agentObjective').value='';
-    $('agentsStatus').textContent='Plan created · execution remains separate and requires OWNER authorization';
+    $('agentsStatus').textContent='Plan created ยท execution remains separate and requires OWNER authorization';
     await refreshAgentCenter();
   }catch(error){$('agentsStatus').textContent='Create plan failed: '+String(error.message||error);}
   finally{$('agentCreateButton').disabled=false;}
@@ -943,7 +943,7 @@ async function runAgentPermissionAction(runId,stepId,grantId,action){
     path+='/permission-grants/'+encodeURIComponent(grantId)+'/'+(action==='approve'?'approve':action==='deny'?'deny':'revoke');
     body={reason:'Owner '+action+' exact step grant'};
   }
-  $('agentsStatus').textContent='Submitting step permission '+action+'…';
+  $('agentsStatus').textContent='Submitting step permission '+action+'โ€ฆ';
   try{
     await request(path,{method:'POST',body:JSON.stringify(body)});
     await refreshAgentCenter();
@@ -958,18 +958,18 @@ async function runAgentAction(runId,action){
   if(!window.confirm(prompts[action]||'Continue?'))return;
   const path='/v1/agents/orchestrations/'+encodeURIComponent(runId)+'/'+action;
   const body={};
-  $('agentsStatus').textContent='Submitting '+action+' request…';
+  $('agentsStatus').textContent='Submitting '+action+' requestโ€ฆ';
   try{await request(path,{method:'POST',body:JSON.stringify(body)});await refreshAgentCenter();$('agentsStatus').textContent='Workflow '+action+' request completed';}
   catch(error){$('agentsStatus').textContent='Workflow '+action+' failed: '+String(error.message||error);}
 }
 async function loadAgentTimeline(runId){
-  $('agentTimeline').textContent='Loading timeline…';
+  $('agentTimeline').textContent='Loading timelineโ€ฆ';
   try{
     const result=await request('/v1/agents/orchestrations/'+encodeURIComponent(runId)+'/timeline');
     const events=Array.isArray(result.events)?result.events:[];
     $('agentTimeline').textContent='';
     if(!events.length)agentCard($('agentTimeline'),'No timeline events','No events returned by the orchestration API','EMPTY');
-    events.forEach(item=>agentCard($('agentTimeline'),item.event_type||item.title||'Event',String(item.run_status||item.status||'UNKNOWN')+' · '+String(item.step_id||'—')+' · '+String(item.created_at||item.occurred_at||''),item.result||item.run_status||'EVENT'));
+    events.forEach(item=>agentCard($('agentTimeline'),item.event_type||item.title||'Event',String(item.run_status||item.status||'UNKNOWN')+' ยท '+String(item.step_id||'โ€”')+' ยท '+String(item.created_at||item.occurred_at||''),item.result||item.run_status||'EVENT'));
   }catch(error){agentCard($('agentTimeline'),'Timeline unavailable',String(error.message||error),'UNAVAILABLE');}
 }
 
@@ -1030,8 +1030,8 @@ restoreChatLayout();
 $('clearConversation').addEventListener('click',()=>{
   if(state.sending)return;
   state.messages=[];
-  $('messages').innerHTML='<div class="empty-state" id="welcomeState"><div class="welcome-mark">R</div><span class="eyebrow">YOUR RESEARCH DESK</span><h2>What are we solving today?</h2><p>เริ่มจากคำถามหรือปัญหาที่ต้องการค้นคว้า แล้วให้ Research OS ช่วยจัดโครงสร้างการตรวจสอบ</p></div>';
-  $('researchTitle').textContent='เริ่มต้นการวิจัย';
+  $('messages').innerHTML='<div class="empty-state" id="welcomeState"><div class="welcome-mark">R</div><span class="eyebrow">YOUR RESEARCH DESK</span><h2>What are we solving today?</h2><p>เน€เธฃเธดเนเธกเธเธฒเธเธเธณเธ–เธฒเธกเธซเธฃเธทเธญเธเธฑเธเธซเธฒเธ—เธตเนเธ•เนเธญเธเธเธฒเธฃเธเนเธเธเธงเนเธฒ เนเธฅเนเธงเนเธซเน Research OS เธเนเธงเธขเธเธฑเธ”เนเธเธฃเธเธชเธฃเนเธฒเธเธเธฒเธฃเธ•เธฃเธงเธเธชเธญเธ</p></div>';
+  $('researchTitle').textContent='เน€เธฃเธดเนเธกเธ•เนเธเธเธฒเธฃเธงเธดเธเธฑเธข';
   $('researchState').textContent='READY';
   persistChatHistory();
 });
@@ -1058,3 +1058,5 @@ function updateConnection(ok,version){
 }
 request('/health').then(data=>updateConnection(true,data.version)).catch(()=>updateConnection(false));
 setPlatformView('home');
+
+

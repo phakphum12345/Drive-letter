@@ -175,8 +175,40 @@ class OpenAICompatibleProvider:
 
     def _measurement(self, payload: dict[str, object]) -> tuple[dict[str, int], Decimal | None]:
         raw_usage = payload.get("usage")
+        if self.local:
+            if not isinstance(raw_usage, dict):
+                raise ValueError("local provider response is missing authoritative token usage")
+
+            recognized = ("prompt_tokens", "completion_tokens", "total_tokens")
+            present = [name for name in recognized if name in raw_usage]
+            if not present:
+                raise ValueError("local provider response is missing authoritative token usage")
+
+            def strict_count(name: str) -> int:
+                value = raw_usage[name]
+                if type(value) is not int:
+                    raise ValueError(f"provider usage {name} must be an integer")
+                if value < 0:
+                    raise ValueError(f"provider usage {name} cannot be negative")
+                return value
+
+            values = {name: strict_count(name) for name in present}
+            if "total_tokens" in values:
+                total_tokens = values["total_tokens"]
+                if "prompt_tokens" in values and "completion_tokens" in values:
+                    if total_tokens != values["prompt_tokens"] + values["completion_tokens"]:
+                        raise ValueError("provider usage total_tokens does not match prompt_tokens + completion_tokens")
+            else:
+                if "prompt_tokens" not in values or "completion_tokens" not in values:
+                    raise ValueError("local provider usage requires total_tokens or both prompt_tokens and completion_tokens")
+                total_tokens = values["prompt_tokens"] + values["completion_tokens"]
+
+            # Local inference has no external API charge, but token usage must
+            # still be authoritative before it enters Resource Control.
+            return {"requests": 1, "tokens": total_tokens}, Decimal("0")
+
         if not isinstance(raw_usage, dict):
-            return ({"requests": 1, "tokens": 0}, Decimal("0")) if self.local else ({}, None)
+            return {}, None
 
         def count(name: str) -> int:
             value = raw_usage.get(name, 0)
@@ -194,9 +226,6 @@ class OpenAICompatibleProvider:
         completion_tokens = count("completion_tokens")
         total_tokens = count("total_tokens") or prompt_tokens + completion_tokens
         usage = {"requests": 1, "tokens": total_tokens}
-        if self.local:
-            # Local Ollama execution has no external token-billing charge.
-            return usage, Decimal("0")
 
         resource_control = payload.get("resource_control")
         if isinstance(resource_control, dict) and resource_control.get("actual_cost") is not None:

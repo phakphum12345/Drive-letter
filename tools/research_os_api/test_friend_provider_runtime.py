@@ -132,6 +132,80 @@ class FriendProviderRuntimeTests(unittest.TestCase):
         self.assertTrue(health["connected"])
         self.assertEqual("llama3.2:3b", health["model"])
 
+    def test_ollama_local_missing_or_empty_usage_fails_closed(self):
+        for payload in (
+            {"choices": [{"message": {"content": "answer"}}]},
+            {"choices": [{"message": {"content": "answer"}}], "usage": {}},
+        ):
+            provider = OpenAICompatibleProvider(
+                base_url="http://127.0.0.1:11434/v1",
+                model="llama3.2:3b",
+                api_key="",
+                transport=FakeTransport(payload),
+                name="ollama-local",
+                local=True,
+            )
+            with self.subTest(payload=payload), self.assertRaisesRegex(
+                ValueError, "missing authoritative token usage"
+            ):
+                provider.complete(prompt="question", context=())
+
+    def test_ollama_local_rejects_non_integer_and_negative_usage(self):
+        for usage in (
+            {"total_tokens": 1.5},
+            {"total_tokens": True},
+            {"total_tokens": -1},
+            {"prompt_tokens": 2},
+        ):
+            provider = OpenAICompatibleProvider(
+                base_url="http://127.0.0.1:11434/v1",
+                model="llama3.2:3b",
+                api_key="",
+                transport=FakeTransport({
+                    "choices": [{"message": {"content": "answer"}}],
+                    "usage": usage,
+                }),
+                name="ollama-local",
+                local=True,
+            )
+            with self.subTest(usage=usage), self.assertRaises(ValueError):
+                provider.complete(prompt="question", context=())
+
+    def test_ollama_local_accepts_authoritative_total_tokens_alone(self):
+        provider = OpenAICompatibleProvider(
+            base_url="http://127.0.0.1:11434/v1",
+            model="llama3.2:3b",
+            api_key="",
+            transport=FakeTransport({
+                "choices": [{"message": {"content": "answer"}}],
+                "usage": {"total_tokens": 13},
+            }),
+            name="ollama-local",
+            local=True,
+        )
+        result = provider.complete(prompt="question", context=())
+        self.assertEqual(result.usage, {"requests": 1, "tokens": 13})
+        self.assertEqual(result.actual_cost, Decimal("0"))
+
+    def test_ollama_local_rejects_inconsistent_total_tokens(self):
+        provider = OpenAICompatibleProvider(
+            base_url="http://127.0.0.1:11434/v1",
+            model="llama3.2:3b",
+            api_key="",
+            transport=FakeTransport({
+                "choices": [{"message": {"content": "answer"}}],
+                "usage": {
+                    "prompt_tokens": 8,
+                    "completion_tokens": 5,
+                    "total_tokens": 14,
+                },
+            }),
+            name="ollama-local",
+            local=True,
+        )
+        with self.assertRaisesRegex(ValueError, "does not match"):
+            provider.complete(prompt="question", context=())
+
     def test_gemini_mode_requires_existing_secret_without_exposing_it(self):
         with patch.dict(os.environ, {"RESEARCH_OS_PROVIDER": "gemini"}, clear=True):
             with self.assertRaisesRegex(RuntimeError, "credential is not configured"):

@@ -72,6 +72,11 @@ class OpenAICompatibleProvider(AIProvider):
             messages.append({"role": "system", "content": system})
         messages.append({"role": "user", "content": prompt})
         payload = {"model": selected, "messages": messages, "temperature": 0.1}
+        if self.name == "local":
+            # Ollama unloads the model after 5 idle minutes by default, so the
+            # next call pays a full reload. Keep it resident instead.
+            payload["keep_alive"] = os.getenv("RESEARCH_OS_OLLAMA_KEEP_ALIVE", "30m")
+            payload["options"] = {"num_ctx": int(os.getenv("RESEARCH_OS_OLLAMA_NUM_CTX", "4096")), "num_predict": int(os.getenv("RESEARCH_OS_OLLAMA_NUM_PREDICT", "512"))}
         headers = {"Content-Type": "application/json"}
         if self.api_key:
             headers["Authorization"] = f"Bearer {self.api_key}"

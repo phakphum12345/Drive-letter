@@ -51,6 +51,7 @@ from multi_login_runtime import MultiLoginRuntimeError, begin_runtime_login, com
 from oauth_handoff import consume_handoff, create_handoff, handoff_root
 from v2_observability import correlation_id as safe_correlation_id, normalize_route, record_request, request_metrics_snapshot, structured_event
 from qr_pairing import QRPairingError, cancel_pairing, create_pairing, get_status, claim_pairing_approval, release_pairing_approval, complete_pairing
+from chat_logger import append_message as append_chat_log
 _PROJECT_ROOT = Path(__file__).resolve().parents[2]
 # The API supports both repository-root module execution and direct execution
 # from tools/research_os_api (the latter is used by the Windows/local launcher).
@@ -1141,6 +1142,12 @@ class ResearchOSHandler(BaseHTTPRequestHandler):
                 deleted = delete_cloud_session(session_id_value, user_id=str(principal["user_id"]))
                 self._send(HTTPStatus.OK, {"session_id": session_id_value, "deleted": deleted})
                 return
+            if path == "/v1/chat/log":
+                if self.client_address[0] not in ("127.0.0.1", "::1"):
+                    self._send(HTTPStatus.FORBIDDEN, {"error": "localhost_only"})
+                    return
+                self._send(HTTPStatus.OK, append_chat_log(body.get("role", "user"), body.get("text", "")))
+                return
             if path == "/v1/ai/generate":
                 prompt = str(body.get("prompt", "")).strip()
                 if not prompt:
@@ -1151,9 +1158,13 @@ class ResearchOSHandler(BaseHTTPRequestHandler):
                     return
                 if route == "direct-provider":
                     result = build_provider(body.get("provider")).generate(prompt, system=str(body.get("system", "")), model=body.get("model"))
+                    append_chat_log("user", prompt)
+                    append_chat_log("assistant", result.text)
                     self._send(HTTPStatus.OK, {"provider": result.provider, "model": result.model, "text": result.text, "session_id": identity.session_id, "route": "direct-provider"})
                     return
-                friend = _friend_chat(prompt, identity=identity, complexity=int(body.get("complexity", 3)), risk=int(body.get("risk", 1)), parallelism=int(body.get("parallelism", 2)), helper_budget=int(body.get("helper_budget", 0)), allow_cloud_fallback=body.get("allow_cloud_fallback") is True)
+                friend = _friend_chat(prompt, identity=identity, complexity=int(body.get("complexity", 3)), risk=int(body.get("risk", 1)), parallelism=int(body.get("parallelism", 1)), helper_budget=int(body.get("helper_budget", 0)), allow_cloud_fallback=body.get("allow_cloud_fallback") is True)
+                append_chat_log("user", prompt)
+                append_chat_log("assistant", friend.get("text", ""))
                 self._send(HTTPStatus.OK, {"provider": friend.get("provider"), "model": "friend-unified-master", "text": friend.get("text", ""), "session_id": identity.session_id, "route": "friend", "decision": friend.get("decision"), "factory": friend.get("factory"), "helpers": friend.get("helpers"), "metadata": friend.get("metadata")})
                 return
             if path == "/v1/ai/answer-with-memory":
@@ -1166,14 +1177,14 @@ class ResearchOSHandler(BaseHTTPRequestHandler):
                     return
                 limit = int(body.get("limit", 5))
                 hits = search_memory(ARTIFACT_DIR, question, limit)
-                context = build_context(hits)
+                context = build_context(hits, max_chars=int(os.getenv("RESEARCH_OS_MEMORY_CONTEXT_CHARS", "2000")))
                 system = "Answer using the supplied shared Research OS artifact corpus. Distinguish stored facts from inference. When memory is insufficient, say so. Do not invent artifact contents."
                 prompt = f"Memory:\n{context or '(no matching memory)'}\n\nQuestion:\n{question}"
                 if route == "direct-provider":
                     result = build_provider(body.get("provider")).generate(prompt, system=system, model=body.get("model"))
                     self._send(HTTPStatus.OK, {"provider": result.provider, "model": result.model, "text": result.text, "memory_hits": hits, "memory_count": len(hits), "session_id": identity.session_id, "route": "direct-provider"})
                     return
-                friend = _friend_chat(f"{system}\n\n{prompt}", identity=identity, complexity=int(body.get("complexity", 3)), risk=int(body.get("risk", 1)), parallelism=int(body.get("parallelism", 2)), helper_budget=int(body.get("helper_budget", 0)))
+                friend = _friend_chat(f"{system}\n\n{prompt}", identity=identity, complexity=int(body.get("complexity", 3)), risk=int(body.get("risk", 1)), parallelism=int(body.get("parallelism", 1)), helper_budget=int(body.get("helper_budget", 0)))
                 self._send(HTTPStatus.OK, {"provider": friend.get("provider"), "model": "friend-unified-master", "text": friend.get("text", ""), "memory_hits": hits, "memory_count": len(hits), "session_id": identity.session_id, "route": "friend", "decision": friend.get("decision"), "factory": friend.get("factory"), "helpers": friend.get("helpers")})
                 return
             if path == "/v1/copilot/chat":
@@ -1260,7 +1271,7 @@ class ResearchOSHandler(BaseHTTPRequestHandler):
 
 def main() -> int:
     parser = argparse.ArgumentParser(description="Research OS provider-agnostic HTTP API")
-    parser.add_argument("--host", default=os.getenv("RESEARCH_OS_API_HOST", "127.0.0.1"))
+    parser.add_argument("--host", default=os.getenv("RESEARCH_OS_API_BIND_HOST", os.getenv("RESEARCH_OS_API_HOST", "127.0.0.1")))
     parser.add_argument("--port", type=int, default=int(os.getenv("RESEARCH_OS_API_PORT", "0")))
 
     args = parser.parse_args()
