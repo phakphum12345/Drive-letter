@@ -374,7 +374,7 @@ class DurableResourceControlStore:
             if requested:
                 start = _window_start(datetime.fromisoformat(row["created_at"]), Window(window))
                 quota_row = self.db._execute(
-                    conn, "SELECT reserved FROM resource_control_quota_usage WHERE principal_id=? AND dimension=? AND "window"=? AND window_start=?",
+                    conn, """SELECT reserved FROM resource_control_quota_usage WHERE principal_id=? AND dimension=? AND "window"=? AND window_start=?""",
                     (principal_id, dimension, window, start),
                 ).fetchone()
                 if quota_row is None or int(quota_row["reserved"]) < requested:
@@ -478,7 +478,7 @@ class DurableResourceControlStore:
             amount = int(reserved_usage[dimension])
             if amount:
                 quota_row = self.db._execute(
-                    conn, "SELECT reserved FROM resource_control_quota_usage WHERE principal_id=? AND dimension=? AND "window"=? AND window_start=?",
+                    conn, """SELECT reserved FROM resource_control_quota_usage WHERE principal_id=? AND dimension=? AND "window"=? AND window_start=?""",
                     (principal_id, dimension, window, _window_start(created, Window(window))),
                 ).fetchone()
                 if quota_row is None or int(quota_row["reserved"]) < amount:
