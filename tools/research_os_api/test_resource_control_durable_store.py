@@ -145,10 +145,6 @@ class DurableResourceControlStoreTests(unittest.TestCase):
         snapshot = self.store.snapshot("owner-a")
         self.assertEqual("0", snapshot["budget_reserved"])
         self.assertEqual(0, snapshot["active_concurrency"])
-        with self.assertRaises(ResourceControlReplay):
-            # No reservation was inserted, so this is not a replay; the request
-            # is expected to reserve successfully after the failed transaction.
-            pass
         retry = self._reserve(key="failed-reservation")
         self.assertTrue(retry.startswith("rcres_"))
 
