@@ -113,13 +113,23 @@ class DurableResourceControlStore:
             raise ValueError("resource_control_principal_invalid")
         if not isinstance(budget.amount, Decimal) or not budget.amount.is_finite() or budget.amount < 0:
             raise ValueError("resource_control_budget_invalid")
+        scopes = tuple(entitlement.scopes)
+        if any(not isinstance(scope, str) or not scope.strip() for scope in scopes):
+            raise ValueError("resource_control_entitlement_scope_invalid")
+        limits = []
+        seen_limits: set[tuple[str, str]] = set()
+        for item in entitlement.limits:
+            if not isinstance(item.dimension, QuotaDimension) or not isinstance(item.window, Window):
+                raise ValueError("resource_control_entitlement_limit_invalid")
+            key = (item.dimension.value, item.window.value)
+            if key in seen_limits:
+                raise ValueError("resource_control_duplicate_quota_limit")
+            seen_limits.add(key)
+            limits.append({"dimension": key[0], "window": key[1], "amount": item.amount})
         encoded = _json({
             "tier": entitlement.tier,
-            "scopes": sorted(entitlement.scopes),
-            "limits": [
-                {"dimension": item.dimension.value, "window": item.window.value, "amount": item.amount}
-                for item in entitlement.limits
-            ],
+            "scopes": sorted(scopes),
+            "limits": limits,
             "max_concurrency": entitlement.max_concurrency,
             "priority": entitlement.priority,
         })
