@@ -1,4 +1,4 @@
-const API_BASE_URL=(window.RESEARCH_OS_API_BASE_URL||(['127.0.0.1','localhost'].includes(location.hostname)||location.hostname.startsWith('100.')?location.origin:'https://research-os-api-phakphoum-v0wf.onrender.com')).replace(/\/$/,'');
+const API_BASE_URL=(window.RESEARCH_OS_API_BASE_URL||'https://research-os-api-phakphoum-v0wf.onrender.com').replace(/\/$/,'');
 const state={sessionId:null,sending:false,messages:[],deepMode:true,account:null,chatWide:false,chatSessions:[]};
 let agentNextCursor=null;
 let agentPermissionGrants=new Map();
@@ -155,11 +155,11 @@ function restoreChatLayout(){
 function setRunning(value){state.sending=value;const button=$('runButton');button.disabled=value;button.innerHTML=value?'เธเธณเธฅเธฑเธเธเนเธเธเธงเนเธฒโ€ฆ <b>โ—</b>':'Send <b>โ‘</b>';$('prompt').disabled=value;if(value)$('researchState').textContent='RUNNING'}
 function roleRank(role){return ({USER:10,PRO:20,OWNER:30})[String(role||'USER').toUpperCase()]||0}
 function renderAccount(){const account=state.account||{};const role=String(account.role||'USER').toUpperCase();const email=account.email||'Not signed in';$('accountEmail').textContent=email;$('accountRole').textContent=role;$('accountRole').className=`role-badge role-${role.toLowerCase()}`;$('authButton').textContent=account.email?'Sign out':'Sign in';$('ownerTools').hidden=role!=='OWNER';document.querySelectorAll('[data-min-role]').forEach(node=>{node.hidden=roleRank(role)<roleRank(node.dataset.minRole)});document.querySelectorAll('[data-admin-only]').forEach(node=>{node.hidden=role!=='OWNER'});if(role!=='OWNER'&&!$('adminView').hidden)setPlatformView('home');}
-async function refreshAuth(){try{const result=await request('/v1/auth/google/status');state.account=result.account&&result.connected?result.account:null;renderAccount();if(state.account)restoreLocalChatHistory();else clearChatStateForSignedOut();await refreshControlCenter();return result}catch(error){state.account=null;clearChatStateForSignedOut();renderAccount();showControlCenterSignIn();throw error}}
+async function refreshAuth(){try{const result=await request('/v1/auth/status');state.account=result.account&&result.connected?result.account:null;renderAccount();if(state.account)restoreLocalChatHistory();else clearChatStateForSignedOut();await refreshControlCenter();return result}catch(error){state.account=null;clearChatStateForSignedOut();renderAccount();showControlCenterSignIn();throw error}}
 function providerLabel(provider){return provider==='google'?'Google':provider==='microsoft'?'Microsoft':'GitHub'}
 async function showLoginOptions(){const panel=$('loginOptions');if(!panel.hidden){panel.hidden=true;return}panel.hidden=false;panel.textContent='Loading login providersโ€ฆ';try{const result=await request('/v1/auth/providers');panel.innerHTML='';for(const provider of result.providers||[]){const button=document.createElement('button');button.type='button';button.className='tool-chip';button.textContent=`Continue with ${providerLabel(provider.id)}${provider.available?'':' (not configured)'}`;button.disabled=!provider.available;button.addEventListener('click',()=>handleProviderLogin(provider.id));panel.appendChild(button)}}catch(error){panel.textContent=`Login providers unavailable: ${error.message}`}}
 async function handleProviderLogin(provider){if(state.sending)return;try{const result=await request('/v1/auth/providers/login',{method:'POST',body:JSON.stringify({provider})});if(!result.authorization_url)throw new Error('Authorization URL was not returned');window.location.assign(result.authorization_url)}catch(error){addMessage('system',`${providerLabel(provider)} sign-in unavailable: ${error.message}`)}}
-async function handleAuth(){if(state.sending)return;if(state.account&&state.account.email){try{await request('/v1/auth/google/signout',{method:'POST'});state.account=null;clearChatStateForSignedOut();renderAccount();setPlatformView('home');showControlCenterSignIn();addMessage('system','Signed out successfully.')}catch(error){addMessage('system',`Sign out failed: ${error.message}`)}return}await showLoginOptions()}
+async function handleAuth(){if(state.sending)return;if(state.account&&state.account.email){try{await request('/v1/auth/signout',{method:'POST'});state.account=null;clearChatStateForSignedOut();renderAccount();setPlatformView('home');showControlCenterSignIn();addMessage('system','Signed out successfully.')}catch(error){addMessage('system',`Sign out failed: ${error.message}`)}return}await showLoginOptions()}
 async function startResearch(prompt){if(state.sending||!prompt)return;if(!state.sessionId)state.sessionId=crypto.randomUUID();if(state.messages.length===0)$('researchTitle').textContent=prompt.length>72?`${prompt.slice(0,72)}โ€ฆ`:prompt;addMessage('user',prompt);setRunning(true);setStage('define');const pending=addMessage('assistant','DEFINE โ€” locking the research question, scope, and goalโ€ฆ');try{const health=await request('/health');$('health').textContent=health.version||'ONLINE';await new Promise(r=>setTimeout(r,180));setStage('plan');pending.textContent='PLAN โ€” coordinating the investigation through Unified Masterโ€ฆ';await new Promise(r=>setTimeout(r,180));setStage('gather');pending.textContent=state.deepMode?'GATHER โ€” running the deep research path through the existing API contractโ€ฆ':'GATHER โ€” requesting research output through the existing API contractโ€ฆ';const result=await request('/v1/ai/generate',{method:'POST',body:JSON.stringify({prompt,session_id:state.sessionId,mode:state.deepMode?'deep':'standard'})});setStage('verify');pending.textContent='VERIFY โ€” validating the returned response and checking the research contractโ€ฆ';await new Promise(r=>setTimeout(r,180));setStage('synthesize');pending.textContent='SYNTHESIZE โ€” preparing the answer and unresolved questionsโ€ฆ';await new Promise(r=>setTimeout(r,180));const answer=(result.text||result.answer||'Research completed without a text response.').toString().trim();pending.remove();state.messages.pop();persistChatHistory();addMessage('assistant',answer||'Research completed without a text response.',{route:result.route,provider:result.provider,model:result.model});setStage('remember');$('researchState').textContent='COMPLETE'}catch(error){pending.remove();state.messages.pop();addMessage('assistant',`Research could not start: ${error.message}`);$('researchState').textContent='ERROR'}finally{setRunning(false)}}
 $('researchForm').addEventListener('submit',event=>{event.preventDefault();startResearch($('prompt').value.trim())});
 $('newResearch').addEventListener('click',()=>{setPlatformView('chat');startNewChatSession();window.scrollTo({top:0,behavior:'smooth'})});
@@ -247,17 +247,17 @@ async function refreshControlCenter(){
     $('homeStorageSetupLink').hidden=true;
     $('homeLastUpdated').textContent='Updated '+new Date().toLocaleTimeString();
     $('homeCloudStatus').textContent='Not deployed';
-    $('homeCloudDetail').textContent='Cloud worker เธขเธฑเธเนเธกเนเน€เธเธดเธ”เนเธเนเธเธฒเธ ยท เธเธฒเธ CLOUD/AUTO เธเธฐเธเธเธญเธขเธนเนเนเธเธเธดเธง';
+    $('homeCloudDetail').textContent='Cloud worker ยังไม่เปิดใช้งาน — งาน CLOUD/AUTO จะคงอยู่ในคิว';
   }catch(error){
     const message=String(error.message||error);
     if(message.includes('authentication_required')||message.includes('401')){
       showControlCenterSignIn('Session เนเธกเนเธเธฃเนเธญเธกเนเธเนเธเธฒเธ เธเธฃเธธเธ“เธฒ Sign in เนเธซเธกเนเน€เธเธทเนเธญเนเธซเธฅเธ”เธเนเธญเธกเธนเธฅ');
     }else if(message.includes('cloud_local_storage_not_configured')||message.includes('503')){
-      $('homeStatus').textContent='API เธขเธฑเธเธญเธญเธเนเธฅเธเน เนเธ•เน Cloud + Local storage เธขเธฑเธเนเธกเนเธเธฃเนเธญเธก: เธ•เนเธญเธเธ•เธฑเนเธเธเนเธฒ PostgreSQL เธเนเธญเธ เธเธถเธเธเธฐเนเธซเธฅเธ”เธเธฒเธเนเธฅเธฐเธญเธธเธเธเธฃเธ“เนเนเธ”เน';
+      $('homeStatus').textContent='API ยังออนไลน์ แต่ Cloud + Local storage ยังไม่พร้อม — โปรดตั้งค่า PostgreSQL ก่อนจึงจะแสดงงานและอุปกรณ์';
       $('homeStorageSetupLink').hidden=false;
-      $('homeJobs').textContent='Storage not configured โ€” no demo data is shown.';
-      $('homeAgents').textContent='Storage not configured โ€” no demo data is shown.';
-      $('homeEvidence').textContent='Storage not configured โ€” no demo data is shown.';
+      $('homeJobs').textContent='Storage not configured — no demo data is shown.';
+      $('homeAgents').textContent='Storage not configured — no demo data is shown.';
+      $('homeEvidence').textContent='Storage not configured — no demo data is shown.';
       $('homeJobCount').textContent='Unavailable';$('homeAgentCount').textContent='Unavailable';
       $('homeJobDetail').textContent='Waiting for PostgreSQL configuration';
       $('homeAgentDetail').textContent='Waiting for PostgreSQL configuration';
@@ -691,7 +691,7 @@ async function refreshWorkspaceView(moduleName, cursor=null){
       $('workspaceStatus').textContent='เธเนเธญเธกเธนเธฅเธเธฒเธฃเธ•เธฑเนเธเธเนเธฒเน€เธเนเธ read-only; เนเธกเนเนเธชเธ”เธเธเนเธฒ Secret เนเธฅเธฐเธขเธฑเธเนเธกเนเน€เธเธดเธ”เธเธธเนเธกเน€เธเธฅเธตเนเธขเธเธเนเธฒเธ—เธตเนเนเธกเนเธกเธต API เธฃเธญเธเธฃเธฑเธ';
     }else{
       $('workspaceStatus').textContent='เนเธกเธ”เธนเธฅเธเธตเนเธขเธฑเธเน€เธเนเธ Architecture Directory';
-      workspaceEmpty('เธขเธฑเธเนเธกเนเธกเธต API binding เธชเธณเธซเธฃเธฑเธเนเธกเธ”เธนเธฅเธเธตเน เธเธถเธเนเธกเนเนเธชเธ”เธเธชเธ–เธฒเธเธฐ Connected เธซเธฃเธทเธญเธเนเธญเธกเธนเธฅเธเธณเธฅเธญเธ');
+      workspaceEmpty('ยังไม่มี API binding สำหรับโมดูลนี้ จึงไม่แสดงสถานะ Connected หรือข้อมูลจำลอง');
     }
     $('workspaceUpdated').textContent='Updated '+new Date().toLocaleTimeString();
   }catch(error){
