@@ -143,7 +143,7 @@ class DurableResourceControlStoreTests(unittest.TestCase):
             with self.assertRaisesRegex(OSError, "injected_reserve_failure"):
                 self._reserve(key="failed-reservation")
         snapshot = self.store.snapshot("owner-a")
-        self.assertEqual("0", snapshot["budget_reserved"])
+        self.assertEqual("0.00", snapshot["budget_reserved"])
         self.assertEqual(0, snapshot["active_concurrency"])
         retry = self._reserve(key="failed-reservation")
         self.assertTrue(retry.startswith("rcres_"))
@@ -160,7 +160,7 @@ class DurableResourceControlStoreTests(unittest.TestCase):
         self.assertEqual(1, len(reopened.ledger("owner-a")))
         self.assertEqual(1, len(reopened.evidence("owner-a")))
         snapshot = reopened.snapshot("owner-a")
-        self.assertEqual("0", snapshot["budget_reserved"])
+        self.assertEqual("0.00", snapshot["budget_reserved"])
         self.assertEqual("0.25", snapshot["budget_committed"])
         self.assertEqual(0, snapshot["active_concurrency"])
         self.assertEqual(0, reopened.recover()["finalized_measurements"])
@@ -186,7 +186,7 @@ class DurableResourceControlStoreTests(unittest.TestCase):
         reservation = self._reserve(key="safe-release")
         self.store.release_before_execution("owner-a", reservation)
         snapshot = self.store.snapshot("owner-a")
-        self.assertEqual("0", snapshot["budget_reserved"])
+        self.assertEqual("0.00", snapshot["budget_reserved"])
         self.assertEqual(0, snapshot["active_concurrency"])
         self.assertEqual("RELEASED", self._reservation_status("owner-a", reservation))
 
