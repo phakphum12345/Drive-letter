@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import ctypes
 import json
+import math
 import os
 import urllib.error
 import urllib.request
@@ -10,9 +11,23 @@ from dataclasses import asdict, dataclass, field
 from decimal import Decimal, InvalidOperation
 from pathlib import Path
 from typing import Protocol
-from urllib.parse import quote, urlparse
+from urllib.parse import quote, urlparse, urlsplit, urlunsplit
 
 from .providers import MockProvider, ProviderResult
+
+
+def configured_provider_timeout(default: float) -> float:
+    """Read a positive finite provider timeout from the environment."""
+    raw = os.getenv("RESEARCH_OS_PROVIDER_TIMEOUT", "").strip()
+    if not raw:
+        return default
+    try:
+        value = float(raw)
+    except ValueError as exc:
+        raise ValueError("RESEARCH_OS_PROVIDER_TIMEOUT must be a number") from exc
+    if not math.isfinite(value) or value <= 0:
+        raise ValueError("RESEARCH_OS_PROVIDER_TIMEOUT must be finite and positive")
+    return value
 
 
 class SecretStore(Protocol):
@@ -354,10 +369,18 @@ class GeminiProvider:
         self.timeout = timeout
 
     def test_connection(self) -> dict[str, object]:
-        endpoint = (
-            "https://generativelanguage.googleapis.com/v1beta/models/"
-            + quote(self.model, safe="")
-        )
+        health_model = quote(self.model, safe="")
+        configured = self.endpoint_template.format(model=health_model)
+        parts = urlsplit(configured)
+        marker = parts.path.rfind("/models/")
+        if marker != -1:
+            health_path = parts.path[:marker] + "/models/" + health_model
+            endpoint = urlunsplit((parts.scheme, parts.netloc, health_path, "", ""))
+        else:
+            endpoint = (
+                "https://generativelanguage.googleapis.com/v1beta/models/"
+                + health_model
+            )
         self.transport.get_json(
             endpoint,
             headers={"Accept": "application/json", "x-goog-api-key": self.api_key},
@@ -479,6 +502,7 @@ def build_environment_provider():
                 "RESEARCH_OS_GEMINI_ENDPOINT_TEMPLATE",
                 "https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent",
             ).strip(),
+            timeout=configured_provider_timeout(30.0),
         )
     if selected in {"openai", "openai-compatible"}:
         api_key = os.getenv("OPENAI_API_KEY", "").strip()
@@ -510,4 +534,5 @@ def build_cloud_fallback_provider():
         api_key=api_key,
         model=os.getenv("RESEARCH_OS_GEMINI_MODEL", "gemini-3-flash-preview").strip(),
         endpoint_template="https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent",
+        timeout=configured_provider_timeout(30.0),
     )

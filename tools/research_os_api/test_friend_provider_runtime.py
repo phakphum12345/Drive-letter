@@ -11,6 +11,7 @@ from owner_special.research_os_friend.runtime import FriendRuntime
 from owner_special.research_os_friend.provider_settings import (
     GeminiProvider,
     OpenAICompatibleProvider,
+    build_cloud_fallback_provider,
     build_environment_provider,
 )
 
@@ -79,6 +80,49 @@ class FriendProviderRuntimeTests(unittest.TestCase):
         self.assertEqual(result["provider"], "gemini")
         self.assertNotIn("test-secret", transport.last_url)
         self.assertEqual(transport.last_headers["x-goog-api-key"], "test-secret")
+
+    def test_gemini_health_uses_configured_endpoint_template(self):
+        transport = FakeTransport({"name": "models/gemini-test"})
+        provider = GeminiProvider(
+            api_key="test-secret",
+            model="gemini-test",
+            endpoint_template="https://staging.invalid/v1beta/models/{model}:generateContent",
+            transport=transport,
+        )
+        result = provider.test_connection()
+        self.assertTrue(result["connected"])
+        self.assertEqual(
+            "https://staging.invalid/v1beta/models/gemini-test",
+            transport.last_url,
+        )
+        self.assertNotIn("test-secret", transport.last_url)
+
+    def test_provider_timeout_env_applies_to_gemini_and_cloud_fallback(self):
+        with patch.dict(
+            os.environ,
+            {
+                "RESEARCH_OS_PROVIDER": "gemini",
+                "GEMINI_API_KEY": "test-secret",
+                "RESEARCH_OS_PROVIDER_TIMEOUT": "7.5",
+            },
+            clear=True,
+        ):
+            provider = build_environment_provider()
+        self.assertEqual(provider.timeout, 7.5)
+
+        with patch.dict(
+            os.environ,
+            {
+                "RESEARCH_OS_PROVIDER": "local",
+                "RESEARCH_OS_CLOUD_FALLBACK_ENABLED": "true",
+                "GEMINI_API_KEY": "test-secret",
+                "RESEARCH_OS_PROVIDER_TIMEOUT": "7.5",
+            },
+            clear=True,
+        ):
+            fallback = build_cloud_fallback_provider()
+        self.assertIsNotNone(fallback)
+        self.assertEqual(fallback.timeout, 7.5)
 
     def test_gemini_missing_usage_does_not_invent_cost(self):
         transport = FakeTransport({
