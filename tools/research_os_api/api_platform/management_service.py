@@ -96,8 +96,9 @@ class JsonManagementStore:
         self.path = Path(path)
         self.path.parent.mkdir(parents=True, exist_ok=True)
         self._lock = threading.RLock()
-        if not self.path.exists():
-            self._write({"resources": {resource: {} for resource in RESOURCE_TYPES}, "audit": []})
+        with self._locked():
+            if not self.path.exists():
+                self._write({"resources": {resource: {} for resource in RESOURCE_TYPES}, "audit": []})
 
     @contextmanager
     def _locked(self):
