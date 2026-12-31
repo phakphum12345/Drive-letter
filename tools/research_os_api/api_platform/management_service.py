@@ -11,6 +11,7 @@ import secrets
 import tempfile
 import threading
 import uuid
+from contextlib import contextmanager
 from dataclasses import asdict, fields, replace
 from datetime import datetime, timezone
 from enum import Enum
@@ -98,6 +99,35 @@ class JsonManagementStore:
         if not self.path.exists():
             self._write({"resources": {resource: {} for resource in RESOURCE_TYPES}, "audit": []})
 
+    @contextmanager
+    def _locked(self):
+        """Serialize management-store read/modify/write transactions across processes."""
+        with self._lock:
+            lock_path = self.path.with_name(self.path.name + ".lock")
+            lock_path.parent.mkdir(parents=True, exist_ok=True)
+            with lock_path.open("a+b") as lock_file:
+                if os.name == "nt":
+                    import msvcrt
+                    lock_file.seek(0)
+                    if lock_file.read(1) == b"":
+                        lock_file.seek(0)
+                        lock_file.write(b"0")
+                        lock_file.flush()
+                    lock_file.seek(0)
+                    msvcrt.locking(lock_file.fileno(), msvcrt.LK_LOCK, 1)
+                    try:
+                        yield
+                    finally:
+                        lock_file.seek(0)
+                        msvcrt.locking(lock_file.fileno(), msvcrt.LK_UNLCK, 1)
+                else:
+                    import fcntl
+                    fcntl.flock(lock_file.fileno(), fcntl.LOCK_EX)
+                    try:
+                        yield
+                    finally:
+                        fcntl.flock(lock_file.fileno(), fcntl.LOCK_UN)
+
     def _read(self) -> dict[str, Any]:
         try:
             return json.loads(self.path.read_text(encoding="utf-8"))
@@ -118,11 +148,11 @@ class JsonManagementStore:
                 os.unlink(temp)
 
     def snapshot(self) -> dict[str, Any]:
-        with self._lock:
+        with self._locked():
             return self._read()
 
     def put(self, resource: str, identifier: str, payload: dict[str, Any]) -> None:
-        with self._lock:
+        with self._locked():
             state = self._read()
             state["resources"].setdefault(resource, {})[identifier] = _jsonable(payload)
             self._write(state)
@@ -138,7 +168,7 @@ class JsonManagementStore:
         outcome: str = "success",
     ) -> None:
         """Persist a metadata mutation and its audit event in one atomic file replace."""
-        with self._lock:
+        with self._locked():
             state = self._read()
             state["resources"].setdefault(resource, {})[identifier] = _jsonable(payload)
             state.setdefault("audit", []).append({
@@ -152,7 +182,7 @@ class JsonManagementStore:
             self._write(state)
 
     def begin_key_rotation(self, operation_id: str, intent: dict[str, Any]) -> None:
-        with self._lock:
+        with self._locked():
             state = self._read()
             pending = state.setdefault("pending_key_rotations", {})
             existing = pending.get(operation_id)
@@ -166,7 +196,7 @@ class JsonManagementStore:
         new_payload: dict[str, Any], *, actor: str, recovered: bool = False,
     ) -> None:
         """Commit both key metadata rows and audit events, clearing the recovery journal atomically."""
-        with self._lock:
+        with self._locked():
             state = self._read()
             pending = state.setdefault("pending_key_rotations", {})
             if operation_id not in pending:
@@ -191,13 +221,13 @@ class JsonManagementStore:
             self._write(state)
 
     def pending_key_rotations(self) -> dict[str, dict[str, Any]]:
-        with self._lock:
+        with self._locked():
             return dict(self._read().get("pending_key_rotations", {}))
 
     def begin_key_lifecycle(self, operation_id: str, intent: dict[str, Any]) -> None:
         if not operation_id.strip() or len(operation_id) > 128:
             raise ValueError("key lifecycle operation_id is invalid")
-        with self._lock:
+        with self._locked():
             state = self._read()
             completed = state.setdefault("completed_key_lifecycles", {}).get(operation_id)
             if completed is not None:
@@ -216,7 +246,7 @@ class JsonManagementStore:
         actor: str, action: str, outcome: str = "success",
     ) -> None:
         """Atomically commit API-key metadata/audit and complete its journal."""
-        with self._lock:
+        with self._locked():
             state = self._read()
             pending = state.setdefault("pending_key_lifecycles", {})
             intent = pending.get(operation_id)
@@ -240,36 +270,36 @@ class JsonManagementStore:
             self._write(state)
 
     def pending_key_lifecycles(self) -> dict[str, dict[str, Any]]:
-        with self._lock:
+        with self._locked():
             return dict(self._read().get("pending_key_lifecycles", {}))
 
     def completed_key_lifecycle(self, operation_id: str) -> dict[str, Any] | None:
-        with self._lock:
+        with self._locked():
             return self._read().get("completed_key_lifecycles", {}).get(operation_id)
 
     def discard_key_lifecycle(self, operation_id: str) -> None:
-        with self._lock:
+        with self._locked():
             state = self._read()
             state.setdefault("pending_key_lifecycles", {}).pop(operation_id, None)
             self._write(state)
 
 
     def discard_key_rotation(self, operation_id: str) -> None:
-        with self._lock:
+        with self._locked():
             state = self._read()
             state.setdefault("pending_key_rotations", {}).pop(operation_id, None)
             self._write(state)
 
     def list(self, resource: str) -> list[dict[str, Any]]:
-        with self._lock:
+        with self._locked():
             return list(self._read()["resources"].get(resource, {}).values())
 
     def get(self, resource: str, identifier: str) -> dict[str, Any] | None:
-        with self._lock:
+        with self._locked():
             return self._read()["resources"].get(resource, {}).get(identifier)
 
     def record_audit(self, actor: str, resource: str, identifier: str, action: str, outcome: str) -> None:
-        with self._lock:
+        with self._locked():
             state = self._read()
             state.setdefault("audit", []).append({
                 "actor": actor, "resource": resource, "identifier": identifier,
@@ -278,7 +308,7 @@ class JsonManagementStore:
             self._write(state)
 
     def audit(self) -> list[dict[str, Any]]:
-        with self._lock:
+        with self._locked():
             return list(self._read().get("audit", []))
 
 
