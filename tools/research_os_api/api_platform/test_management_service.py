@@ -1,4 +1,5 @@
 import json
+import multiprocessing
 import os
 import tempfile
 import unittest
@@ -8,6 +9,16 @@ from unittest.mock import patch
 
 from tools.research_os_api.api_platform.management_http import ManagementHTTP
 from tools.research_os_api.api_platform.management_service import JsonManagementStore, ManagementService
+
+
+def _write_management_records_from_process(path: str, worker_id: int, count: int) -> None:
+    store = JsonManagementStore(path)
+    for index in range(count):
+        identifier = f"worker-{worker_id}-{index}"
+        store.put_with_audit(
+            "organizations", identifier, {"organization_id": identifier},
+            actor=f"owner-{worker_id}", action="create",
+        )
 
 
 class ManagementServiceTests(unittest.TestCase):
@@ -172,6 +183,37 @@ class ManagementServiceTests(unittest.TestCase):
         self.assertIsNotNone(new_metadata["revoked_at"])
         self.assertFalse(self.service.store.pending_key_rotations())
         self.assertEqual(len([item for item in self.service.store.audit() if "recovered_abandoned" in item["action"]]), 2)
+
+    def test_json_store_serializes_concurrent_process_writes(self):
+        path = str(Path(self.temp.name) / "multiprocess-management.json")
+        JsonManagementStore(path)
+        context = multiprocessing.get_context("spawn")
+        processes = [
+            context.Process(
+                target=_write_management_records_from_process,
+                args=(path, worker_id, 12),
+            )
+            for worker_id in range(4)
+        ]
+        for process in processes:
+            process.start()
+        for process in processes:
+            process.join(30)
+        for process in processes:
+            if process.is_alive():
+                process.terminate()
+                process.join()
+                self.fail("management store writer process did not finish")
+            self.assertEqual(process.exitcode, 0)
+
+        snapshot = JsonManagementStore(path).snapshot()
+        records = snapshot["resources"]["organizations"]
+        self.assertEqual(len(records), 48)
+        self.assertEqual(len(snapshot["audit"]), 48)
+        self.assertEqual(
+            {record["identifier"] for record in snapshot["audit"]},
+            set(records),
+        )
 
     def test_audit_is_append_only(self):
         self.service.create("organizations", {"organization_id": "org-1", "name": "Research"}, actor="owner")
