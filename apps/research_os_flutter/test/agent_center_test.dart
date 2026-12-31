@@ -20,8 +20,19 @@ class FakeAgentApiClient extends ResearchOSApiClient {
   final Map<String, Map<String, dynamic>> grants = <String, Map<String, dynamic>>{};
   int executeCalls = 0;
   int confirmCalls = 0;
+  bool permissionGrantsAvailable = true;
   Object? actionError;
   Completer<void>? executeGate;
+
+  @override
+  Future<Map<String, dynamic>> getAgentReadiness() async => <String, dynamic>{
+        'permission_grants': <String, dynamic>{
+          'available': permissionGrantsAvailable,
+          'fail_closed': true,
+          'state': permissionGrantsAvailable ? 'available' : 'unavailable_fail_closed',
+          'backend_mode': permissionGrantsAvailable ? 'durable_database' : 'legacy_or_missing_store',
+        },
+      };
 
   @override
   Future<Map<String, dynamic>> getOrchestrations({
@@ -346,6 +357,42 @@ void main() {
     await tester.pumpAndSettle();
     expect(api.executeCalls, 1);
     expect(find.text('completed'), findsWidgets);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('Agent Center fails closed when durable permission backend is unavailable', (tester) async {
+    final api = FakeAgentApiClient()..permissionGrantsAvailable = false;
+    api.runs.add(<String, dynamic>{
+      'run_id': 'run-permission-unavailable',
+      'objective': 'Protected operation on unavailable backend',
+      'status': 'awaiting_permission',
+      'steps': <Map<String, dynamic>>[
+        <String, dynamic>{
+          'step_id': 'write-record',
+          'objective': 'Write one protected record',
+          'requested_agent': 'developer',
+          'attempt_count': 1,
+          'max_attempts': 3,
+          'status': 'awaiting_permission',
+        },
+      ],
+    });
+    configureView(tester, height: 1500);
+
+    await tester.pumpWidget(testApp(api));
+    await tester.pumpAndSettle();
+
+    expect(find.byKey(const Key('permission-grants-unavailable')), findsOneWidget);
+    expect(find.textContaining('fail-closed'), findsWidgets);
+    expect(find.textContaining('Legacy JSON orchestration is not used for grants'), findsOneWidget);
+    final requestButton = tester.widget<OutlinedButton>(
+      find.byKey(const Key('permission-request-run-permission-unavailable-write-record')),
+    );
+    expect(requestButton.onPressed, isNull);
+    expect(find.byKey(const Key('permission-approve-run-permission-unavailable-write-record')), findsNothing);
+    await tester.tap(find.byKey(const Key('permission-request-run-permission-unavailable-write-record')));
+    await tester.pumpAndSettle();
+    expect(api.permissionRequested, isFalse);
     expect(tester.takeException(), isNull);
   });
 

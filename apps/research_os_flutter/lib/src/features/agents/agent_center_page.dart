@@ -17,6 +17,9 @@ class _AgentCenterPageState extends State<AgentCenterPage> {
   bool _loadingHealth = false;
   bool _loadingWorkspaces = true;
   bool _searchingKnowledge = false;
+  bool _permissionModeLoaded = false;
+  bool _permissionGrantsAvailable = false;
+  String _permissionModeState = 'unknown';
   String? _error;
   String? _workspace;
   List<Map<String, dynamic>> _runs = const [];
@@ -40,8 +43,33 @@ class _AgentCenterPageState extends State<AgentCenterPage> {
     super.dispose();
   }
 
+  Future<void> _loadPermissionMode() async {
+    try {
+      final payload = await widget.apiClient.getAgentReadiness();
+      final raw = payload['permission_grants'];
+      final grants = raw is Map ? _map(raw) : <String, dynamic>{};
+      final available = grants['available'] == true;
+      if (mounted) {
+        setState(() {
+          _permissionModeLoaded = true;
+          _permissionGrantsAvailable = available;
+          _permissionModeState = '${grants['state'] ?? (available ? 'available' : 'unavailable_fail_closed')}';
+        });
+      }
+    } catch (_) {
+      if (mounted) {
+        setState(() {
+          _permissionModeLoaded = true;
+          _permissionGrantsAvailable = false;
+          _permissionModeState = 'unavailable_fail_closed';
+        });
+      }
+    }
+  }
+
   Future<void> _loadRuns() async {
     if (mounted) setState(() { _loading = true; _error = null; });
+    await _loadPermissionMode();
     try {
       final payload = await widget.apiClient.getOrchestrations();
       final raw = payload['runs'];
@@ -52,7 +80,7 @@ class _AgentCenterPageState extends State<AgentCenterPage> {
         for (final rawStep in steps.whereType<Map>()) {
           final step = _map(rawStep);
           final grantId = '${step['permission_grant_id'] ?? ''}'.trim();
-          if (grantId.isEmpty) continue;
+          if (grantId.isEmpty || !_permissionGrantsAvailable) continue;
           try {
             final grantPayload = await widget.apiClient.getOrchestrationPermissionGrant(
               '${run['run_id'] ?? ''}',
@@ -313,6 +341,9 @@ class _AgentCenterPageState extends State<AgentCenterPage> {
 
   String _describeActionError(Object error) {
     if (error is ResearchOSApiException) {
+      if (error.statusCode == 400 && error.toString().contains('durable per-step permission grants are unavailable')) {
+        return 'Per-step permission backend unavailable (fail-closed). Use the durable database backend.';
+      }
       if (error.statusCode == 401) {
         return 'ต้องเข้าสู่ระบบใหม่ก่อนควบคุม Workflow (HTTP 401)';
       }
@@ -564,7 +595,22 @@ class _AgentCenterPageState extends State<AgentCenterPage> {
         EnterpriseSection(
           title: 'Per-step permission inbox',
           subtitle: 'Owner approval is bound to one immutable step and attempt; approval never executes the step.',
-          child: permissionItems.isEmpty
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              if (_permissionModeLoaded && !_permissionGrantsAvailable)
+                Card(
+                  key: const Key('permission-grants-unavailable'),
+                  child: ListTile(
+                    leading: const Icon(Icons.block),
+                    title: const Text('Per-step permission backend unavailable (fail-closed)'),
+                    subtitle: Text(
+                      'Backend mode: $_permissionModeState. Legacy JSON orchestration is not used for grants. '
+                      'Configure a durable database orchestration backend and permission store before approving steps.',
+                    ),
+                  ),
+                ),
+              permissionItems.isEmpty
               ? const ListTile(
                   leading: Icon(Icons.verified_user_outlined),
                   title: Text('No per-step permission requests waiting'),
@@ -578,7 +624,8 @@ class _AgentCenterPageState extends State<AgentCenterPage> {
                     final grantId = '${step['permission_grant_id'] ?? ''}';
                     final grant = grantId.isEmpty ? null : _permissionGrants[grantId];
                     final state = grant?['state']?.toString() ?? (grantId.isEmpty ? 'not_requested' : 'unavailable');
-                    final busy = _busy.contains(runId);
+                    final busy = _busy.contains(runId) || !_permissionGrantsAvailable;
+                    final grantsUnavailable = _permissionModeLoaded && !_permissionGrantsAvailable;
                     return Card(
                       key: Key('step-permission-$runId-$stepId'),
                       child: Padding(
@@ -595,6 +642,10 @@ class _AgentCenterPageState extends State<AgentCenterPage> {
                               Text('Executor: ${grant['executor_id']} • Operation: ${grant['operation']}'),
                             if (grant != null && grant['request_fingerprint'] is String)
                               SelectableText('Request fingerprint: ${grant['request_fingerprint']}'),
+                            if (grantsUnavailable)
+                              const Text('Grant mutations are disabled while the durable permission backend is unavailable.'),
+                            if (state == 'owner_only')
+                              const Text('Owner-only permission is required to inspect this grant.'),
                             const SizedBox(height: 8),
                             Wrap(
                               spacing: 8,
@@ -643,6 +694,8 @@ class _AgentCenterPageState extends State<AgentCenterPage> {
                     );
                   }).toList(),
                 ),
+            ],
+          ),
         ),
         const SizedBox(height: 18),
         EnterpriseSection(

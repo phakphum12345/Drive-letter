@@ -107,6 +107,27 @@ def _execution_readiness(orchestrator: AgentOrchestrator | None = None) -> dict[
     }
 
 
+def _permission_grant_readiness(orchestrator: AgentOrchestrator | None = None) -> dict[str, object]:
+    """Report durable per-step grant availability as an explicit fail-closed state.
+
+    Legacy JSON orchestration has no durable permission store.  Clients must
+    disable grant mutations instead of treating a legacy fallback as approval.
+    """
+    target = orchestrator or ORCHESTRATOR
+    durable_store = getattr(target, "durable_store", None)
+    permission_store = getattr(target, "permission_store", None)
+    enabled = bool(getattr(target, "require_permission_grants", False))
+    available = enabled and durable_store is not None and permission_store is not None
+    return {
+        "available": available,
+        "fail_closed": True,
+        "state": "available" if available else "unavailable_fail_closed",
+        "backend_mode": "durable_database" if available else "legacy_or_missing_store",
+        "require_permission_grants": enabled,
+        "permission_store_configured": permission_store is not None,
+    }
+
+
 class AgentResearchOSHandler(ResearchOSHandler):
     """Adds agent discovery, orchestration and resource ACL routes."""
 
@@ -179,7 +200,12 @@ class AgentResearchOSHandler(ResearchOSHandler):
             execution = _execution_readiness(ORCHESTRATOR)
             self._send(
                 HTTPStatus.OK,
-                {"agents": agents, "count": len(agents), "execution": execution},
+                {
+                    "agents": agents,
+                    "count": len(agents),
+                    "execution": execution,
+                    "permission_grants": _permission_grant_readiness(ORCHESTRATOR),
+                },
             )
             return
 
@@ -190,6 +216,7 @@ class AgentResearchOSHandler(ResearchOSHandler):
             readiness["agent_registry_ready"] = registry_ready
             readiness["execution_ready"] = bool(execution["execution_ready"])
             readiness["execution"] = execution
+            readiness["permission_grants"] = _permission_grant_readiness(ORCHESTRATOR)
             # "ready" now means the complete governed execution path is
             # configured, not merely that Agent definitions are healthy.
             readiness["ready"] = registry_ready and bool(execution["execution_ready"])

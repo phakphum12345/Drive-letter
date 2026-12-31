@@ -136,6 +136,10 @@ class AgentServerTests(unittest.TestCase):
         self.assertFalse(listed["execution"]["executor_configured"])
         self.assertEqual(listed["execution"]["state"], "governed_executor_not_configured")
         self.assertEqual(listed["execution"]["provider_health"], "not_checked")
+        self.assertFalse(listed["permission_grants"]["available"])
+        self.assertEqual(listed["permission_grants"]["state"], "unavailable_fail_closed")
+        self.assertEqual(listed["permission_grants"]["backend_mode"], "legacy_or_missing_store")
+        self.assertTrue(listed["permission_grants"]["fail_closed"])
 
         status, readiness = self.request("/v1/agents/readiness")
         self.assertEqual(status, 200)
@@ -143,6 +147,7 @@ class AgentServerTests(unittest.TestCase):
         self.assertFalse(readiness["execution_ready"])
         self.assertFalse(readiness["ready"])
         self.assertEqual(readiness["execution"]["state"], "governed_executor_not_configured")
+        self.assertEqual(readiness["permission_grants"]["state"], "unavailable_fail_closed")
         self.assertEqual(readiness["ready_count"], readiness["agent_count"])
 
         status, discovered = self.request("/v1/agents/discover?capability=debug")
@@ -271,6 +276,12 @@ class AgentServerTests(unittest.TestCase):
         previous = agent_server.ORCHESTRATOR
         agent_server.ORCHESTRATOR = orchestrator
         try:
+            status, durable_readiness = self.request("/v1/agents/readiness")
+            self.assertEqual(200, status)
+            self.assertTrue(durable_readiness["permission_grants"]["available"])
+            self.assertEqual(durable_readiness["permission_grants"]["state"], "available")
+            self.assertEqual(durable_readiness["permission_grants"]["backend_mode"], "durable_database")
+            self.assertTrue(durable_readiness["permission_grants"]["fail_closed"])
             status, created = self.request(
                 "/v1/agents/orchestrations",
                 method="POST",
