@@ -159,6 +159,8 @@ class DurableResourceControlStoreTests(unittest.TestCase):
                 self.assertEqual(before["budget_reserved"], after["budget_reserved"])
                 self.assertEqual(before["ledger_entries"], after["ledger_entries"])
                 self.assertEqual(before["evidence_entries"], after["evidence_entries"])
+                self.assertEqual(before["quota_usage"], after["quota_usage"])
+                self.assertEqual(before["active_concurrency"], after["active_concurrency"])
                 self.assertEqual(0, after["ledger_entries"] - before["ledger_entries"])
                 self.assertEqual(0, after["evidence_entries"] - before["evidence_entries"])
                 self.assertEqual("MEASURED", self._reservation_status("owner-a", reservation))
